@@ -1,0 +1,32 @@
+{
+  "memory": {
+    "storage_dir": "data/lam/memory",
+    "template_paths": [],
+    "fingerprint_policy": "reject",
+    "search_index": {
+      "vector_precision": "float16",
+      "distance_metric": "cosine",
+      "total_ram_bytes": 41943040,
+      "per_group_ram_bytes": 16777216,
+      "flush_threshold_ops": 32,
+      "flush_threshold_bytes": 1048576,
+      "auto_flush_on_close": true
+    },
+    "sqlite": {
+      "cache_kb": 1024,
+      "busy_timeout_ms": 3000,
+      "journal_mode": "truncate"
+    },
+    "graph_csr": {
+      "partition_nodes": 128,
+      "max_chunk_edges": 256,
+      "merge_threshold_edges": 96,
+      "chunk_cache_capacity": 128
+    },
+    "lifecycle": {
+      "supersede_archive_depth": 3,
+      "enforce_epistemic_guard": true,
+      "auto_archive_orphan_episodes": true
+    }
+  }
+}

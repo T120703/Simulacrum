@@ -1,0 +1,31 @@
+{
+  "system_prompt": "",
+  "chat_template": "model",
+  "thinking_mode": "disabled",
+  "reasoning_format": "none",
+  "session_id": "lam-writer",
+  "persistent_cache": false,
+  "model": {
+    "path": "/media/edelweiss/nvme/Documents/llm/josiefied-qwen3-0.6b-abliterated-v1.q8_0/josiefied-qwen3-0.6b-abliterated-v1.q8_0.gguf"
+  },
+  "context": {
+    "n_ctx": 4096,
+    "n_batch": 256,
+    "n_ubatch": 256,
+    "n_threads": 4,
+    "n_threads_batch": 4,
+    "flash_attn": "auto"
+  },
+  "sampler": {
+    "mode": "standard",
+    "temperature": 0.1,
+    "top_p": 0.9,
+    "top_k": 20,
+    "penalty_repeat": 1.05,
+    "seed": 42
+  },
+  "generation": {
+    "grace_tokens": 64,
+    "max_token_repeat_streak": 12
+  }
+}

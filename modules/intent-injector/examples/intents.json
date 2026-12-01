@@ -1,0 +1,94 @@
+{
+  "version": 3,
+  "defaults": { "threshold": 0.6, "top_k": 5 },
+  "intents": [
+    {
+      "key": "rag.user_query",
+      "examples": [
+        "apa yang saya katakan", "tampilkan pesan saya", "ingat kata-kata saya",
+        "saya tadi bilang apa", "ulang perkataan saya", "apa pertanyaan saya"
+      ],
+      "threshold": 0.55,
+      "metadata": { "domain": "rag" },
+      "state_enrichment": { "rag.role_filter": "any", "intent.domain": "rag" }
+    },
+    {
+      "key": "rag.assistant_response",
+      "examples": [
+        "apa jawaban kamu", "tampilkan responsmu", "ulangi jawabanmu",
+        "kamu bilang apa tadi", "jelaskan lagi jawabanmu", "apa yang kamu jawab"
+      ],
+      "threshold": 0.55,
+      "metadata": { "domain": "rag" },
+      "state_enrichment": { "rag.role_filter": "any", "intent.domain": "rag" }
+    },
+
+    {
+      "key": "rag.filter.user",
+      "trigger": {
+        "conditions": [
+          { "source": "intent", "key": "rag.user_query", "op": "active", "min_score": 0.55 }
+        ]
+      },
+      "state_enrichment": { "rag.role_filter": "user" }
+    },
+    {
+      "key": "rag.filter.assistant",
+      "trigger": {
+        "conditions": [
+          { "source": "intent", "key": "rag.assistant_response", "op": "active", "min_score": 0.55 }
+        ]
+      },
+      "state_enrichment": { "rag.role_filter": "assistant" }
+    },
+    {
+      "key": "rag.filter.assistant.recent",
+      "trigger": {
+        "match": "all",
+        "conditions": [
+          { "source": "intent", "key": "rag.filter.assistant", "op": "active" },
+          { "key": "context_usage_percent", "op": "gt", "value": 50 }
+        ]
+      },
+      "state_enrichment": { "rag.limit": "5", "hint.brevity": "true" }
+    },
+
+    {
+      "key": "chat.fallback",
+      "trigger": {
+        "match": "all",
+        "conditions": [
+          { "source": "intent", "key": "rag.user_query", "op": "not_active" },
+          { "source": "intent", "key": "rag.assistant_response", "op": "not_active" },
+          { "key": "mode", "op": "eq", "value": "chat" }
+        ]
+      },
+      "state_enrichment": { "procedure": "general_chat" }
+    },
+
+    {
+      "key": "code.debug",
+      "examples": [
+        "debug kode ini", "perbaiki bug di fungsi",
+        "kenapa error di baris ini", "tolong perbaiki kode saya"
+      ],
+      "threshold": 0.5,
+      "parent": "code",
+      "state_enrichment": { "procedure": "debug_protocol" }
+    },
+    {
+      "key": "context_pressure",
+      "trigger": {
+        "conditions": [ { "key": "context_usage_percent", "op": "gt", "value": 80 } ]
+      },
+      "state_enrichment": { "hint.brevity": "true", "hint.max_tokens": "64" }
+    },
+    {
+      "key": "first_turn",
+      "trigger": {
+        "conditions": [ { "key": "turn_count", "op": "eq", "value": 0 } ]
+      },
+      "state_enrichment": { "hint.introduce_self": "true" }
+    }
+  ]
+}

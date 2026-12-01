@@ -1,0 +1,115 @@
+{
+  "version": 5,
+  "phase_0_preprocess": {
+    "clause_split": {
+      "enabled": true,
+      "delimiters": [";", ".", "?", "!", "\n", ","],
+      "connectors": ["lalu", "kemudian", "terus", "serta", "then", "and then", "also"],
+      "min_clause_chars": 2,
+      "max_clauses": 6,
+      "include_full_text": true
+    },
+    "multi_question": {
+      "enabled": true,
+      "question_markers": [
+        "apa", "apakah", "siapa", "kapan", "dimana", "kenapa", "mengapa", "bagaimana", "berapa",
+        "what", "who", "when", "where", "why", "how", "which", "can", "is", "are"
+      ],
+      "split_conjunctions": ["dan", "atau", "serta", "and", "or"],
+      "strip_leading_conjunctions": ["dan", "atau", "lalu", "kemudian", "terus", "and", "or", "then"],
+      "evaluate_per_unit": true
+    },
+    "cues": [
+      { "key": "cue.actor", "value": "user", "patterns": ["saya", "aku", "i", "my", "me"], "strip_from_clause": false },
+      { "key": "cue.actor", "value": "assistant", "patterns": ["kamu", "anda", "you", "your"], "strip_from_clause": false },
+      { "key": "cue.time", "value": "past", "patterns": ["tadi", "kemarin", "sebelumnya", "yesterday", "earlier"], "strip_from_clause": true }
+    ]
+  },
+  "phase_1_classify": {
+    "defaults": { "threshold": 0.35, "top_k": 5 },
+    "calibration": {
+      "centering": true,
+      "background_examples": [
+        "hari ini cuaca cerah sekali",
+        "what is the weather today",
+        "tolong jelaskan sesuatu secara umum"
+      ]
+    },
+    "clause_attention": {
+      "enabled": true,
+      "temperature": 0.25,
+      "self_weight": 0.75,
+      "min_similarity": 0.25,
+      "inherit_cues": true,
+      "min_cue_attention": 0.40
+    },
+    "intents": [
+      { "key": "action.greet", "role": "action", "examples": ["halo", "hello", "hi", "selamat pagi"] },
+      { "key": "action.debug", "role": "action", "examples": ["debug", "fix this", "perbaiki", "tolong perbaiki"] },
+      { "key": "domain.code",  "role": "domain", "examples": ["kode bug error main.cpp", "compile error", "bug di fungsi"] },
+      {
+        "key": "domain.rag",
+        "role": "domain",
+        "examples": ["apa yang saya katakan", "tampilkan pesan saya", "apa jawaban kamu", "show my notes"],
+        "negative_examples": ["apa kabar santai", "cuaca cerah hari ini"]
+      }
+    ]
+  },
+  "phase_2_modulate": {
+    "passes": 1,
+    "rules": [
+      { "from": { "source": "intent", "key": "action.debug", "min_score": 0.30 }, "to": "domain.code", "delta": 0.25, "same_clause": true },
+      { "from": { "source": "intent", "key": "domain.code",  "min_score": 0.30 }, "to": "action.debug", "delta": 0.20, "same_clause": true },
+      { "from": { "source": "intent", "key": "action.greet", "min_score": 0.40 }, "to": ["domain.rag", "domain.code"], "delta": -0.40, "same_clause": true },
+      { "from": { "source": "state",  "key": "mode", "op": "eq", "value": "coding" }, "to": "domain.code", "delta": 0.10 }
+    ]
+  },
+  "phase_3_triggers": {
+    "gates": [
+      {
+        "target": "domain.code",
+        "match": "all",
+        "conditions": [
+          { "source": "state", "key": "mode", "op": "ne", "value": "readonly" }
+        ]
+      }
+    ],
+    "derived": [
+      {
+        "key": "rag.filter.user",
+        "match": "all",
+        "conditions": [
+          { "source": "intent", "key": "domain.rag", "op": "active" },
+          { "source": "state",  "key": "cue.actor",  "op": "eq", "value": "user" }
+        ]
+      },
+      {
+        "key": "rag.filter.assistant",
+        "match": "all",
+        "conditions": [
+          { "source": "intent", "key": "domain.rag", "op": "active" },
+          { "source": "state",  "key": "cue.actor",  "op": "eq", "value": "assistant" }
+        ]
+      },
+      {
+        "key": "chat.fallback",
+        "match": "all",
+        "conditions": [
+          { "source": "intent", "key": "action.greet", "op": "not_active" },
+          { "source": "intent", "key": "domain.code",  "op": "not_active" },
+          { "source": "intent", "key": "domain.rag",   "op": "not_active" }
+        ]
+      }
+    ]
+  },
+  "phase_4_enrich": {
+    "emit_diagnostics": true,
+    "by_intent": {
+      "domain.code":     { "code.active": "true", "procedure": "debug_protocol" },
+      "domain.rag":      { "rag.active": "true",  "intent.domain": "rag" },
+      "rag.filter.user": { "rag.role_filter": "user" },
+      "rag.filter.assistant": { "rag.role_filter": "assistant" },
+      "chat.fallback":   { "procedure": "general_chat" }
+    }
+  }
+}

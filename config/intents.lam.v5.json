@@ -1,0 +1,90 @@
+{
+  "version": 5,
+  "phase_0_preprocess": {
+    "clause_split": {
+      "enabled": true,
+      "delimiters": [";", ".", "?", "!", "\n", ","],
+      "connectors": ["lalu", "kemudian", "terus", "serta", "then", "also"],
+      "min_clause_chars": 2,
+      "max_clauses": 6,
+      "include_full_text": true
+    },
+    "multi_question": {
+      "enabled": true,
+      "question_markers": [
+        "apa", "apakah", "siapa", "kapan", "dimana", "kenapa", "mengapa", "bagaimana",
+        "what", "who", "when", "where", "why", "how"
+      ],
+      "split_conjunctions": ["dan", "atau", "and", "or"],
+      "strip_leading_conjunctions": ["dan", "atau", "lalu", "kemudian", "and", "or", "then"],
+      "evaluate_per_unit": true
+    }
+  },
+  "phase_1_classify": {
+    "defaults": { "threshold": 0.42, "top_k": 5 },
+    "calibration": {
+      "centering": true,
+      "background_examples": [
+        "hari ini cuaca cukup cerah",
+        "tolong bantu jelaskan konsep umum",
+        "bagaimana cara kerja sistem komputer"
+      ]
+    },
+    "clause_attention": {
+      "enabled": true,
+      "temperature": 0.25,
+      "self_weight": 0.75,
+      "min_similarity": 0.25
+    },
+    "intents": [
+      {
+        "key": "chat.chitchat",
+        "role": "action",
+        "threshold": 0.50,
+        "examples": ["halo", "hai", "hello", "hi", "ok", "oke siap", "terima kasih", "makasih banyak"]
+      },
+      {
+        "key": "mem.remember",
+        "role": "action",
+        "examples": ["ingat bahwa saya", "tolong ingat ini", "catat keputusan ini", "remember that I prefer"]
+      },
+      {
+        "key": "mem.expand.episode",
+        "role": "domain",
+        "examples": ["kenapa dulu kita memutuskan ini", "ceritakan kronologi kejadian kemarin", "apa latar belakang diskusi sebelumnya"]
+      },
+      {
+        "key": "mem.expand.document",
+        "role": "domain",
+        "examples": ["kutip isi dokumen aslinya", "lihat detail dari dokumen sumber", "bagian dokumen mana yang menjelaskan ini"]
+      },
+      {
+        "key": "mem.expand.neighbors",
+        "role": "domain",
+        "examples": ["apa saja yang terkait dan terdampak", "bagaimana hubungannya dengan komponen lain", "jelaskan keterkaitan proyek ini"]
+      },
+      {
+        "key": "mem.expand.superseded",
+        "role": "domain",
+        "examples": ["apa riwayat perubahannya dari versi lama", "sebelumnya keputusannya seperti apa", "bagaimana evolusi aturan ini"]
+      },
+      {
+        "key": "mem.expand.conflict",
+        "role": "domain",
+        "examples": ["jelaskan konflik yang bertentangan", "kenapa ada tanda konflik di memori", "bandingkan dua pendapat yang berbeda"]
+      }
+    ]
+  },
+  "phase_4_enrich": {
+    "emit_diagnostics": true,
+    "by_intent": {
+      "chat.chitchat":        { "memory.suppress": "true" },
+      "mem.remember":         { "memory.remember": "true" },
+      "mem.expand.episode":   { "memory.expand.episode": "true" },
+      "mem.expand.document":  { "memory.expand.document": "true" },
+      "mem.expand.neighbors": { "memory.expand.neighbors": "true" },
+      "mem.expand.superseded":{ "memory.expand.superseded": "true" },
+      "mem.expand.conflict":  { "memory.expand.conflict": "true" }
+    }
+  }
+}

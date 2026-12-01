@@ -1,0 +1,57 @@
+{
+  "agent": {
+    "paths": {
+      "runtime":    "config/runtime.json",
+      "llm_chat":   "config/llm.json",
+      "llm_writer": "config/llm_writer.json",
+      "embedding":  "config/embedding.json",
+      "intent":     "config/intents.lam.v5.json",
+      "memory":     "config/memory.json"
+    },
+    "chat_session_id": "lam-chat",
+    "writer_session_id": "lam-writer",
+    "strip_thinking": true,
+    "context_budget": {
+      "hard_n_ctx": 8192,
+      "soft_budget_tokens": 4096,
+      "pos3_shallow_max_tokens": 500,
+      "pos3_expansion_max_tokens": 900,
+      "working_memory_trigger_tokens": 2400,
+      "sliding_block_turns": 6,
+      "max_response_tokens": 512
+    },
+    "recall": {
+      "warm_topic_threshold": 0.42,
+      "global_threshold": 0.45,
+      "dormant_wake_threshold": 0.62,
+      "dormant_margin_over_warm": 0.12,
+      "entity_exact_boost": 0.15,
+      "focus_cooldown_sec": 1800,
+      "shallow_top_k": 8,
+      "max_expanded_episodes": 2,
+      "max_expanded_doc_anchors": 2,
+      "max_expanded_neighbors": 4,
+      "max_superseded_chain": 3,
+      "max_conflict_items": 3
+    },
+    "consolidation": {
+      "enabled": true,
+      "idle_trigger_sec": 60,
+      "min_turns_for_consolidation": 4,
+      "max_turns_per_batch": 12,
+      "candidate_top_k": 10,
+      "dedup_cosine_threshold": 0.90,
+      "max_atomic_sentences": 2,
+      "gatekeeper_max_retries": 2,
+      "domains": ["Pribadi", "Proyek", "Teknis", "Pengetahuan", "Tugas", "Umum"]
+    },
+    "debug": {
+      "enabled": true,
+      "log_file": "logs/agent_debug.log",
+      "log_full_prompt": true,
+      "log_llm_reasoning": true,
+      "log_consolidation_raw": true,
+      "ring_buffer_size": 100
+    }
+  }
+}
