@@ -1,0 +1,7 @@
+build/
+modules/intent-injector/build
+modules/chat-interface/build
+modules/memory/build
+modules/rag-store/build
+modules/runtime-engine/build
+.kilo/
