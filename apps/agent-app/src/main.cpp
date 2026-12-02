@@ -1,4 +1,4 @@
-#include "agent/chat_agent.hpp"
+#include "agent/app/chat_agent.hpp"
 #include "chat-interface/chat_cli.hpp"
 
 #include <cstdlib>
@@ -93,7 +93,8 @@ int main(int argc, char** argv) {
         } else if (arg == "--prompt") {
             auto_prompt = need_value("--prompt");
         } else if (arg == "--no-greeting") {
-            cfg.enable_startup_greeting = false;
+            cfg.enable_startup_greeting  = false;
+            cfg.persona.startup_greeting = false;
         } else {
             std::cerr << "Error: argumen tidak dikenal: " << arg << "\n";
             print_usage(argv[0]);
@@ -197,6 +198,48 @@ int main(int argc, char** argv) {
                 }
                 return true;
             }
+            if (cmd == "/goals") {
+                if (cli_ptr) cli_ptr->add_message("system", agent.goals_summary());
+                return true;
+            }
+            if (cmd == "/agenda") {
+                if (cli_ptr) cli_ptr->add_message("system", agent.agenda_summary());
+                return true;
+            }
+            if (cmd.rfind("/goal add ", 0) == 0) {
+                if (cli_ptr) cli_ptr->add_message("system", agent.add_goal_now(cmd.substr(10)));
+                return true;
+            }
+            if (cmd.rfind("/approve ", 0) == 0) {
+                const int64_t gid = std::atoll(cmd.substr(9).c_str());
+                if (cli_ptr) cli_ptr->add_message("system", agent.approve_goal_now(gid));
+                return true;
+            }
+            if (cmd.rfind("/deny ", 0) == 0) {
+                const int64_t gid = std::atoll(cmd.substr(6).c_str());
+                if (cli_ptr) cli_ptr->add_message("system", agent.deny_goal_now(gid));
+                return true;
+            }
+            if (cmd.rfind("/cancel ", 0) == 0) {
+                const int64_t gid = std::atoll(cmd.substr(8).c_str());
+                if (cli_ptr) cli_ptr->add_message("system", agent.cancel_goal_now(gid));
+                return true;
+            }
+            if (cmd == "/outbox") {
+                auto items = agent.drain_outbox();
+                if (cli_ptr) {
+                    if (items.empty()) {
+                        cli_ptr->add_message("system", "Outbox kosong.");
+                    } else {
+                        for (const auto& it : items) {
+                            cli_ptr->add_message(
+                                it.event_type == "deferred_reply" ? "assistant" : "system",
+                                it.message);
+                        }
+                    }
+                }
+                return true;
+            }
             if (cmd == "/help") {
                 if (cli_ptr) {
                     cli_ptr->add_message("system",
@@ -225,15 +268,50 @@ int main(int argc, char** argv) {
         cli.set_strip_thinking(cfg.strip_thinking);
         cli.set_context_size(agent.context_size());
 
-        // Sapaan pembuka otomatis jika interaktif (tanpa --prompt & tanpa --no-greeting)
-        if (auto_prompt.empty() && cfg.enable_startup_greeting && agent.persona_enabled()) {
-            const std::string greeting = agent.generate_startup_greeting();
-            if (!greeting.empty()) {
-                cli.add_message("assistant", greeting);
-            }
+        if (auto sw = cli.stats_widget(); sw && agent.cognitive_enabled()) {
+            sw->set_streaming_slot(
+                "cognitive",
+                [&agent]() { return agent.cognitive_status_line(); },
+                simulacrum::ui::color::SYSTEM,
+                A_DIM,
+                /*order=*/3);
         }
 
-        cli.run(auto_prompt);
+        if (agent.cognitive_enabled()) {
+            cli.set_idle_tick_handler([&agent, &cli]() {
+                auto items = agent.drain_outbox();
+                for (const auto& it : items) {
+                    if (it.event_type == "deferred_reply") {
+                        cli.add_message("assistant", it.message);
+                    } else if (it.event_type == "approval_request") {
+                        cli.add_message("system", "[IZIN] " + it.message);
+                    } else if (it.event_type == "ask_user") {
+                        cli.add_message("assistant", it.message);
+                    } else {
+                        cli.add_message("system", "[AGENDA] " + it.message);
+                    }
+                }
+            }, 250);
+        }
+
+        const bool show_greeting =
+            auto_prompt.empty() && cfg.enable_startup_greeting && agent.persona_enabled();
+        if (show_greeting) {
+            cli.set_input_locked(true, "Memilih sapaan sesuai emosi...");
+        }
+        cli.run(auto_prompt, [&] {
+            if (show_greeting) {
+                const std::string greeting = agent.generate_startup_greeting();
+                if (greeting.empty()) {
+                    cli.add_message("system", "Sapaan pembuka tidak tersedia.");
+                } else {
+                    cli.add_message("assistant", greeting);
+                }
+            }
+            cli.set_input_locked(true, "Menyiapkan cache percakapan...");
+            agent.prepare_first_prompt();
+            cli.set_input_locked(false);
+        });
     }
 
     agent.shutdown();

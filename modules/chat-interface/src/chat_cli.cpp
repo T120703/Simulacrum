@@ -1,4 +1,5 @@
 #include "chat-interface/chat_cli.hpp"
+#include <chrono>
 #include "chat-interface/layout_presets.hpp"
 #include "chat-interface/text_utils.hpp"
 #include "chat-interface/ui_constants.hpp"
@@ -45,6 +46,7 @@ ChatCLI::ChatCLI(const AppInfo& info, InputProcessor processor, CommandHandler c
     });
 
     input_widget_->set_resize_callback([this]() { on_resize(); });
+    input_widget_->set_idle_tick_callback([this]() { on_idle_tick(); }, 250);
 }
 
 ChatCLI::~ChatCLI() {
@@ -111,16 +113,20 @@ void ChatCLI::on_generation_done() {
         chat_widget_->cancel_streaming();
         chat_widget_->add_message("error", state_.pending_error, color::ERROR, A_BOLD);
     } else {
+        const bool cancelled = state_.cancel_requested.load(std::memory_order_acquire);
         std::string final_text = state_.pending_response;
-        if (state_.cancel_requested.load(std::memory_order_acquire)) {
-            if (final_text.empty()) {
-                final_text = "[Dibatalkan]";
-            } else {
-                final_text += " [Dibatalkan]";
+
+        if (!cancelled && final_text.empty() && state_.pending_reasoning.empty()) {
+            // Intentional silence (NoReply) atau balasan ditunda (DeferReply):
+            // hapus placeholder streaming agar tidak tampil "Asisten: " kosong.
+            chat_widget_->cancel_streaming();
+        } else {
+            if (cancelled) {
+                final_text = final_text.empty() ? "[Dibatalkan]" : (final_text + " [Dibatalkan]");
             }
+            chat_widget_->set_last_streaming_body(final_text, state_.pending_reasoning);
+            chat_widget_->finalize_streaming();
         }
-        chat_widget_->set_last_streaming_body(final_text, state_.pending_reasoning);
-        chat_widget_->finalize_streaming();
     }
 
     if (state_.has_stats) {
@@ -267,24 +273,80 @@ void ChatCLI::process_input(const std::string& raw_input) {
     }
 }
 
-void ChatCLI::run(const std::string& auto_prompt) {
+void ChatCLI::set_input_locked(bool locked, const std::string& reason) {
+    if (input_locked_ && !locked) {
+        // Abaikan ketikan yang masuk selama input terkunci.
+        flushinp();
+    }
+    input_locked_      = locked;
+    input_lock_reason_ = reason;
+    if (!input_widget_) return;
+
+    if (locked) {
+        input_widget_->set_disabled_text(reason);
+        input_widget_->set_state(InputState::Disabled);
+    } else if (!state_.is_generating.load(std::memory_order_acquire)) {
+        input_widget_->set_state(InputState::Idle);
+    }
+    if (input_widget_->is_mounted()) {
+        input_widget_->render();
+    }
+}
+
+void ChatCLI::run(const std::string& auto_prompt, std::function<void()> after_first_render) {
     const int stats_h = std::max(1, static_cast<int>(stats_widget_->slot_count()));
     windows_->set_layout(presets::classic_chat(stats_h));
     mount_widgets();
 
     stats_widget_->render();
     chat_widget_->render();
-    input_widget_->set_state(InputState::Idle);
+    if (input_locked_) {
+        input_widget_->set_disabled_text(input_lock_reason_);
+        input_widget_->set_state(InputState::Disabled);
+    } else {
+        input_widget_->set_state(InputState::Idle);
+    }
     input_widget_->render();
-    curs_set(1);
+    curs_set(input_locked_ ? 0 : 1);
 
     bool auto_submitted = false;
     quit_requested_ = false;
+
+    if (after_first_render) {
+        doupdate();
+        after_first_render();
+    }
 
     while (!quit_requested_) {
         std::string input;
 
         if (!auto_prompt.empty() && !auto_submitted) {
+            // Jika input masih dikunci (bootstrap belum selesai), tunggu via idle tick
+            auto last_tick = std::chrono::steady_clock::now();
+            while (input_locked_ && !quit_requested_) {
+                int ret = ERR;
+                wint_t ch = 0;
+                while (input_widget_->poll_key(ret, ch)) {
+                    const bool is_key_code = (ret == KEY_CODE_YES);
+                    const int ikey = static_cast<int>(ch);
+                    if (is_key_code && ikey == KEY_RESIZE) {
+                        on_resize();
+                    } else if (is_key_code && handle_scroll_key(ikey)) {
+                        chat_widget_->render();
+                    } else if (!is_key_code && (ikey == key::CTRL_C || ikey == key::CTRL_D)) {
+                        quit_requested_ = true;
+                        break;
+                    }
+                }
+                if (quit_requested_) break;
+                const auto now = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_tick).count() >= 80) {
+                    last_tick = now;
+                    on_idle_tick();
+                }
+                napms(timing::INPUT_POLL_INTERVAL_MS);
+            }
+            if (quit_requested_) break;
             input = auto_prompt;
             auto_submitted = true;
         } else {
@@ -352,6 +414,27 @@ void ChatCLI::clear_messages() {
     stats_widget_->update_slot("log", "");
     stats_widget_->update_slot("metrics", StatsFormatter::format_status_line(InferenceStats{}));
     stats_widget_->render();
+}
+
+void ChatCLI::set_idle_tick_handler(IdleTickHandler handler, int interval_ms) {
+    idle_tick_handler_ = std::move(handler);
+    if (input_widget_) {
+        input_widget_->set_idle_tick_callback([this]() { on_idle_tick(); }, interval_ms);
+    }
+}
+
+void ChatCLI::on_idle_tick() {
+    if (LINES != cached_rows_ || COLS != cached_cols_) {
+        on_resize();
+    }
+    const bool had_handler = static_cast<bool>(idle_tick_handler_);
+    if (had_handler) {
+        idle_tick_handler_();
+    }
+    if (had_handler || (stats_widget_ && stats_widget_->has_streaming_slots())) {
+        stats_widget_->render();
+        input_widget_->render();
+    }
 }
 
 } // namespace simulacrum::ui

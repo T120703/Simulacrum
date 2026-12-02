@@ -145,6 +145,11 @@ public:
                            [&id](const StatsSlot& s) { return s.id == id; });
     }
 
+    bool has_streaming_slots() const {
+        return std::any_of(slots_.begin(), slots_.end(),
+                           [](const StatsSlot& s) { return s.visible && s.is_streaming && s.stream_fn; });
+    }
+
     std::string name() const override { return name_; }
     WidgetState state() const override { return state_; }
     bool is_interactive() const override { return false; }
@@ -190,6 +195,10 @@ private:
             default_attr  = A_DIM;
         } else if (slot.id == "log") {
             prefix        = slot.content.empty() ? "" : "⚙ ";
+            default_color = color::SYSTEM;
+            default_attr  = A_DIM;
+        } else if (slot.id == "cognitive") {
+            prefix        = "🧠 ";
             default_color = color::SYSTEM;
             default_attr  = A_DIM;
         } else {

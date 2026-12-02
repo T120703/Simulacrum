@@ -5,3 +5,4 @@ modules/memory/build
 modules/rag-store/build
 modules/runtime-engine/build
 .kilo/
+.cache/

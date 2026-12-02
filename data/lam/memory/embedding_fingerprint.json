@@ -1,0 +1,27 @@
+{
+  "checksum": "fnv1a64:9e3c4282d18b862f",
+  "embedding": {
+    "dimension": 768,
+    "fingerprint": "fnv1a64:1ba82c400f051952",
+    "model_id": "Embeddinggemma 2",
+    "model_version": "gguf-version=2;file-size=309855520;mtime=1791904383",
+    "normalize": true,
+    "pooling": "mean",
+    "preprocessing_version": "runtime-engine-embedding-preprocess-v1:ff3a98788e8dab9b"
+  },
+  "index_config": {
+    "groups": [
+      "decision",
+      "doc_anchor",
+      "fact",
+      "preference",
+      "procedure",
+      "state"
+    ],
+    "metric": "cosine",
+    "precision": "float16"
+  },
+  "index_generation": 1,
+  "schema_version": 1,
+  "status": "ready"
+}

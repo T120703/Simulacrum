@@ -157,8 +157,6 @@ void RuntimeImpl::configure_engine(const EngineConfig& config) {
     execution_controller_.update_config(config);
     model_gate_.update_config(config);
     backend_registry_.update_config(config);
-    // Inisialisasi provider bawaan lebih awal agar backend siap setelah configure_engine(),
-    // sesuai kontrak lama Runtime (BackendManager aktif setelah configure).
     (void)backend_registry_.resolve(ModelModality::Llm, "", config);
 }
 
@@ -189,7 +187,7 @@ void RuntimeImpl::preload(const std::vector<std::string>& config_paths) {
         if (engine_cfg.max_loaded_models > 0 &&
             planned_models.count(mkey) == 0 &&
             planned_models.size() >= engine_cfg.max_loaded_models) {
-            continue; // Lewati; model akan dimuat lazy saat dipanggil.
+            continue;
         }
         planned_models.insert(mkey);
         allowed_paths.push_back(p);
@@ -244,6 +242,52 @@ void RuntimeImpl::preload(const std::vector<std::string>& config_paths) {
     }
 }
 
+void RuntimeImpl::preload(const LlmConfig& llm_config,
+                          const std::vector<std::string>& extra_config_paths) {
+    auto job_guard = try_begin_job();
+    if (!job_guard) return;
+
+    const auto engine_cfg = get_engine_config();
+
+    auto preload_llm_task = [this, llm_config, engine_cfg]() {
+        if (is_shutdown_.load(std::memory_order_acquire) || llm_config.model.path.empty()) return;
+        auto pr = backend_registry_.resolve(ModelModality::Llm, llm_config.backend, engine_cfg);
+        if (!pr || !pr.value->llm()) return;
+        std::string sid = llm_config.session_id;
+        if (sid.empty()) sid = engine_cfg.session.default_session_id;
+        if (sid.empty()) sid = "default";
+        pr.value->llm()->preload(llm_config, sid, engine_cfg);
+    };
+
+    auto preload_extra_task = [this, engine_cfg](const std::string& p) {
+        if (is_shutdown_.load(std::memory_order_acquire) || p.empty()) return;
+        const auto t = utils::detect_config_type(p);
+        if (t == utils::ConfigType::Embedding) {
+            auto pr = backend_registry_.resolve(ModelModality::Embedding, "", engine_cfg);
+            if (pr && pr.value->embedding()) pr.value->embedding()->preload(p, engine_cfg);
+        } else if (t == utils::ConfigType::Llm) {
+            auto pr = backend_registry_.resolve(ModelModality::Llm, "", engine_cfg);
+            if (pr && pr.value->llm()) pr.value->llm()->preload(p, engine_cfg);
+        }
+    };
+
+    if (engine_cfg.load_strategy == LoadStrategy::Parallel && !extra_config_paths.empty()) {
+        std::vector<std::future<void>> futs;
+        futs.push_back(std::async(std::launch::async, preload_llm_task));
+        for (const auto& p : extra_config_paths) {
+            futs.push_back(std::async(std::launch::async, preload_extra_task, p));
+        }
+        for (auto& f : futs) {
+            try { f.get(); } catch (...) {}
+        }
+    } else {
+        preload_llm_task();
+        for (const auto& p : extra_config_paths) {
+            preload_extra_task(p);
+        }
+    }
+}
+
 Result<GenerationResult> RuntimeImpl::generate(const std::string& config_path,
                                                const GenerationRequest& request,
                                                bool stream,
@@ -269,7 +313,7 @@ Result<GenerationResult> RuntimeImpl::generate(const LlmConfig& config,
 
     auto internal_abort = std::make_shared<std::atomic<bool>>(false);
     register_abort_signal(internal_abort);
-    return generate_impl(config, request, stream, collect_metrics, internal_abort);
+    return generate_impl(config, request, stream, collect_metrics, internal_abort, /*allow_pool=*/true);
 }
 
 Result<GenerationResult> RuntimeImpl::generate_impl(
@@ -307,7 +351,6 @@ Result<GenerationResult> RuntimeImpl::generate_impl(
     }
     const std::string model_key = utils::canonical_model_key(loaded_cfg.model.path);
 
-    // 1. Reservasi slot model unik sebelum mengambil slot eksekusi.
     std::unique_ptr<ModelResidencyGate::Guard> model_guard;
     std::string gate_err;
     if (!model_key.empty()) {
@@ -324,11 +367,9 @@ Result<GenerationResult> RuntimeImpl::generate_impl(
         }
     }
 
-    // 2. Global LRU eviction lintas backend sebelum model baru dimuat.
     backend_registry_.enforce_model_quota(
         model_gate_.protected_model_keys(), engine_cfg.max_loaded_models);
 
-    // 3. Baru ambil slot ExecutionController.
     std::unique_ptr<ExecutionController::Guard> execution_slot;
     const auto slot_status = execution_controller_.acquire_slot(
         execution_slot,
@@ -364,7 +405,8 @@ Result<GenerationResult> RuntimeImpl::generate_impl(
     const GenerationRequest& request,
     bool stream,
     bool collect_metrics,
-    const std::shared_ptr<std::atomic<bool>>& internal_abort) {
+    const std::shared_ptr<std::atomic<bool>>& internal_abort,
+    bool allow_pool) {
 
     if (is_shutdown_.load(std::memory_order_acquire)) {
         return Result<GenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime telah di-shutdown");
@@ -377,6 +419,15 @@ Result<GenerationResult> RuntimeImpl::generate_impl(
     }
 
     const auto engine_cfg = get_engine_config();
+    const bool stateless = request.reset_generate &&
+                           request.anchor_turn == 0 &&
+                           !config.persistent_cache;
+    if (allow_pool && engine_cfg.batch_pool.enabled && stateless &&
+        engine_cfg.batch_pool.llm_max_batch_size > 1) {
+        return generate_via_llm_pool(config, request, stream, collect_metrics,
+                                     internal_abort, engine_cfg);
+    }
+
     auto pr = backend_registry_.resolve(ModelModality::Llm, config.backend, engine_cfg);
     if (!pr) return Result<GenerationResult>::error(pr.status, pr.error_message);
     auto* ll = pr.value->llm();
@@ -386,7 +437,6 @@ Result<GenerationResult> RuntimeImpl::generate_impl(
     }
     const std::string model_key = utils::canonical_model_key(config.model.path);
 
-    // 1. Reservasi slot model unik sebelum ExecutionController.
     std::unique_ptr<ModelResidencyGate::Guard> model_guard;
     std::string gate_err;
     if (!model_key.empty()) {
@@ -403,11 +453,9 @@ Result<GenerationResult> RuntimeImpl::generate_impl(
         }
     }
 
-    // 2. Global LRU eviction lintas backend sebelum load model baru.
     backend_registry_.enforce_model_quota(
         model_gate_.protected_model_keys(), engine_cfg.max_loaded_models);
 
-    // 3. Slot eksekusi, lalu eksekusi melalui capability interface.
     std::unique_ptr<ExecutionController::Guard> execution_slot;
     const auto slot_status = execution_controller_.acquire_slot(
         execution_slot,
@@ -432,6 +480,162 @@ Result<GenerationResult> RuntimeImpl::generate_impl(
                         internal_abort ? internal_abort.get() : nullptr);
 }
 
+Result<GenerationResult> RuntimeImpl::generate_via_llm_pool(
+        const LlmConfig& config,
+        const GenerationRequest& request,
+        bool stream,
+        bool collect_metrics,
+        const std::shared_ptr<std::atomic<bool>>& internal_abort,
+        const EngineConfig& engine_cfg) {
+    const std::string sig = config.backend + "|" + make_model_context_signature(config);
+    const size_t max_batch = std::max<size_t>(2, engine_cfg.batch_pool.llm_max_batch_size);
+
+    auto item = std::make_shared<PendingLlmPoolItem>();
+    item->config          = config;
+    item->request         = request;
+    item->stream          = stream;
+    item->collect_metrics = collect_metrics;
+    item->internal_abort  = internal_abort;
+    auto fut = item->promise.get_future();
+
+    std::shared_ptr<LlmPoolBucket> bucket;
+    bool is_leader = false;
+    {
+        std::unique_lock<std::mutex> lk(llm_pool_mutex_);
+        if (is_shutdown_.load(std::memory_order_acquire)) {
+            return Result<GenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime telah di-shutdown");
+        }
+        auto& ref = llm_pool_buckets_[sig];
+        if (!ref) ref = std::make_shared<LlmPoolBucket>();
+        bucket = ref;
+        bucket->queue.push_back(item);
+        if (!bucket->leader_active) {
+            bucket->leader_active = true;
+            is_leader = true;
+        } else {
+            bucket->cv.notify_one();
+        }
+    }
+
+    if (!is_leader) {
+        return fut.get();
+    }
+
+    const uint32_t wait_ms = engine_cfg.batch_pool.llm_coalesce_ms;
+    bool first_round = true;
+
+    while (true) {
+        std::vector<std::shared_ptr<PendingLlmPoolItem>> drained;
+        {
+            std::unique_lock<std::mutex> lk(llm_pool_mutex_);
+            if (first_round && wait_ms > 0 && bucket->queue.size() < max_batch &&
+                !is_shutdown_.load(std::memory_order_acquire)) {
+                bucket->cv.wait_for(
+                    lk, std::chrono::milliseconds(wait_ms),
+                    [&]() {
+                        return bucket->queue.size() >= max_batch ||
+                               is_shutdown_.load(std::memory_order_acquire);
+                    });
+            }
+            first_round = false;
+
+            if (bucket->queue.empty()) {
+                bucket->leader_active = false;
+                bucket->cv.notify_all();
+                break;
+            }
+
+            if (is_shutdown_.load(std::memory_order_acquire)) {
+                while (!bucket->queue.empty()) {
+                    auto p = std::move(bucket->queue.front());
+                    bucket->queue.pop_front();
+                    p->promise.set_value(Result<GenerationResult>::error(
+                        OperationStatus::ErrorShutdown, "Runtime telah di-shutdown"));
+                }
+                bucket->leader_active = false;
+                bucket->cv.notify_all();
+                break;
+            }
+
+            const size_t take = std::min(bucket->queue.size(), max_batch);
+            drained.reserve(take);
+            for (size_t i = 0; i < take; ++i) {
+                drained.push_back(std::move(bucket->queue.front()));
+                bucket->queue.pop_front();
+            }
+        }
+
+        if (drained.size() == 1) {
+            auto& only = drained[0];
+            auto r = generate_impl(only->config, only->request, only->stream,
+                                   only->collect_metrics, only->internal_abort,
+                                   /*allow_pool=*/false);
+            only->promise.set_value(std::move(r));
+            continue;
+        }
+
+        BatchGenerationRequest batch;
+        batch.auto_multi_sequence         = true;
+        batch.default_max_seq_per_context = std::max<uint32_t>(2, engine_cfg.batch_pool.llm_max_seq_per_context);
+        batch.fail_fast                   = false;
+        batch.items.reserve(drained.size());
+
+        bool any_stream  = false;
+        bool any_metrics = false;
+        for (const auto& d : drained) {
+            BatchGenerationItem bi;
+            bi.llm_config = d->config;
+            bi.request    = d->request;
+            batch.items.push_back(std::move(bi));
+            any_stream  = any_stream  || d->stream;
+            any_metrics = any_metrics || d->collect_metrics;
+        }
+
+        auto shared_abort = std::make_shared<std::atomic<bool>>(false);
+        auto bres = generate_batch_impl(batch, any_stream, any_metrics, shared_abort);
+
+        if (!bres.ok()) {
+            for (auto& d : drained) {
+                d->promise.set_value(Result<GenerationResult>::error(bres.status, bres.error_message));
+            }
+        } else {
+            for (size_t i = 0; i < drained.size(); ++i) {
+                if (i < bres.value.items.size() && bres.value.items[i].ok()) {
+                    drained[i]->promise.set_value(
+                        Result<GenerationResult>::success(std::move(bres.value.items[i].generation)));
+                } else if (i < bres.value.items.size()) {
+                    drained[i]->promise.set_value(Result<GenerationResult>::error(
+                        bres.value.items[i].status, bres.value.items[i].error_message));
+                } else {
+                    drained[i]->promise.set_value(Result<GenerationResult>::error(
+                        OperationStatus::ErrorInternal, "Hasil batch LLM tidak lengkap"));
+                }
+            }
+        }
+    }
+
+    return fut.get();
+}
+
+Result<EmbeddingConfig> RuntimeImpl::load_cached_embedding_config(const std::string& config_path) {
+    const int64_t mtime = utils::file_mtime(config_path);
+    {
+        std::lock_guard<std::mutex> lk(embed_cfg_cache_mutex_);
+        auto it = embed_cfg_cache_.find(config_path);
+        if (it != embed_cfg_cache_.end() && mtime >= 0 && it->second.mtime == mtime) {
+            return Result<EmbeddingConfig>::success(it->second.config);
+        }
+    }
+    try {
+        EmbeddingConfig loaded = load_embedding_config(config_path);
+        std::lock_guard<std::mutex> lk(embed_cfg_cache_mutex_);
+        embed_cfg_cache_[config_path] = CachedEmbeddingConfig{mtime, loaded};
+        return Result<EmbeddingConfig>::success(std::move(loaded));
+    } catch (const std::exception& e) {
+        return Result<EmbeddingConfig>::error(OperationStatus::ErrorInvalidConfig, e.what());
+    }
+}
+
 GenerationHandle RuntimeImpl::generate_async(const std::string& config_path,
                                              GenerationRequest request,
                                              bool stream,
@@ -444,7 +648,6 @@ GenerationHandle RuntimeImpl::generate_async(const std::string& config_path,
         return GenerationHandle(prom.get_future(), nullptr);
     }
 
-    // Tidak menimpa request.abort_signal milik pemanggil; buat sinyal khusus handle.
     auto internal_abort = std::make_shared<std::atomic<bool>>(false);
     register_abort_signal(internal_abort);
 
@@ -501,12 +704,10 @@ Result<EmbeddingResult> RuntimeImpl::embed(const std::string& config_path,
     }
 
     const auto engine_cfg = get_engine_config();
-    EmbeddingConfig loaded_cfg;
-    try {
-        loaded_cfg = load_embedding_config(config_path);
-    } catch (const std::exception& e) {
-        return Result<EmbeddingResult>::error(OperationStatus::ErrorInvalidConfig, e.what());
-    }
+    auto cfg_res = load_cached_embedding_config(config_path);
+    if (!cfg_res) return Result<EmbeddingResult>::error(cfg_res.status, cfg_res.error_message);
+    const auto& loaded_cfg = cfg_res.value;
+
     auto pr = backend_registry_.resolve(ModelModality::Embedding, loaded_cfg.backend, engine_cfg);
     if (!pr) return Result<EmbeddingResult>::error(pr.status, pr.error_message);
     auto* emb = pr.value->embedding();
@@ -554,12 +755,10 @@ Result<BatchEmbeddingResult> RuntimeImpl::embed_batch(const std::string& config_
     }
 
     const auto engine_cfg = get_engine_config();
-    EmbeddingConfig loaded_cfg;
-    try {
-        loaded_cfg = load_embedding_config(config_path);
-    } catch (const std::exception& e) {
-        return Result<BatchEmbeddingResult>::error(OperationStatus::ErrorInvalidConfig, e.what());
-    }
+    auto cfg_res = load_cached_embedding_config(config_path);
+    if (!cfg_res) return Result<BatchEmbeddingResult>::error(cfg_res.status, cfg_res.error_message);
+    const auto& loaded_cfg = cfg_res.value;
+
     auto pr = backend_registry_.resolve(ModelModality::Embedding, loaded_cfg.backend, engine_cfg);
     if (!pr) return Result<BatchEmbeddingResult>::error(pr.status, pr.error_message);
     auto* emb = pr.value->embedding();
@@ -598,10 +797,6 @@ Result<BatchEmbeddingResult> RuntimeImpl::embed_batch(const std::string& config_
 
     return emb->embed_batch(config_path, request, engine_cfg);
 }
-
-// ============================================================================
-// BATCH GENERATION — Mode A (Multi-Context) & Mode B (Multi-Sequence)
-// ============================================================================
 
 Result<BatchGenerationResult> RuntimeImpl::generate_batch(
         const BatchGenerationRequest& request,
@@ -670,9 +865,6 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
         batch_res.items[i].input_index = i;
     }
 
-    // =========================================================================
-    // TAHAP 1: Resolve config tiap item & bentuk ExecutionGroup otomatis
-    // =========================================================================
     struct ExecutionGroup {
         bool is_multi_seq = false;
         LlmConfig base_config;
@@ -715,8 +907,6 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
             continue;
         }
 
-        // Item stateful (KV reuse / anchor_turn / persistent_cache) tidak boleh
-        // digabung: ia perlu sesi & KV-cache sendiri.
         const bool wants_stateful_kv =
             !raw.request.reset_generate || raw.request.anchor_turn > 0 || resolved_cfg.persistent_cache;
         const bool eligible_multi_seq = request.auto_multi_sequence && !wants_stateful_kv;
@@ -749,7 +939,6 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
         }
     }
 
-    // Hanya grup dengan >1 slot yang benar-benar memakai continuous batching.
     size_t multi_seq_groups = 0;
     for (auto& g : groups) {
         if (g.slots.size() <= 1) continue;
@@ -761,23 +950,19 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
             g.base_config.context.n_seq_max = std::min<uint32_t>(
                 static_cast<uint32_t>(g.slots.size()), std::max<uint32_t>(2u, cap));
         }
-        // Hindari bentrok dengan sesi lain yang memakai signature sama tapi n_seq_max beda.
         g.session_id += "_s" + std::to_string(g.base_config.context.n_seq_max);
     }
 
     batch_res.execution_groups_count = groups.size();
     batch_res.multi_seq_groups_count = multi_seq_groups;
 
-    // =========================================================================
-    // TAHAP 2: Model-Bucket Wave Scheduling (1 bucket = 1 model residency)
-    // =========================================================================
     auto run_group = [&](ExecutionGroup& g) {
         if (!g.is_multi_seq) {
-            // Jalur single-sequence standar: KV reuse & persistent cache penuh terjaga.
             const auto& slot = g.slots[0];
             GenerationRequest req_copy = *slot.request;
             if (req_copy.session_id.empty()) req_copy.session_id = g.session_id;
-            auto r = generate_impl(slot.item_config, req_copy, stream, collect_metrics, batch_abort);
+            auto r = generate_impl(slot.item_config, req_copy, stream, collect_metrics,
+                                   batch_abort, /*allow_pool=*/false);
 
             auto& dst = batch_res.items[slot.input_index];
             dst.status        = r.status;
@@ -805,7 +990,6 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
             return;
         }
 
-        // Satu ExecutionController slot + satu SessionLease untuk seluruh grup.
         std::unique_ptr<ExecutionController::Guard> slot_guard;
         const auto slot_status = execution_controller_.acquire_slot(
             slot_guard, nullptr, batch_abort ? batch_abort.get() : nullptr);
@@ -857,7 +1041,6 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
             batch_abort ? batch_abort.get() : nullptr);
     };
 
-    // Kumpulkan semua grup (multi-seq & dedicated) yang memakai model sama.
     struct ModelBucket {
         std::string model_key;
         std::string backend_name = "auto";
@@ -923,7 +1106,6 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
             return;
         }
 
-        // Satu Guard untuk seluruh bucket: model tetap resident hingga semua grup selesai.
         auto pr = backend_registry_.resolve(ModelModality::Llm, bucket.backend_name, engine_cfg);
         if (!pr) {
             fail_bucket(bucket, pr.status, pr.error_message);
@@ -960,7 +1142,6 @@ Result<BatchGenerationResult> RuntimeImpl::generate_batch_impl(
             model_gate_.protected_model_keys(), engine_cfg.max_loaded_models);
 
         for (size_t gi : bucket.group_indices) run_group(groups[gi]);
-        // SessionLease di run_group hancur lebih dulu; baru model_guard melepas kuota.
     };
 
     std::atomic<size_t> next_bucket{0};
@@ -1302,20 +1483,19 @@ void RuntimeImpl::shutdown() {
     {
         std::unique_lock<std::mutex> lock(shutdown_mutex_);
         if (is_shutdown_.exchange(true, std::memory_order_acq_rel)) {
-            // Thread lain sudah memimpin shutdown; tunggu sampai selesai
             in_flight_cv_.wait(lock, [this]() { return shutdown_completed_; });
             return;
         }
+        for (auto& kv : llm_pool_buckets_) {
+            if (kv.second) kv.second->cv.notify_all();
+        }
     }
 
-    // 1. Bangunkan dan batalkan request yang masih tertahan di antrean eksekusi
     execution_controller_.shutdown();
     model_gate_.shutdown();
 
-    // 2. Beri sinyal stop seketika ke seluruh job aktif (dan tandai jobs_aborted_)
     abort_all_active_jobs();
 
-    // 3. Tunggu hingga seluruh job aktif benar-benar keluar sebelum membebaskan resource
     {
         std::unique_lock<std::mutex> lock(shutdown_mutex_);
         in_flight_cv_.wait(lock, [this]() {
@@ -1323,7 +1503,6 @@ void RuntimeImpl::shutdown() {
         });
     }
 
-    // 4. Bersihkan seluruh provider backend (termasuk sesi & model masing-masing).
     backend_registry_.shutdown_all();
 
     {

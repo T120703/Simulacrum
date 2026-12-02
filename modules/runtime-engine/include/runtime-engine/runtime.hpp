@@ -131,6 +131,8 @@ public:
 
     void preload(const std::vector<std::string>& config_paths);
     void preload(const std::string& config_path);
+    void preload(const LlmConfig& llm_config,
+                 const std::vector<std::string>& extra_config_paths = {});
 
     void shutdown();
 

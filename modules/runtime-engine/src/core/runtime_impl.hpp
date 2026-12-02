@@ -18,6 +18,9 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
+#include <future>
+#include <unordered_map>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -25,6 +28,26 @@
 #include <memory>
 
 namespace simulacrum::engine {
+
+struct PendingLlmPoolItem {
+    LlmConfig                              config;
+    GenerationRequest                      request;
+    bool                                   stream          = false;
+    bool                                   collect_metrics = false;
+    std::shared_ptr<std::atomic<bool>>     internal_abort;
+    std::promise<Result<GenerationResult>> promise;
+};
+
+struct LlmPoolBucket {
+    bool                                             leader_active = false;
+    std::condition_variable                          cv;
+    std::deque<std::shared_ptr<PendingLlmPoolItem>>  queue;
+};
+
+struct CachedEmbeddingConfig {
+    int64_t         mtime = -1;
+    EmbeddingConfig config;
+};
 
 class RuntimeImpl {
 public:
@@ -38,6 +61,8 @@ public:
     void configure_engine(const EngineConfig& config);
 
     void preload(const std::vector<std::string>& config_paths);
+    void preload(const LlmConfig& llm_config,
+                 const std::vector<std::string>& extra_config_paths);
 
     Result<GenerationResult> generate(const std::string& config_path,
                                       const GenerationRequest& request,
@@ -123,7 +148,18 @@ private:
                                            const GenerationRequest& request,
                                            bool stream,
                                            bool collect_metrics,
-                                           const std::shared_ptr<std::atomic<bool>>& internal_abort);
+                                           const std::shared_ptr<std::atomic<bool>>& internal_abort,
+                                           bool allow_pool = true);
+
+    Result<GenerationResult> generate_via_llm_pool(
+        const LlmConfig& config,
+        const GenerationRequest& request,
+        bool stream,
+        bool collect_metrics,
+        const std::shared_ptr<std::atomic<bool>>& internal_abort,
+        const EngineConfig& engine_cfg);
+
+    Result<EmbeddingConfig> load_cached_embedding_config(const std::string& config_path);
 
     // Satu implementasi hybrid: grouping otomatis + eksekusi paralel antar-grup.
     Result<BatchGenerationResult> generate_batch_impl(
@@ -166,6 +202,12 @@ private:
     BackendRegistry backend_registry_;
     std::mutex model_evict_mutex_;
     ModelResidencyGate model_gate_;
+
+    std::mutex llm_pool_mutex_;
+    std::unordered_map<std::string, std::shared_ptr<LlmPoolBucket>> llm_pool_buckets_;
+
+    std::mutex embed_cfg_cache_mutex_;
+    std::unordered_map<std::string, CachedEmbeddingConfig> embed_cfg_cache_;
 };
 
 } // namespace simulacrum::engine

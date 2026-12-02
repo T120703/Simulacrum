@@ -72,6 +72,9 @@ struct GenerationRequest {
     // Internal signal untuk menghentikan proses generasi di tengah jalan
     std::shared_ptr<std::atomic<bool>> abort_signal = nullptr;
 
+    // Prefill only the stable tokens before anchor_turn, leaving KV ready for chat.
+    bool prepare_prefix_only = false;
+
     bool valid() const {
         return !prompt.empty() || !messages.empty();
     }

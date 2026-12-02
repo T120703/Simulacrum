@@ -4,6 +4,7 @@
 #include "chat-interface/widgets/widget.hpp"
 #include <algorithm>
 #include <cwctype>
+#include <chrono>
 #include <functional>
 #include <string>
 
@@ -84,6 +85,14 @@ public:
     void set_submit_callback(SubmitCallback cb)           { submit_callback_ = std::move(cb); }
     void set_change_callback(ChangeCallback cb)           { change_callback_ = std::move(cb); }
     void set_resize_callback(std::function<void()> cb)    { resize_callback_ = std::move(cb); }
+    void set_idle_tick_callback(std::function<void()> cb, int interval_ms = 250) {
+        idle_tick_callback_    = std::move(cb);
+        idle_tick_interval_ms_ = std::max(50, interval_ms);
+    }
+
+    void set_disabled_text(const std::string& text) {
+        disabled_text_ = text.empty() ? "[Input disabled]" : text;
+    }
 
     // Non-blocking poll untuk dipakai saat generasi berlangsung (scroll / resize / cancel)
     bool poll_key(int& ret_out, wint_t& ch_out) {
@@ -99,12 +108,22 @@ public:
         }
 
         render_input();
+        auto last_tick = std::chrono::steady_clock::now();
 
         while (true) {
             wint_t ch = 0;
             int ret = wget_wch(win_, &ch);
 
             if (ret == ERR) {
+                if (idle_tick_callback_) {
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        now - last_tick).count();
+                    if (elapsed >= idle_tick_interval_ms_) {
+                        last_tick = now;
+                        idle_tick_callback_();
+                    }
+                }
                 napms(timing::INPUT_POLL_INTERVAL_MS);
                 continue;
             }
@@ -207,7 +226,7 @@ private:
     }
 
     void render_disabled(int& cursor_x) {
-        const std::string line = text::utf8_truncate_to_width("[Input disabled]", rect_.width);
+        const std::string line = text::utf8_truncate_to_width(disabled_text_, rect_.width);
         wattron(win_, A_DIM);
         mvwaddstr(win_, 0, 0, line.c_str());
         wattroff(win_, A_DIM);
@@ -294,12 +313,15 @@ private:
     std::string           name_;
     InputState            input_state_ = InputState::Idle;
     std::string           hint_        = "Ketik pesan atau /help...";
+    std::string           disabled_text_ = "[Input disabled]";
     std::string           buffer_;
     size_t                cursor_pos_  = 0;
     KeyCallback           key_callback_;
     SubmitCallback        submit_callback_;
     ChangeCallback        change_callback_;
     std::function<void()> resize_callback_;
+    std::function<void()> idle_tick_callback_;
+    int                   idle_tick_interval_ms_ = 250;
 };
 
 } // namespace simulacrum::ui

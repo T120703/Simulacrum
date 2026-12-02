@@ -66,7 +66,7 @@ private:
 // dipakai oleh PersonaTriggerMatcher (IntentRecognizer) tanpa duplikasi class mock!
 class PersonaToIntentAdapterBridge final : public intent::EmbeddingAdapter {
 public:
-    explicit PersonaToIntentAdapterBridge(std::shared_ptr<EmbeddingAdapter> inner)
+    explicit PersonaToIntentAdapterBridge(std::shared_ptr<persona::EmbeddingAdapter> inner)
         : inner_(std::move(inner)) {}
 
     bool initialize(const std::string&) override { return ready(); }
@@ -83,7 +83,7 @@ public:
     }
 
 private:
-    std::shared_ptr<EmbeddingAdapter> inner_;
+    std::shared_ptr<persona::EmbeddingAdapter> inner_;
 };
 
 inline EmbeddingAdapter::Ptr wrap_intent_adapter(intent::EmbeddingAdapter::Ptr adapter) {

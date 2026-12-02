@@ -176,6 +176,231 @@ endif()
 
 ```
 
+## File: modules/rag-store/tests/test_ephemeral_ram.cpp
+```
+#include "test_helpers.hpp"
+
+namespace {
+
+void test_ephemeral_ram_zero_disk_and_crud(const std::filesystem::path& dir) {
+    std::cout << "[20/24] EphemeralRam CRUD, search, metadata filter, & zero disk artifact...\n";
+    const auto isolated_dir = dir / "ephemeral_check";
+    std::filesystem::create_directories(isolated_dir);
+
+    StoreConfig bad_cfg;
+    bad_cfg.storage_mode = StorageMode::EphemeralRam;
+    bad_cfg.db_path = (isolated_dir / "should_not_exist.sqlite").string();
+    {
+        RagStore s;
+        auto r = s.open(bad_cfg);
+        require(!r.ok() && r.status == StoreStatus::ErrorInvalidConfig,
+                "EphemeralRam dengan db_path terisi harus ditolak");
+    }
+
+    StoreConfig cfg;
+    cfg.storage_mode  = StorageMode::EphemeralRam;
+    cfg.dimension     = 4;
+    cfg.precision     = VectorPrecision::Float16;
+    cfg.max_ram_bytes = 512 * 1024;
+
+    RagStore s;
+    require(s.open(cfg).ok(), "open EphemeralRam gagal");
+    require(s.stats().storage_mode == StorageMode::EphemeralRam, "storage_mode harus EphemeralRam");
+    require(s.stats().pending_writes == 0, "EphemeralRam tidak boleh menumpuk pending_writes");
+
+    require(s.upsert({"e1", {1.0f, 0.0f, 0.0f, 0.0f}, "rahasia 1", {{"env", "ram"}, {"tag", "a"}}}).ok(),
+            "upsert e1 gagal");
+    require(s.upsert({"e2", {0.2f, 0.8f, 0.0f, 0.0f}, "rahasia 2", {{"env", "ram"}, {"tag", "b"}}}).ok(),
+            "upsert e2 gagal");
+    require(s.upsert({"e1", {0.9f, 0.1f, 0.0f, 0.0f}, "rahasia 1 rev", {{"env", "ram"}, {"tag", "a"}}}).ok(),
+            "update e1 gagal");
+    require(s.stats().pending_writes == 0, "pending_writes tetap 0 di EphemeralRam");
+
+    auto g1 = s.get("e1", true);
+    require(g1.ok() && g1.value.text.value() == "rahasia 1 rev" && g1.value.embedding.size() == 4,
+            "get e1 tidak sesuai");
+
+    SearchRequest q;
+    q.query_vector = {1.0f, 0.0f, 0.0f, 0.0f};
+    q.top_k = 5;
+    q.filter.equals("env", "ram").not_equals("tag", "b");
+    auto sr = s.search(q);
+    require(sr.ok() && sr.value.hits.size() == 1 && sr.value.hits[0].id == "e1",
+            "search + filter EphemeralRam gagal");
+
+    require(s.remove("e2").ok() && !s.exists("e2").value, "remove e2 gagal");
+    require(s.flush().ok(), "flush pada EphemeralRam harus sukses no-op");
+    s.close();
+
+    require(std::filesystem::is_empty(isolated_dir),
+            "EphemeralRam tidak boleh membuat file apa pun di disk");
+}
+
+void test_ephemeral_ram_arena_compaction_and_budget(const std::filesystem::path&) {
+    std::cout << "[21/24] EphemeralRam pemadatan arena & batas max_ram_bytes...\n";
+    StoreConfig cfg;
+    cfg.storage_mode  = StorageMode::EphemeralRam;
+    cfg.dimension     = 4;
+    cfg.max_ram_bytes = 64 * 1024;
+    cfg.full_policy   = FullPolicy::Reject;
+
+    RagStore s;
+    require(s.open(cfg).ok(), "open gagal");
+
+    for (int i = 0; i < 12; ++i) {
+        auto r = s.upsert({"k", {1, 0, 0, 0}, std::string(4096, static_cast<char>('a' + i)), {{"i", std::to_string(i)}}});
+        require(r.ok(), "update berulang di arena gagal");
+    }
+    auto g = s.get("k");
+    require(g.ok() && g.value.text.value().size() == 4096 && g.value.text.value()[0] == 'l',
+            "data setelah arena compaction tidak sesuai");
+
+    auto too_big = s.upsert({"big", {1, 0, 0, 0}, std::string(100 * 1024, 'z'), {}});
+    require(!too_big.ok() && too_big.status == StoreStatus::ErrorMemoryBudgetExceeded,
+            "payload melebihi max_ram_bytes harus ditolak");
+}
+
+void test_ephemeral_ram_mlock_and_fallback(const std::filesystem::path&) {
+    std::cout << "[22/24] EphemeralRam mlock (strict & non-strict fallback)...\n";
+    StoreConfig fallback_cfg;
+    fallback_cfg.storage_mode  = StorageMode::EphemeralRam;
+    fallback_cfg.lock_memory   = true;
+    fallback_cfg.strict_mlock  = false;
+    fallback_cfg.dimension     = 4;
+    fallback_cfg.max_ram_bytes = 256 * 1024;
+
+    RagStore s_fb;
+    require(s_fb.open(fallback_cfg).ok(), "open non-strict mlock gagal");
+    require(s_fb.upsert({"m1", {1, 0, 0, 0}, "data terkunci", {{"k", "v"}}}).ok(),
+            "upsert pada mode mlock gagal");
+    if (s_fb.stats().memory_locked) {
+        require(s_fb.stats().locked_ram_bytes > 0, "locked_ram_bytes harus > 0 bila memory_locked=true");
+    }
+
+    StoreConfig strict_cfg = fallback_cfg;
+    strict_cfg.strict_mlock  = true;
+    strict_cfg.max_ram_bytes = 64 * 1024;
+    RagStore s_st;
+    auto r_st = s_st.open(strict_cfg);
+    if (r_st.ok()) {
+        require(s_st.stats().memory_locked && s_st.stats().locked_ram_bytes > 0,
+                "strict_mlock sukses tetapi memory_locked=false");
+        require(s_st.upsert({"s1", {0, 1, 0, 0}, "rahasia", {}}).ok(), "upsert strict mlock gagal");
+    } else {
+        require(r_st.status == StoreStatus::ErrorMemoryLockFailed,
+                "kegagalan strict_mlock harus mengembalikan ErrorMemoryLockFailed");
+    }
+}
+
+void test_ephemeral_ram_evict_oldest_and_oversized_single_entry(const std::filesystem::path&) {
+    // Regression test for BUG-3: EphemeralRam + FullPolicy::EvictOldest
+    std::cout << "[REG-3] EphemeralRam EvictOldest + oversized single entry...\n";
+
+    // Part A: EvictOldest evicts oldest entries to make room
+    StoreConfig cfg_a;
+    cfg_a.storage_mode  = StorageMode::EphemeralRam;
+    cfg_a.dimension     = 4;
+    cfg_a.max_ram_bytes = 32 * 1024;
+    cfg_a.full_policy   = FullPolicy::EvictOldest;
+
+    RagStore s_a;
+    auto open_res = s_a.open(cfg_a);
+    require(open_res.ok(), "open EvictOldest gagal");
+
+    // Insert entries with small payloads
+    for (int i = 0; i < 5; ++i) {
+        auto r = s_a.upsert({"e" + std::to_string(i), {1, 0, 0, 0},
+                            std::string(4000, static_cast<char>('a' + i)), {{"i", std::to_string(i)}}});
+        require(r.ok(), "insert e" + std::to_string(i) + " gagal");
+    }
+    require(s_a.exists("e0").value, "e0 harus masih ada");
+    require(s_a.exists("e4").value, "e4 harus masih ada");
+
+    // Insert a larger entry that triggers eviction of oldest
+    auto r_big = s_a.upsert({"big", {1, 0, 0, 0}, std::string(12000, 'z'), {}});
+    require(r_big.ok(), "insert big harus sukses dengan eviksi entri terlama");
+    // e0 and e1 should have been evicted
+    require(!s_a.exists("e0").value, "e0 harus ter-evict");
+    require(s_a.exists("big").value, "big harus ada setelah eviksi");
+
+    // Part B: Oversized single entry is rejected without deleting existing entries
+    StoreConfig cfg_b;
+    cfg_b.storage_mode  = StorageMode::EphemeralRam;
+    cfg_b.dimension     = 4;
+    cfg_b.max_ram_bytes = 16 * 1024;
+    cfg_b.full_policy   = FullPolicy::Reject;
+
+    RagStore s_b;
+    require(s_b.open(cfg_b).ok(), "open Reject gagal");
+    require(s_b.upsert({"survivor", {1, 0, 0, 0}, "data yang harus bertahan", {}}).ok(),
+            "insert survivor gagal");
+
+    auto too_big = s_b.upsert({"oversized", {1, 0, 0, 0}, std::string(100 * 1024, 'z'), {}});
+    require(!too_big.ok() && too_big.status == StoreStatus::ErrorMemoryBudgetExceeded,
+            "entry melebihi budget harus ditolak");
+    require(s_b.exists("survivor").value, "survivor harus tetap ada");
+    require(!s_b.exists("oversized").value, "oversized tidak boleh tersimpan");
+
+    // Part C: Update entry with payload >50% of max_ram_bytes succeeds
+    StoreConfig cfg_c;
+    cfg_c.storage_mode  = StorageMode::EphemeralRam;
+    cfg_c.dimension     = 4;
+    cfg_c.max_ram_bytes = 32 * 1024;
+    cfg_c.full_policy   = FullPolicy::Reject;
+
+    RagStore s_c;
+    require(s_c.open(cfg_c).ok(), "open update-test gagal");
+    require(s_c.upsert({"target", {1, 0, 0, 0}, std::string(10000, 'a'), {}}).ok(),
+            "insert target gagal");
+    auto r_upd = s_c.upsert({"target", {1, 0, 0, 0}, std::string(15000, 'b'), {}});
+    require(r_upd.ok(), "update target dengan payload baru harus sukses");
+    auto g = s_c.get("target");
+    require(g.ok() && g.value.text.value().size() == 15000,
+            "data setelah update harus sesuai");
+
+    // Part D: Update slot tertua harus men-evict korban LRU lain, dan budget
+    // ditegakkan terhadap footprint fisik arena (bukan hanya live bytes).
+    StoreConfig cfg_d;
+    cfg_d.storage_mode  = StorageMode::EphemeralRam;
+    cfg_d.dimension     = 4;
+    cfg_d.max_ram_bytes = 32 * 1024;
+    cfg_d.full_policy   = FullPolicy::EvictOldest;
+
+    RagStore s_d;
+    require(s_d.open(cfg_d).ok(), "open update-oldest gagal");
+    require(s_d.upsert({"d1", {1, 0, 0, 0}, std::string(10 * 1024, '1'), {}}).ok(),
+            "insert d1 gagal");
+    require(s_d.upsert({"d2", {0, 1, 0, 0}, std::string(10 * 1024, '2'), {}}).ok(),
+            "insert d2 gagal");
+    auto r_upd_old = s_d.upsert({"d1", {1, 0, 0, 0}, std::string(18 * 1024, 'U'), {}});
+    require(r_upd_old.ok(), "update slot tertua harus sukses dengan eviksi: " + r_upd_old.error_message);
+    require(!s_d.exists("d2").value && s_d.exists("d1").value,
+            "d2 harus ter-evict, d1 tetap ada");
+    require(s_d.stats().estimated_ram_bytes <= cfg_d.max_ram_bytes,
+            "estimated_ram_bytes tidak boleh melebihi max_ram_bytes setelah update");
+
+    // Part E: Update satu-satunya entri dengan payload <= budget tapi
+    // payload + overhead > budget harus cepat gagal, BUKAN infinite loop.
+    StoreConfig cfg_e;
+    cfg_e.storage_mode  = StorageMode::EphemeralRam;
+    cfg_e.dimension     = 4;
+    cfg_e.max_ram_bytes = 32 * 1024;
+    cfg_e.full_policy   = FullPolicy::EvictOldest;
+
+    RagStore s_e;
+    require(s_e.open(cfg_e).ok(), "open self-victim-test gagal");
+    require(s_e.upsert({"solo", {1, 0, 0, 0}, std::string(1024, 'a'), {}}).ok(),
+            "insert solo gagal");
+    auto r_self = s_e.upsert({"solo", {1, 0, 0, 0}, std::string(32700, 'b'), {}});
+    require(!r_self.ok() && r_self.status == StoreStatus::ErrorMemoryBudgetExceeded,
+            "update self-victim harus return ErrorMemoryBudgetExceeded tanpa hang");
+    require(s_e.exists("solo").value, "solo harus tetap ada setelah update ditolak");
+}
+
+} // namespace
+
+```
+
 ## File: modules/rag-store/tests/test_audit_suite.cpp
 ```
 #include "rag-store/rag_store.hpp"
@@ -1168,6 +1393,69 @@ int main() {
 
 ```
 
+## File: modules/rag-store/tests/test_helpers.hpp
+```
+#pragma once
+
+#include "rag-store/rag_store.hpp"
+#include "rag-store/store_manager.hpp"
+
+#include <sqlite3.h>
+
+#include <chrono>
+#include <clocale>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace simulacrum::rag;
+
+inline void require(bool cond, const std::string& msg) {
+    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
+}
+
+inline void exec_sqlite(const std::string& db_path, const char* sql) {
+    sqlite3* db = nullptr;
+    require(sqlite3_open_v2(db_path.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK && db,
+            "sqlite3_open_v2 test helper gagal");
+    char* errmsg = nullptr;
+    const int rc = sqlite3_exec(db, sql, nullptr, nullptr, &errmsg);
+    std::string err = errmsg ? errmsg : "";
+    if (errmsg) sqlite3_free(errmsg);
+    sqlite3_close_v2(db);
+    require(rc == SQLITE_OK, "sqlite3_exec test helper gagal: " + err);
+}
+
+inline void write_text_file(const std::filesystem::path& p, const std::string& content) {
+    std::ofstream f(p, std::ios::binary);
+    require(static_cast<bool>(f), "gagal menulis file test: " + p.string());
+    f << content;
+}
+
+class TempDirGuard {
+public:
+    explicit TempDirGuard(std::filesystem::path dir) : dir_(std::move(dir)) {}
+    ~TempDirGuard() { std::filesystem::remove_all(dir_); }
+    TempDirGuard(const TempDirGuard&) = delete;
+    TempDirGuard& operator=(const TempDirGuard&) = delete;
+    TempDirGuard(TempDirGuard&&) = default;
+    TempDirGuard& operator=(TempDirGuard&&) = default;
+
+    const std::filesystem::path& path() const noexcept { return dir_; }
+
+private:
+    std::filesystem::path dir_;
+};
+
+```
+
 ## File: modules/rag-store/tests/test_usage.cpp
 ```
 #include "rag-store/rag_store.hpp"
@@ -1244,249 +1532,6 @@ int main() {
         return 1;
     }
 }
-
-```
-
-## File: modules/rag-store/tests/test_config_json.cpp
-```
-#include "test_helpers.hpp"
-
-namespace {
-
-void test_db_path_requires_absolute(const std::filesystem::path&) {
-    std::cout << "[7/10] Validasi db_path wajib absolute path di StoreConfig...\n";
-    StoreConfig rel_cfg;
-    rel_cfg.db_path = "relative/path/test.sqlite";
-    rel_cfg.dimension = 4;
-
-    RagStore s;
-    auto r1 = s.open(rel_cfg);
-    require(!r1.ok() && r1.status == StoreStatus::ErrorInvalidConfig,
-            "open dengan path relatif harus ditolak");
-
-    StoreConfig empty_cfg;
-    empty_cfg.dimension = 4;
-    auto r2 = s.open(empty_cfg);
-    require(!r2.ok() && r2.status == StoreStatus::ErrorInvalidConfig,
-            "open dengan db_path kosong harus ditolak");
-
-    RagStoreManager mgr;
-    require(mgr.configure(ManagerConfig{}).ok(), "configure gagal");
-    auto r3 = mgr.acquire("rel", rel_cfg);
-    require(!r3.ok() && r3.status == StoreStatus::ErrorInvalidConfig,
-            "acquire dengan path relatif harus ditolak");
-}
-
-void test_manager_default_store_config(const std::filesystem::path& dir) {
-    std::cout << "[11/14] Pewarisan ManagerConfig::default_store_config...\n";
-    const auto mgr_json   = dir / "manager.json";
-    const auto store_json = dir / "store_override.json";
-    const auto db_def     = (dir / "def.sqlite").string();
-    const auto db_ovr     = (dir / "ovr.sqlite").string();
-
-    write_text_file(
-        mgr_json,
-        "{\n"
-        "  \"manager\": {\n"
-        "    \"max_total_ram_bytes\": 41943040,\n"
-        "    \"default_store\": {\n"
-        "      \"db_path\": \"" + db_def + "\",\n"
-        "      \"dimension\": 8,\n"
-        "      \"precision\": \"float16\",\n"
-        "      \"metric\": \"dot\",\n"
-        "      \"space_id\": \"default-space\"\n"
-        "    }\n"
-        "  }\n"
-        "}\n");
-
-    write_text_file(
-        store_json,
-        "{\n"
-        "  \"store\": {\n"
-        "    \"db_path\": \"" + db_ovr + "\"\n"
-        "  }\n"
-        "}\n");
-
-    RagStoreManager mgr;
-    require(mgr.configure(mgr_json.string()).ok(), "configure dari JSON gagal");
-
-    {
-        auto l1_res = mgr.acquire("def_store");
-        require(l1_res.ok(), "acquire(store_id) memakai default_store_config gagal");
-        auto& l1 = l1_res.value;
-        auto st1 = l1->stats();
-        require(st1.dimension == 8 && st1.precision == VectorPrecision::Float16 &&
-                st1.metric == DistanceMetric::DotProduct && st1.space_id == "default-space",
-                "default_store_config tidak diterapkan pada acquire(store_id)");
-    }
-
-    {
-        auto l2_res = mgr.acquire("ovr_store", store_json.string());
-        require(l2_res.ok(), "acquire(store_id, store_json) gagal");
-        auto& l2 = l2_res.value;
-        auto st2 = l2->stats();
-        require(st2.dimension == 8 && st2.precision == VectorPrecision::Float16 &&
-                st2.metric == DistanceMetric::DotProduct && st2.space_id == "default-space",
-                "store JSON tidak mewarisi default_store_config");
-    }
-}
-
-void test_acquire_validates_config_on_active_store(const std::filesystem::path& dir) {
-    std::cout << "[12/14] Validasi StoreConfig saat acquire ulang store_id aktif...\n";
-    StoreConfig base;
-    base.db_path   = (dir / "active_cfg.sqlite").string();
-    base.dimension = 4;
-    base.precision = VectorPrecision::Float16;
-    base.metric    = DistanceMetric::Cosine;
-    base.space_id  = "model-v1";
-
-    RagStoreManager mgr;
-    require(mgr.configure(ManagerConfig{}).ok(), "configure gagal");
-
-    auto l1_res = mgr.acquire("s1", base);
-    require(l1_res.ok(), "acquire awal gagal");
-
-    StoreConfig bad_dim = base;
-    bad_dim.dimension = 8;
-    auto r_dim = mgr.acquire("s1", bad_dim);
-    require(!r_dim.ok() && r_dim.status == StoreStatus::ErrorDimensionMismatch,
-            "acquire ulang dengan dimension berbeda harus ditolak");
-
-    StoreConfig bad_prec = base;
-    bad_prec.precision = VectorPrecision::Int8;
-    auto r_prec = mgr.acquire("s1", bad_prec);
-    require(!r_prec.ok() && r_prec.status == StoreStatus::ErrorPrecisionMismatch,
-            "acquire ulang dengan precision berbeda harus ditolak");
-
-    StoreConfig bad_metric = base;
-    bad_metric.metric = DistanceMetric::Euclidean;
-    auto r_metric = mgr.acquire("s1", bad_metric);
-    require(!r_metric.ok() && r_metric.status == StoreStatus::ErrorInvalidConfig,
-            "acquire ulang dengan metric berbeda harus ditolak");
-
-    StoreConfig bad_space = base;
-    bad_space.space_id = "model-v2";
-    auto r_space = mgr.acquire("s1", bad_space);
-    require(!r_space.ok() && r_space.status == StoreStatus::ErrorSpaceMismatch,
-            "acquire ulang dengan space_id berbeda harus ditolak");
-}
-
-void test_json_locale_independent_numbers(const std::filesystem::path& dir) {
-    std::cout << "[13/14] JSON number parsing independen dari LC_NUMERIC locale...\n";
-    const auto cfg_path = dir / "locale_num.json";
-    write_text_file(
-        cfg_path,
-        "{\n"
-        "  \"store\": {\n"
-        "    \"db_path\": \"" + (dir / "locale.sqlite").string() + "\",\n"
-        "    \"dimension\": 4,\n"
-        "    \"flush_threshold_bytes\": 1.5e3,\n"
-        "    \"sqlite_busy_timeout_ms\": 2500\n"
-        "  }\n"
-        "}\n");
-
-    const char* prev = std::setlocale(LC_NUMERIC, nullptr);
-    const std::string saved_locale = prev ? prev : "C";
-
-    if (!std::setlocale(LC_NUMERIC, "id_ID.UTF-8")) {
-        (void)std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
-    }
-
-    StoreConfig cfg = load_store_config(cfg_path.string());
-    std::setlocale(LC_NUMERIC, saved_locale.c_str());
-
-    require(cfg.flush_threshold_bytes == 1500,
-            "angka JSON 1.5e3 harus terbaca sebagai 1500 walau LC_NUMERIC koma");
-    require(cfg.sqlite_busy_timeout_ms == 2500,
-            "sqlite_busy_timeout_ms tidak sesuai");
-}
-
-void test_busy_timeout_config(const std::filesystem::path& dir) {
-    std::cout << "[14/14] Validasi sqlite_busy_timeout_ms...\n";
-    StoreConfig bad;
-    bad.db_path = (dir / "busy_bad.sqlite").string();
-    bad.sqlite_busy_timeout_ms = -1;
-
-    RagStore s;
-    auto r = s.open(bad);
-    require(!r.ok() && r.status == StoreStatus::ErrorInvalidConfig,
-            "sqlite_busy_timeout_ms negatif harus ditolak");
-
-    StoreConfig ok_cfg;
-    ok_cfg.db_path = (dir / "busy_ok.sqlite").string();
-    ok_cfg.sqlite_busy_timeout_ms = 0;
-    require(s.open(ok_cfg).ok(), "sqlite_busy_timeout_ms = 0 harus valid");
-}
-
-void test_sqlite_flush_rollback_preserves_pending_and_retry_succeeds(const std::filesystem::path& dir) {
-    // Regression test for BUG-2: Silent Data Loss saat flush() Rollback di SqliteBackend
-    std::cout << "[REG-2] SQLite flush rollback preserves pending and retry succeeds...\n";
-
-    StoreConfig cfg;
-    cfg.db_path = (dir / "rollback_test.sqlite").string();
-    cfg.dimension = 4;
-    cfg.flush_threshold_ops = 100;
-
-    RagStore s;
-    require(s.open(cfg).ok(), "open gagal");
-
-    // Insert some data (goes to dirty buffer, not yet flushed)
-    require(s.upsert({"r1", {1, 0, 0, 0}, "data 1", {{"k", "v1"}}}).ok(), "upsert r1 gagal");
-    require(s.upsert({"r2", {0, 1, 0, 0}, "data 2", {{"k", "v2"}}}).ok(), "upsert r2 gagal");
-    require(s.stats().pending_writes == 2, "pending_writes harus 2 sebelum flush");
-
-    // Create a trigger that aborts INSERT into entry_metadata to force flush rollback
-    exec_sqlite(cfg.db_path,
-                "CREATE TRIGGER abort_on_meta_insert "
-                "BEFORE INSERT ON entry_metadata "
-                "BEGIN "
-                "  SELECT RAISE(ABORT, 'forced rollback'); "
-                "END;");
-
-    // First flush should fail due to trigger aborting the transaction
-    auto r1 = s.flush();
-    require(!r1.ok(), "flush pertama harus gagal karena trigger memaksa rollback");
-    require(s.stats().pending_writes == 2, "pending_writes harus tetap 2 setelah flush gagal");
-
-    // Drop the trigger
-    exec_sqlite(cfg.db_path, "DROP TRIGGER IF EXISTS abort_on_meta_insert;");
-
-    // Retry flush - should succeed now
-    auto r2 = s.flush();
-    require(r2.ok(), "flush ulang harus sukses setelah trigger dihapus");
-    require(s.stats().pending_writes == 0, "pending_writes harus 0 setelah flush sukses");
-
-    // Verify data is intact by reopening
-    s.close();
-    RagStore s2;
-    require(s2.open(cfg).ok(), "reopen gagal");
-    auto g1 = s2.get("r1");
-    auto g2 = s2.get("r2");
-    require(g1.ok() && g1.value.text.value() == "data 1", "r1 harus tetap ada setelah flush rollback");
-    require(g2.ok() && g2.value.text.value() == "data 2", "r2 harus tetap ada setelah flush rollback");
-}
-
-void test_ephemeral_json_config(const std::filesystem::path& dir) {
-    std::cout << "[24/24] Parsing JSON storage_mode=ephemeral_ram & allow_ephemeral_evict...\n";
-    const auto cfg_path = dir / "ephemeral.json";
-    write_text_file(
-        cfg_path,
-        "{\n"
-        "  \"store\": {\n"
-        "    \"storage_mode\": \"ephemeral_ram\",\n"
-        "    \"lock_memory\": true,\n"
-        "    \"strict_mlock\": false,\n"
-        "    \"dimension\": 4,\n"
-        "    \"max_ram_bytes\": 262144\n"
-        "  }\n"
-        "}\n");
-
-    RagStore s;
-    require(s.open(cfg_path.string()).ok(), "open ephemeral dari JSON gagal");
-    require(s.stats().storage_mode == StorageMode::EphemeralRam, "storage_mode JSON salah");
-}
-
-} // namespace
 
 ```
 
@@ -1939,294 +1984,6 @@ void test_auto_flush_on_close_true(const std::filesystem::path& dir) {
 
 ```
 
-## File: modules/rag-store/tests/test_ephemeral_ram.cpp
-```
-#include "test_helpers.hpp"
-
-namespace {
-
-void test_ephemeral_ram_zero_disk_and_crud(const std::filesystem::path& dir) {
-    std::cout << "[20/24] EphemeralRam CRUD, search, metadata filter, & zero disk artifact...\n";
-    const auto isolated_dir = dir / "ephemeral_check";
-    std::filesystem::create_directories(isolated_dir);
-
-    StoreConfig bad_cfg;
-    bad_cfg.storage_mode = StorageMode::EphemeralRam;
-    bad_cfg.db_path = (isolated_dir / "should_not_exist.sqlite").string();
-    {
-        RagStore s;
-        auto r = s.open(bad_cfg);
-        require(!r.ok() && r.status == StoreStatus::ErrorInvalidConfig,
-                "EphemeralRam dengan db_path terisi harus ditolak");
-    }
-
-    StoreConfig cfg;
-    cfg.storage_mode  = StorageMode::EphemeralRam;
-    cfg.dimension     = 4;
-    cfg.precision     = VectorPrecision::Float16;
-    cfg.max_ram_bytes = 512 * 1024;
-
-    RagStore s;
-    require(s.open(cfg).ok(), "open EphemeralRam gagal");
-    require(s.stats().storage_mode == StorageMode::EphemeralRam, "storage_mode harus EphemeralRam");
-    require(s.stats().pending_writes == 0, "EphemeralRam tidak boleh menumpuk pending_writes");
-
-    require(s.upsert({"e1", {1.0f, 0.0f, 0.0f, 0.0f}, "rahasia 1", {{"env", "ram"}, {"tag", "a"}}}).ok(),
-            "upsert e1 gagal");
-    require(s.upsert({"e2", {0.2f, 0.8f, 0.0f, 0.0f}, "rahasia 2", {{"env", "ram"}, {"tag", "b"}}}).ok(),
-            "upsert e2 gagal");
-    require(s.upsert({"e1", {0.9f, 0.1f, 0.0f, 0.0f}, "rahasia 1 rev", {{"env", "ram"}, {"tag", "a"}}}).ok(),
-            "update e1 gagal");
-    require(s.stats().pending_writes == 0, "pending_writes tetap 0 di EphemeralRam");
-
-    auto g1 = s.get("e1", true);
-    require(g1.ok() && g1.value.text.value() == "rahasia 1 rev" && g1.value.embedding.size() == 4,
-            "get e1 tidak sesuai");
-
-    SearchRequest q;
-    q.query_vector = {1.0f, 0.0f, 0.0f, 0.0f};
-    q.top_k = 5;
-    q.filter.equals("env", "ram").not_equals("tag", "b");
-    auto sr = s.search(q);
-    require(sr.ok() && sr.value.hits.size() == 1 && sr.value.hits[0].id == "e1",
-            "search + filter EphemeralRam gagal");
-
-    require(s.remove("e2").ok() && !s.exists("e2").value, "remove e2 gagal");
-    require(s.flush().ok(), "flush pada EphemeralRam harus sukses no-op");
-    s.close();
-
-    require(std::filesystem::is_empty(isolated_dir),
-            "EphemeralRam tidak boleh membuat file apa pun di disk");
-}
-
-void test_ephemeral_ram_arena_compaction_and_budget(const std::filesystem::path&) {
-    std::cout << "[21/24] EphemeralRam pemadatan arena & batas max_ram_bytes...\n";
-    StoreConfig cfg;
-    cfg.storage_mode  = StorageMode::EphemeralRam;
-    cfg.dimension     = 4;
-    cfg.max_ram_bytes = 64 * 1024;
-    cfg.full_policy   = FullPolicy::Reject;
-
-    RagStore s;
-    require(s.open(cfg).ok(), "open gagal");
-
-    for (int i = 0; i < 12; ++i) {
-        auto r = s.upsert({"k", {1, 0, 0, 0}, std::string(4096, static_cast<char>('a' + i)), {{"i", std::to_string(i)}}});
-        require(r.ok(), "update berulang di arena gagal");
-    }
-    auto g = s.get("k");
-    require(g.ok() && g.value.text.value().size() == 4096 && g.value.text.value()[0] == 'l',
-            "data setelah arena compaction tidak sesuai");
-
-    auto too_big = s.upsert({"big", {1, 0, 0, 0}, std::string(100 * 1024, 'z'), {}});
-    require(!too_big.ok() && too_big.status == StoreStatus::ErrorMemoryBudgetExceeded,
-            "payload melebihi max_ram_bytes harus ditolak");
-}
-
-void test_ephemeral_ram_mlock_and_fallback(const std::filesystem::path&) {
-    std::cout << "[22/24] EphemeralRam mlock (strict & non-strict fallback)...\n";
-    StoreConfig fallback_cfg;
-    fallback_cfg.storage_mode  = StorageMode::EphemeralRam;
-    fallback_cfg.lock_memory   = true;
-    fallback_cfg.strict_mlock  = false;
-    fallback_cfg.dimension     = 4;
-    fallback_cfg.max_ram_bytes = 256 * 1024;
-
-    RagStore s_fb;
-    require(s_fb.open(fallback_cfg).ok(), "open non-strict mlock gagal");
-    require(s_fb.upsert({"m1", {1, 0, 0, 0}, "data terkunci", {{"k", "v"}}}).ok(),
-            "upsert pada mode mlock gagal");
-    if (s_fb.stats().memory_locked) {
-        require(s_fb.stats().locked_ram_bytes > 0, "locked_ram_bytes harus > 0 bila memory_locked=true");
-    }
-
-    StoreConfig strict_cfg = fallback_cfg;
-    strict_cfg.strict_mlock  = true;
-    strict_cfg.max_ram_bytes = 64 * 1024;
-    RagStore s_st;
-    auto r_st = s_st.open(strict_cfg);
-    if (r_st.ok()) {
-        require(s_st.stats().memory_locked && s_st.stats().locked_ram_bytes > 0,
-                "strict_mlock sukses tetapi memory_locked=false");
-        require(s_st.upsert({"s1", {0, 1, 0, 0}, "rahasia", {}}).ok(), "upsert strict mlock gagal");
-    } else {
-        require(r_st.status == StoreStatus::ErrorMemoryLockFailed,
-                "kegagalan strict_mlock harus mengembalikan ErrorMemoryLockFailed");
-    }
-}
-
-void test_ephemeral_ram_evict_oldest_and_oversized_single_entry(const std::filesystem::path&) {
-    // Regression test for BUG-3: EphemeralRam + FullPolicy::EvictOldest
-    std::cout << "[REG-3] EphemeralRam EvictOldest + oversized single entry...\n";
-
-    // Part A: EvictOldest evicts oldest entries to make room
-    StoreConfig cfg_a;
-    cfg_a.storage_mode  = StorageMode::EphemeralRam;
-    cfg_a.dimension     = 4;
-    cfg_a.max_ram_bytes = 32 * 1024;
-    cfg_a.full_policy   = FullPolicy::EvictOldest;
-
-    RagStore s_a;
-    auto open_res = s_a.open(cfg_a);
-    require(open_res.ok(), "open EvictOldest gagal");
-
-    // Insert entries with small payloads
-    for (int i = 0; i < 5; ++i) {
-        auto r = s_a.upsert({"e" + std::to_string(i), {1, 0, 0, 0},
-                            std::string(4000, static_cast<char>('a' + i)), {{"i", std::to_string(i)}}});
-        require(r.ok(), "insert e" + std::to_string(i) + " gagal");
-    }
-    require(s_a.exists("e0").value, "e0 harus masih ada");
-    require(s_a.exists("e4").value, "e4 harus masih ada");
-
-    // Insert a larger entry that triggers eviction of oldest
-    auto r_big = s_a.upsert({"big", {1, 0, 0, 0}, std::string(12000, 'z'), {}});
-    require(r_big.ok(), "insert big harus sukses dengan eviksi entri terlama");
-    // e0 and e1 should have been evicted
-    require(!s_a.exists("e0").value, "e0 harus ter-evict");
-    require(s_a.exists("big").value, "big harus ada setelah eviksi");
-
-    // Part B: Oversized single entry is rejected without deleting existing entries
-    StoreConfig cfg_b;
-    cfg_b.storage_mode  = StorageMode::EphemeralRam;
-    cfg_b.dimension     = 4;
-    cfg_b.max_ram_bytes = 16 * 1024;
-    cfg_b.full_policy   = FullPolicy::Reject;
-
-    RagStore s_b;
-    require(s_b.open(cfg_b).ok(), "open Reject gagal");
-    require(s_b.upsert({"survivor", {1, 0, 0, 0}, "data yang harus bertahan", {}}).ok(),
-            "insert survivor gagal");
-
-    auto too_big = s_b.upsert({"oversized", {1, 0, 0, 0}, std::string(100 * 1024, 'z'), {}});
-    require(!too_big.ok() && too_big.status == StoreStatus::ErrorMemoryBudgetExceeded,
-            "entry melebihi budget harus ditolak");
-    require(s_b.exists("survivor").value, "survivor harus tetap ada");
-    require(!s_b.exists("oversized").value, "oversized tidak boleh tersimpan");
-
-    // Part C: Update entry with payload >50% of max_ram_bytes succeeds
-    StoreConfig cfg_c;
-    cfg_c.storage_mode  = StorageMode::EphemeralRam;
-    cfg_c.dimension     = 4;
-    cfg_c.max_ram_bytes = 32 * 1024;
-    cfg_c.full_policy   = FullPolicy::Reject;
-
-    RagStore s_c;
-    require(s_c.open(cfg_c).ok(), "open update-test gagal");
-    require(s_c.upsert({"target", {1, 0, 0, 0}, std::string(10000, 'a'), {}}).ok(),
-            "insert target gagal");
-    auto r_upd = s_c.upsert({"target", {1, 0, 0, 0}, std::string(15000, 'b'), {}});
-    require(r_upd.ok(), "update target dengan payload baru harus sukses");
-    auto g = s_c.get("target");
-    require(g.ok() && g.value.text.value().size() == 15000,
-            "data setelah update harus sesuai");
-
-    // Part D: Update slot tertua harus men-evict korban LRU lain, dan budget
-    // ditegakkan terhadap footprint fisik arena (bukan hanya live bytes).
-    StoreConfig cfg_d;
-    cfg_d.storage_mode  = StorageMode::EphemeralRam;
-    cfg_d.dimension     = 4;
-    cfg_d.max_ram_bytes = 32 * 1024;
-    cfg_d.full_policy   = FullPolicy::EvictOldest;
-
-    RagStore s_d;
-    require(s_d.open(cfg_d).ok(), "open update-oldest gagal");
-    require(s_d.upsert({"d1", {1, 0, 0, 0}, std::string(10 * 1024, '1'), {}}).ok(),
-            "insert d1 gagal");
-    require(s_d.upsert({"d2", {0, 1, 0, 0}, std::string(10 * 1024, '2'), {}}).ok(),
-            "insert d2 gagal");
-    auto r_upd_old = s_d.upsert({"d1", {1, 0, 0, 0}, std::string(18 * 1024, 'U'), {}});
-    require(r_upd_old.ok(), "update slot tertua harus sukses dengan eviksi: " + r_upd_old.error_message);
-    require(!s_d.exists("d2").value && s_d.exists("d1").value,
-            "d2 harus ter-evict, d1 tetap ada");
-    require(s_d.stats().estimated_ram_bytes <= cfg_d.max_ram_bytes,
-            "estimated_ram_bytes tidak boleh melebihi max_ram_bytes setelah update");
-
-    // Part E: Update satu-satunya entri dengan payload <= budget tapi
-    // payload + overhead > budget harus cepat gagal, BUKAN infinite loop.
-    StoreConfig cfg_e;
-    cfg_e.storage_mode  = StorageMode::EphemeralRam;
-    cfg_e.dimension     = 4;
-    cfg_e.max_ram_bytes = 32 * 1024;
-    cfg_e.full_policy   = FullPolicy::EvictOldest;
-
-    RagStore s_e;
-    require(s_e.open(cfg_e).ok(), "open self-victim-test gagal");
-    require(s_e.upsert({"solo", {1, 0, 0, 0}, std::string(1024, 'a'), {}}).ok(),
-            "insert solo gagal");
-    auto r_self = s_e.upsert({"solo", {1, 0, 0, 0}, std::string(32700, 'b'), {}});
-    require(!r_self.ok() && r_self.status == StoreStatus::ErrorMemoryBudgetExceeded,
-            "update self-victim harus return ErrorMemoryBudgetExceeded tanpa hang");
-    require(s_e.exists("solo").value, "solo harus tetap ada setelah update ditolak");
-}
-
-} // namespace
-
-```
-
-## File: modules/rag-store/tests/test_helpers.hpp
-```
-#pragma once
-
-#include "rag-store/rag_store.hpp"
-#include "rag-store/store_manager.hpp"
-
-#include <sqlite3.h>
-
-#include <chrono>
-#include <clocale>
-#include <cmath>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <limits>
-#include <stdexcept>
-#include <string>
-#include <thread>
-#include <vector>
-
-using namespace simulacrum::rag;
-
-inline void require(bool cond, const std::string& msg) {
-    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
-}
-
-inline void exec_sqlite(const std::string& db_path, const char* sql) {
-    sqlite3* db = nullptr;
-    require(sqlite3_open_v2(db_path.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK && db,
-            "sqlite3_open_v2 test helper gagal");
-    char* errmsg = nullptr;
-    const int rc = sqlite3_exec(db, sql, nullptr, nullptr, &errmsg);
-    std::string err = errmsg ? errmsg : "";
-    if (errmsg) sqlite3_free(errmsg);
-    sqlite3_close_v2(db);
-    require(rc == SQLITE_OK, "sqlite3_exec test helper gagal: " + err);
-}
-
-inline void write_text_file(const std::filesystem::path& p, const std::string& content) {
-    std::ofstream f(p, std::ios::binary);
-    require(static_cast<bool>(f), "gagal menulis file test: " + p.string());
-    f << content;
-}
-
-class TempDirGuard {
-public:
-    explicit TempDirGuard(std::filesystem::path dir) : dir_(std::move(dir)) {}
-    ~TempDirGuard() { std::filesystem::remove_all(dir_); }
-    TempDirGuard(const TempDirGuard&) = delete;
-    TempDirGuard& operator=(const TempDirGuard&) = delete;
-    TempDirGuard(TempDirGuard&&) = default;
-    TempDirGuard& operator=(TempDirGuard&&) = default;
-
-    const std::filesystem::path& path() const noexcept { return dir_; }
-
-private:
-    std::filesystem::path dir_;
-};
-
-```
-
 ## File: modules/rag-store/tests/test_main.cpp
 ```
 #include "test_helpers.hpp"
@@ -2490,6 +2247,850 @@ void test_precisions_and_metrics(const std::filesystem::path& dir) {
 }
 
 } // namespace
+
+```
+
+## File: modules/rag-store/tests/test_config_json.cpp
+```
+#include "test_helpers.hpp"
+
+namespace {
+
+void test_db_path_requires_absolute(const std::filesystem::path&) {
+    std::cout << "[7/10] Validasi db_path wajib absolute path di StoreConfig...\n";
+    StoreConfig rel_cfg;
+    rel_cfg.db_path = "relative/path/test.sqlite";
+    rel_cfg.dimension = 4;
+
+    RagStore s;
+    auto r1 = s.open(rel_cfg);
+    require(!r1.ok() && r1.status == StoreStatus::ErrorInvalidConfig,
+            "open dengan path relatif harus ditolak");
+
+    StoreConfig empty_cfg;
+    empty_cfg.dimension = 4;
+    auto r2 = s.open(empty_cfg);
+    require(!r2.ok() && r2.status == StoreStatus::ErrorInvalidConfig,
+            "open dengan db_path kosong harus ditolak");
+
+    RagStoreManager mgr;
+    require(mgr.configure(ManagerConfig{}).ok(), "configure gagal");
+    auto r3 = mgr.acquire("rel", rel_cfg);
+    require(!r3.ok() && r3.status == StoreStatus::ErrorInvalidConfig,
+            "acquire dengan path relatif harus ditolak");
+}
+
+void test_manager_default_store_config(const std::filesystem::path& dir) {
+    std::cout << "[11/14] Pewarisan ManagerConfig::default_store_config...\n";
+    const auto mgr_json   = dir / "manager.json";
+    const auto store_json = dir / "store_override.json";
+    const auto db_def     = (dir / "def.sqlite").string();
+    const auto db_ovr     = (dir / "ovr.sqlite").string();
+
+    write_text_file(
+        mgr_json,
+        "{\n"
+        "  \"manager\": {\n"
+        "    \"max_total_ram_bytes\": 41943040,\n"
+        "    \"default_store\": {\n"
+        "      \"db_path\": \"" + db_def + "\",\n"
+        "      \"dimension\": 8,\n"
+        "      \"precision\": \"float16\",\n"
+        "      \"metric\": \"dot\",\n"
+        "      \"space_id\": \"default-space\"\n"
+        "    }\n"
+        "  }\n"
+        "}\n");
+
+    write_text_file(
+        store_json,
+        "{\n"
+        "  \"store\": {\n"
+        "    \"db_path\": \"" + db_ovr + "\"\n"
+        "  }\n"
+        "}\n");
+
+    RagStoreManager mgr;
+    require(mgr.configure(mgr_json.string()).ok(), "configure dari JSON gagal");
+
+    {
+        auto l1_res = mgr.acquire("def_store");
+        require(l1_res.ok(), "acquire(store_id) memakai default_store_config gagal");
+        auto& l1 = l1_res.value;
+        auto st1 = l1->stats();
+        require(st1.dimension == 8 && st1.precision == VectorPrecision::Float16 &&
+                st1.metric == DistanceMetric::DotProduct && st1.space_id == "default-space",
+                "default_store_config tidak diterapkan pada acquire(store_id)");
+    }
+
+    {
+        auto l2_res = mgr.acquire("ovr_store", store_json.string());
+        require(l2_res.ok(), "acquire(store_id, store_json) gagal");
+        auto& l2 = l2_res.value;
+        auto st2 = l2->stats();
+        require(st2.dimension == 8 && st2.precision == VectorPrecision::Float16 &&
+                st2.metric == DistanceMetric::DotProduct && st2.space_id == "default-space",
+                "store JSON tidak mewarisi default_store_config");
+    }
+}
+
+void test_acquire_validates_config_on_active_store(const std::filesystem::path& dir) {
+    std::cout << "[12/14] Validasi StoreConfig saat acquire ulang store_id aktif...\n";
+    StoreConfig base;
+    base.db_path   = (dir / "active_cfg.sqlite").string();
+    base.dimension = 4;
+    base.precision = VectorPrecision::Float16;
+    base.metric    = DistanceMetric::Cosine;
+    base.space_id  = "model-v1";
+
+    RagStoreManager mgr;
+    require(mgr.configure(ManagerConfig{}).ok(), "configure gagal");
+
+    auto l1_res = mgr.acquire("s1", base);
+    require(l1_res.ok(), "acquire awal gagal");
+
+    StoreConfig bad_dim = base;
+    bad_dim.dimension = 8;
+    auto r_dim = mgr.acquire("s1", bad_dim);
+    require(!r_dim.ok() && r_dim.status == StoreStatus::ErrorDimensionMismatch,
+            "acquire ulang dengan dimension berbeda harus ditolak");
+
+    StoreConfig bad_prec = base;
+    bad_prec.precision = VectorPrecision::Int8;
+    auto r_prec = mgr.acquire("s1", bad_prec);
+    require(!r_prec.ok() && r_prec.status == StoreStatus::ErrorPrecisionMismatch,
+            "acquire ulang dengan precision berbeda harus ditolak");
+
+    StoreConfig bad_metric = base;
+    bad_metric.metric = DistanceMetric::Euclidean;
+    auto r_metric = mgr.acquire("s1", bad_metric);
+    require(!r_metric.ok() && r_metric.status == StoreStatus::ErrorInvalidConfig,
+            "acquire ulang dengan metric berbeda harus ditolak");
+
+    StoreConfig bad_space = base;
+    bad_space.space_id = "model-v2";
+    auto r_space = mgr.acquire("s1", bad_space);
+    require(!r_space.ok() && r_space.status == StoreStatus::ErrorSpaceMismatch,
+            "acquire ulang dengan space_id berbeda harus ditolak");
+}
+
+void test_json_locale_independent_numbers(const std::filesystem::path& dir) {
+    std::cout << "[13/14] JSON number parsing independen dari LC_NUMERIC locale...\n";
+    const auto cfg_path = dir / "locale_num.json";
+    write_text_file(
+        cfg_path,
+        "{\n"
+        "  \"store\": {\n"
+        "    \"db_path\": \"" + (dir / "locale.sqlite").string() + "\",\n"
+        "    \"dimension\": 4,\n"
+        "    \"flush_threshold_bytes\": 1.5e3,\n"
+        "    \"sqlite_busy_timeout_ms\": 2500\n"
+        "  }\n"
+        "}\n");
+
+    const char* prev = std::setlocale(LC_NUMERIC, nullptr);
+    const std::string saved_locale = prev ? prev : "C";
+
+    if (!std::setlocale(LC_NUMERIC, "id_ID.UTF-8")) {
+        (void)std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+    }
+
+    StoreConfig cfg = load_store_config(cfg_path.string());
+    std::setlocale(LC_NUMERIC, saved_locale.c_str());
+
+    require(cfg.flush_threshold_bytes == 1500,
+            "angka JSON 1.5e3 harus terbaca sebagai 1500 walau LC_NUMERIC koma");
+    require(cfg.sqlite_busy_timeout_ms == 2500,
+            "sqlite_busy_timeout_ms tidak sesuai");
+}
+
+void test_busy_timeout_config(const std::filesystem::path& dir) {
+    std::cout << "[14/14] Validasi sqlite_busy_timeout_ms...\n";
+    StoreConfig bad;
+    bad.db_path = (dir / "busy_bad.sqlite").string();
+    bad.sqlite_busy_timeout_ms = -1;
+
+    RagStore s;
+    auto r = s.open(bad);
+    require(!r.ok() && r.status == StoreStatus::ErrorInvalidConfig,
+            "sqlite_busy_timeout_ms negatif harus ditolak");
+
+    StoreConfig ok_cfg;
+    ok_cfg.db_path = (dir / "busy_ok.sqlite").string();
+    ok_cfg.sqlite_busy_timeout_ms = 0;
+    require(s.open(ok_cfg).ok(), "sqlite_busy_timeout_ms = 0 harus valid");
+}
+
+void test_sqlite_flush_rollback_preserves_pending_and_retry_succeeds(const std::filesystem::path& dir) {
+    // Regression test for BUG-2: Silent Data Loss saat flush() Rollback di SqliteBackend
+    std::cout << "[REG-2] SQLite flush rollback preserves pending and retry succeeds...\n";
+
+    StoreConfig cfg;
+    cfg.db_path = (dir / "rollback_test.sqlite").string();
+    cfg.dimension = 4;
+    cfg.flush_threshold_ops = 100;
+
+    RagStore s;
+    require(s.open(cfg).ok(), "open gagal");
+
+    // Insert some data (goes to dirty buffer, not yet flushed)
+    require(s.upsert({"r1", {1, 0, 0, 0}, "data 1", {{"k", "v1"}}}).ok(), "upsert r1 gagal");
+    require(s.upsert({"r2", {0, 1, 0, 0}, "data 2", {{"k", "v2"}}}).ok(), "upsert r2 gagal");
+    require(s.stats().pending_writes == 2, "pending_writes harus 2 sebelum flush");
+
+    // Create a trigger that aborts INSERT into entry_metadata to force flush rollback
+    exec_sqlite(cfg.db_path,
+                "CREATE TRIGGER abort_on_meta_insert "
+                "BEFORE INSERT ON entry_metadata "
+                "BEGIN "
+                "  SELECT RAISE(ABORT, 'forced rollback'); "
+                "END;");
+
+    // First flush should fail due to trigger aborting the transaction
+    auto r1 = s.flush();
+    require(!r1.ok(), "flush pertama harus gagal karena trigger memaksa rollback");
+    require(s.stats().pending_writes == 2, "pending_writes harus tetap 2 setelah flush gagal");
+
+    // Drop the trigger
+    exec_sqlite(cfg.db_path, "DROP TRIGGER IF EXISTS abort_on_meta_insert;");
+
+    // Retry flush - should succeed now
+    auto r2 = s.flush();
+    require(r2.ok(), "flush ulang harus sukses setelah trigger dihapus");
+    require(s.stats().pending_writes == 0, "pending_writes harus 0 setelah flush sukses");
+
+    // Verify data is intact by reopening
+    s.close();
+    RagStore s2;
+    require(s2.open(cfg).ok(), "reopen gagal");
+    auto g1 = s2.get("r1");
+    auto g2 = s2.get("r2");
+    require(g1.ok() && g1.value.text.value() == "data 1", "r1 harus tetap ada setelah flush rollback");
+    require(g2.ok() && g2.value.text.value() == "data 2", "r2 harus tetap ada setelah flush rollback");
+}
+
+void test_ephemeral_json_config(const std::filesystem::path& dir) {
+    std::cout << "[24/24] Parsing JSON storage_mode=ephemeral_ram & allow_ephemeral_evict...\n";
+    const auto cfg_path = dir / "ephemeral.json";
+    write_text_file(
+        cfg_path,
+        "{\n"
+        "  \"store\": {\n"
+        "    \"storage_mode\": \"ephemeral_ram\",\n"
+        "    \"lock_memory\": true,\n"
+        "    \"strict_mlock\": false,\n"
+        "    \"dimension\": 4,\n"
+        "    \"max_ram_bytes\": 262144\n"
+        "  }\n"
+        "}\n");
+
+    RagStore s;
+    require(s.open(cfg_path.string()).ok(), "open ephemeral dari JSON gagal");
+    require(s.stats().storage_mode == StorageMode::EphemeralRam, "storage_mode JSON salah");
+}
+
+} // namespace
+
+```
+
+## File: modules/rag-store/include/rag-store/store_status.hpp
+```
+#pragma once
+
+#include <string>
+#include <utility>
+
+namespace simulacrum::rag {
+
+enum class StoreStatus {
+    Success,
+    ErrorInvalidConfig,
+    ErrorNotOpen,
+    ErrorDatabaseOpenFailed,
+    ErrorDimensionMismatch,
+    ErrorPrecisionMismatch,
+    ErrorSpaceMismatch,
+    ErrorDatabaseFull,
+    ErrorMemoryBudgetExceeded,
+    ErrorMemoryLockFailed,
+    ErrorNotFound,
+    ErrorBusy,
+    ErrorShutdown,
+    ErrorIo,
+    ErrorInternal
+};
+
+inline const char* store_status_name(StoreStatus s) {
+    switch (s) {
+        case StoreStatus::Success:                   return "success";
+        case StoreStatus::ErrorInvalidConfig:        return "error_invalid_config";
+        case StoreStatus::ErrorNotOpen:              return "error_not_open";
+        case StoreStatus::ErrorDatabaseOpenFailed:   return "error_database_open_failed";
+        case StoreStatus::ErrorDimensionMismatch:    return "error_dimension_mismatch";
+        case StoreStatus::ErrorPrecisionMismatch:    return "error_precision_mismatch";
+        case StoreStatus::ErrorSpaceMismatch:        return "error_space_mismatch";
+        case StoreStatus::ErrorDatabaseFull:         return "error_database_full";
+        case StoreStatus::ErrorMemoryBudgetExceeded: return "error_memory_budget_exceeded";
+        case StoreStatus::ErrorMemoryLockFailed:     return "error_memory_lock_failed";
+        case StoreStatus::ErrorNotFound:             return "error_not_found";
+        case StoreStatus::ErrorBusy:                 return "error_busy";
+        case StoreStatus::ErrorShutdown:             return "error_shutdown";
+        case StoreStatus::ErrorIo:                   return "error_io";
+        case StoreStatus::ErrorInternal:             return "error_internal";
+    }
+    return "unknown";
+}
+
+template <typename T>
+struct Result {
+    T           value{};
+    StoreStatus status = StoreStatus::Success;
+    std::string error_message;
+
+    bool ok() const { return status == StoreStatus::Success; }
+    explicit operator bool() const { return ok(); }
+
+    static Result success(T v) {
+        return {std::move(v), StoreStatus::Success, ""};
+    }
+    static Result error(StoreStatus s, std::string msg) {
+        return {T{}, s, std::move(msg)};
+    }
+};
+
+template <>
+struct Result<void> {
+    StoreStatus status = StoreStatus::Success;
+    std::string error_message;
+
+    bool ok() const { return status == StoreStatus::Success; }
+    explicit operator bool() const { return ok(); }
+
+    static Result success() {
+        return {StoreStatus::Success, ""};
+    }
+    static Result error(StoreStatus s, std::string msg) {
+        return {s, std::move(msg)};
+    }
+};
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/include/rag-store/store_config.hpp
+```
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace simulacrum::rag {
+
+enum class VectorPrecision {
+    Float32,
+    Float16,
+    Int8
+};
+
+inline const char* precision_name(VectorPrecision p) {
+    switch (p) {
+        case VectorPrecision::Float32: return "float32";
+        case VectorPrecision::Float16: return "float16";
+        case VectorPrecision::Int8:    return "int8";
+    }
+    return "float32";
+}
+
+enum class DistanceMetric {
+    Cosine,
+    DotProduct,
+    Euclidean
+};
+
+inline const char* metric_name(DistanceMetric m) {
+    switch (m) {
+        case DistanceMetric::Cosine:     return "cosine";
+        case DistanceMetric::DotProduct: return "dot";
+        case DistanceMetric::Euclidean:  return "euclidean";
+    }
+    return "cosine";
+}
+
+enum class FullPolicy {
+    Reject,
+    EvictOldest
+};
+
+inline const char* full_policy_name(FullPolicy p) {
+    switch (p) {
+        case FullPolicy::Reject:      return "reject";
+        case FullPolicy::EvictOldest: return "evict_oldest";
+    }
+    return "reject";
+}
+
+enum class StorageMode {
+    Disk,
+    EphemeralRam
+};
+
+inline const char* storage_mode_name(StorageMode m) {
+    switch (m) {
+        case StorageMode::Disk:         return "disk";
+        case StorageMode::EphemeralRam: return "ephemeral_ram";
+    }
+    return "disk";
+}
+
+enum class JournalMode {
+    Truncate,
+    Wal
+};
+
+inline const char* journal_mode_name(JournalMode j) {
+    switch (j) {
+        case JournalMode::Truncate: return "truncate";
+        case JournalMode::Wal:      return "wal";
+    }
+    return "truncate";
+}
+
+struct StoreConfig {
+    StorageMode     storage_mode = StorageMode::Disk;
+    std::string     db_path; // wajib absolute path untuk Disk; wajib kosong untuk EphemeralRam
+    bool            lock_memory  = false; // aktifkan mlock / VirtualLock
+    bool            strict_mlock = true;  // true = gagal open jika mlock ditolak OS; false = fallback
+
+    int32_t         dimension = 0; // 0 = auto-lock saat insert pertama
+    VectorPrecision precision = VectorPrecision::Float32;
+    DistanceMetric  metric    = DistanceMetric::Cosine;
+    std::string     space_id;
+
+    // Anggaran RAM per database (Pola B)
+    size_t          max_ram_bytes = 20ull * 1024ull * 1024ull;
+    size_t          max_entries   = 0; // 0 = hitung otomatis dari max_ram_bytes
+    FullPolicy      full_policy   = FullPolicy::Reject;
+
+    // SQLite & Lazy Persistence (khusus StorageMode::Disk)
+    int32_t         sqlite_cache_kb       = 1024;
+    int32_t         sqlite_busy_timeout_ms = 3000;
+    JournalMode     journal_mode          = JournalMode::Truncate;
+    size_t          flush_threshold_ops   = 64;
+    size_t          flush_threshold_bytes = 1024ull * 1024ull;
+    bool            auto_flush_on_close   = true;
+};
+
+struct ManagerConfig {
+    size_t      max_total_ram_bytes   = 40ull * 1024ull * 1024ull;
+    bool        flush_on_evict        = true;
+    bool        allow_ephemeral_evict = false; // default aman: store EphemeralRam tidak di-evict LRU
+    StoreConfig default_store_config;
+};
+
+StoreConfig   load_store_config(const std::string& path, const StoreConfig& defaults = {});
+ManagerConfig load_manager_config(const std::string& path);
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/include/rag-store/rag_store.hpp
+```
+#pragma once
+
+#include "rag-store/store_config.hpp"
+#include "rag-store/store_status.hpp"
+#include "rag-store/store_types.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace simulacrum::rag {
+
+class RagStore {
+public:
+    RagStore();
+    ~RagStore();
+
+    RagStore(const RagStore&) = delete;
+    RagStore& operator=(const RagStore&) = delete;
+
+    Result<void> open(const StoreConfig& config);
+    Result<void> open(const std::string& config_json_path);
+    Result<void> open_in_memory(const StoreConfig& config = {});
+    Result<void> flush();
+    void         close();
+    bool         is_open() const;
+
+    Result<UpsertResult>      upsert(const UpsertRequest& request);
+    Result<BatchUpsertResult> upsert_batch(const BatchUpsertRequest& request);
+    Result<bool>              remove(const std::string& id);
+    Result<size_t>            remove_by_filter(const MetadataFilter& filter);
+    Result<void>              clear();
+
+    Result<RagRecord>              get(const std::string& id, bool include_embedding = false) const;
+    Result<bool>                   exists(const std::string& id) const;
+    Result<std::vector<RagRecord>> find_by_metadata(const MetadataFilter& filter,
+                                                    size_t limit = 100,
+                                                    size_t offset = 0) const;
+    Result<SearchResult>           search(const SearchRequest& request,
+                                          bool collect_metrics = false) const;
+
+    StoreStats stats() const;
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/include/rag-store/store_manager.hpp
+```
+#pragma once
+
+#include "rag-store/rag_store.hpp"
+#include "rag-store/store_config.hpp"
+#include "rag-store/store_status.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace simulacrum::rag {
+
+class StoreLease {
+public:
+    StoreLease() = default;
+    ~StoreLease();
+
+    StoreLease(const StoreLease&) = delete;
+    StoreLease& operator=(const StoreLease&) = delete;
+    StoreLease(StoreLease&&) noexcept;
+    StoreLease& operator=(StoreLease&&) noexcept;
+
+    RagStore* get() const;
+    RagStore* operator->() const { return get(); }
+    RagStore& operator*() const { return *get(); }
+    explicit operator bool() const { return get() != nullptr; }
+
+private:
+    friend class RagStoreManager;
+    class Impl;
+    explicit StoreLease(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
+
+class RagStoreManager {
+public:
+    RagStoreManager();
+    ~RagStoreManager();
+
+    RagStoreManager(const RagStoreManager&) = delete;
+    RagStoreManager& operator=(const RagStoreManager&) = delete;
+
+    Result<void> configure(const ManagerConfig& config);
+    Result<void> configure(const std::string& manager_config_path);
+
+    Result<StoreLease> acquire(const std::string& store_id);
+    Result<StoreLease> acquire(const std::string& store_id,
+                               const StoreConfig& config);
+    Result<StoreLease> acquire(const std::string& store_id,
+                               const std::string& store_config_path);
+
+    StoreConfig default_store_config() const;
+
+    Result<void> flush(const std::string& store_id);
+    Result<void> flush_all();
+    Result<void> close_store(const std::string& store_id);
+    void         shutdown();
+
+    bool                     is_active(const std::string& store_id) const;
+    size_t                   active_store_count() const;
+    size_t                   total_estimated_ram_bytes() const;
+    std::vector<std::string> active_store_ids() const;
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/include/rag-store/store_types.hpp
+```
+#pragma once
+
+#include "rag-store/metadata.hpp"
+#include "rag-store/store_config.hpp"
+#include "rag-store/store_status.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace simulacrum::rag {
+
+struct UpsertRequest {
+    std::string                id;        // kosong = auto-generate
+    std::vector<float>         embedding; // wajib non-empty
+    std::optional<std::string> text;      // opsional
+    MetadataMap                metadata;
+
+    bool valid() const { return !embedding.empty(); }
+};
+
+struct BatchUpsertRequest {
+    std::vector<UpsertRequest> requests;
+    bool valid() const { return !requests.empty(); }
+};
+
+struct UpsertResult {
+    std::string id;
+    bool        inserted = false;
+};
+
+struct BatchUpsertResult {
+    struct Item {
+        size_t      input_index = 0;
+        StoreStatus status      = StoreStatus::Success;
+        std::string id;
+        bool        inserted    = false;
+        std::string error_message;
+
+        bool ok() const { return status == StoreStatus::Success; }
+    };
+
+    std::vector<Item> items;
+
+    size_t successful_count() const {
+        size_t n = 0;
+        for (const auto& item : items) {
+            if (item.ok()) ++n;
+        }
+        return n;
+    }
+    size_t failed_count() const { return items.size() - successful_count(); }
+    bool valid() const { return !items.empty(); }
+};
+
+struct RagRecord {
+    std::string                id;
+    std::optional<std::string> text;
+    MetadataMap                metadata;
+    std::vector<float>         embedding;
+    int64_t                    created_at = 0;
+    int64_t                    updated_at = 0;
+};
+
+struct SearchRequest {
+    std::vector<float> query_vector;
+    size_t             top_k             = 5;
+    // Catatan skor: untuk semua metrik, skor lebih besar = lebih mirip.
+    // Euclidean menggunakan 1.0f / (1.0f + L2_distance), rentang (0, 1].
+    float              min_score         = -1e9f;
+    MetadataFilter     filter;
+    bool               include_text      = true;
+    bool               include_metadata  = true;
+    bool               include_embedding = false;
+
+    bool valid() const { return !query_vector.empty() && top_k > 0; }
+};
+
+struct SearchHit {
+    std::string                id;
+    float                      score = 0.0f;
+    std::optional<std::string> text;
+    MetadataMap                metadata;
+    std::vector<float>         embedding;
+    int64_t                    created_at = 0;
+    int64_t                    updated_at = 0;
+};
+
+struct SearchResult {
+    std::vector<SearchHit> hits;
+    size_t                 scanned_count = 0;
+    double                 elapsed_ms    = 0.0;
+};
+
+struct StoreStats {
+    StorageMode     storage_mode        = StorageMode::Disk;
+    bool            memory_locked       = false;
+    size_t          locked_ram_bytes    = 0;
+    size_t          entry_count         = 0;
+    size_t          max_entries         = 0;
+    int32_t         dimension           = 0;
+    VectorPrecision precision           = VectorPrecision::Float32;
+    DistanceMetric  metric              = DistanceMetric::Cosine;
+    std::string     space_id;
+    size_t          pending_writes      = 0;
+    size_t          dirty_bytes         = 0;
+    size_t          estimated_ram_bytes = 0;
+};
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/include/rag-store/metadata.hpp
+```
+#pragma once
+
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace simulacrum::rag {
+
+using MetadataMap = std::unordered_map<std::string, std::string>;
+
+struct MetadataFilter {
+    struct Condition {
+        enum class Op { Equals, NotEquals, In };
+        std::string key;
+        Op op = Op::Equals;
+        std::vector<std::string> values;
+    };
+
+    std::vector<Condition> conditions;
+
+    MetadataFilter& equals(std::string key, std::string value) {
+        conditions.push_back({std::move(key), Condition::Op::Equals, {std::move(value)}});
+        return *this;
+    }
+
+    MetadataFilter& not_equals(std::string key, std::string value) {
+        conditions.push_back({std::move(key), Condition::Op::NotEquals, {std::move(value)}});
+        return *this;
+    }
+
+    MetadataFilter& in(std::string key, std::vector<std::string> values) {
+        conditions.push_back({std::move(key), Condition::Op::In, std::move(values)});
+        return *this;
+    }
+
+    bool empty() const { return conditions.empty(); }
+};
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/src/common/math_utils.hpp
+```
+#pragma once
+
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace simulacrum::rag {
+
+constexpr size_t kPerEntryIndexOverhead = 128;
+
+inline size_t sat_add(size_t a, size_t b) noexcept {
+    return (a > std::numeric_limits<size_t>::max() - b)
+               ? std::numeric_limits<size_t>::max()
+               : (a + b);
+}
+
+inline size_t sat_mul(size_t a, size_t b) noexcept {
+    if (a == 0 || b == 0) return 0;
+    return (a > std::numeric_limits<size_t>::max() / b)
+               ? std::numeric_limits<size_t>::max()
+               : (a * b);
+}
+
+inline bool parse_non_negative_int32(const std::string& s, int32_t& out) noexcept {
+    if (s.empty()) return false;
+    int32_t val = 0;
+    const char* begin = s.data();
+    const char* end   = s.data() + s.size();
+    auto [ptr, ec] = std::from_chars(begin, end, val);
+    if (ec != std::errc{} || ptr != end || val < 0) return false;
+    out = val;
+    return true;
+}
+
+inline bool valid_vector(const std::vector<float>& v) noexcept {
+    if (v.empty()) return false;
+    for (float x : v) {
+        if (!std::isfinite(x)) return false;
+    }
+    return true;
+}
+
+inline int64_t unix_now_ms() noexcept {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/src/common/path_utils.hpp
+```
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+namespace simulacrum::rag {
+
+inline bool normalize_absolute_db_path(const std::string& raw_path,
+                                       std::string& out_normalized,
+                                       std::string& err_msg) noexcept {
+    if (raw_path.empty()) {
+        err_msg = "StoreConfig::db_path must not be empty";
+        return false;
+    }
+    std::filesystem::path p(raw_path);
+    if (!p.is_absolute()) {
+        err_msg = "StoreConfig::db_path must be an absolute path: " + raw_path;
+        return false;
+    }
+    if (p.filename().empty()) {
+        err_msg = "StoreConfig::db_path must point to a file: " + raw_path;
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::path norm_p = std::filesystem::weakly_canonical(p, ec);
+    if (ec) {
+        norm_p = p.lexically_normal();
+    }
+    out_normalized = norm_p.string();
+    return true;
+}
+
+inline bool ensure_parent_directory(const std::filesystem::path& file_path,
+                                    std::string& err_msg) noexcept {
+    if (file_path.parent_path().empty()) return true;
+    std::error_code dir_ec;
+    std::filesystem::create_directories(file_path.parent_path(), dir_ec);
+    if (dir_ec) {
+        err_msg = "Failed to create directory: " + dir_ec.message();
+        return false;
+    }
+    return true;
+}
+
+} // namespace simulacrum::rag
 
 ```
 
@@ -2758,65 +3359,6 @@ private:
 
 ```
 
-## File: modules/rag-store/src/common/math_utils.hpp
-```
-#pragma once
-
-#include <charconv>
-#include <chrono>
-#include <cmath>
-#include <cstdint>
-#include <limits>
-#include <string>
-#include <system_error>
-#include <vector>
-
-namespace simulacrum::rag {
-
-constexpr size_t kPerEntryIndexOverhead = 128;
-
-inline size_t sat_add(size_t a, size_t b) noexcept {
-    return (a > std::numeric_limits<size_t>::max() - b)
-               ? std::numeric_limits<size_t>::max()
-               : (a + b);
-}
-
-inline size_t sat_mul(size_t a, size_t b) noexcept {
-    if (a == 0 || b == 0) return 0;
-    return (a > std::numeric_limits<size_t>::max() / b)
-               ? std::numeric_limits<size_t>::max()
-               : (a * b);
-}
-
-inline bool parse_non_negative_int32(const std::string& s, int32_t& out) noexcept {
-    if (s.empty()) return false;
-    int32_t val = 0;
-    const char* begin = s.data();
-    const char* end   = s.data() + s.size();
-    auto [ptr, ec] = std::from_chars(begin, end, val);
-    if (ec != std::errc{} || ptr != end || val < 0) return false;
-    out = val;
-    return true;
-}
-
-inline bool valid_vector(const std::vector<float>& v) noexcept {
-    if (v.empty()) return false;
-    for (float x : v) {
-        if (!std::isfinite(x)) return false;
-    }
-    return true;
-}
-
-inline int64_t unix_now_ms() noexcept {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
-} // namespace simulacrum::rag
-
-```
-
 ## File: modules/rag-store/src/common/metadata_eval.hpp
 ```
 #pragma once
@@ -2856,50 +3398,133 @@ inline bool metadata_matches(const MetadataMap& meta, const MetadataFilter& filt
 
 ```
 
-## File: modules/rag-store/src/common/path_utils.hpp
+## File: modules/rag-store/src/config/store_config.cpp
 ```
-#pragma once
+#include "rag-store/store_config.hpp"
+#include "config/json_parser.hpp"
 
 #include <filesystem>
-#include <string>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
 
 namespace simulacrum::rag {
+namespace {
 
-inline bool normalize_absolute_db_path(const std::string& raw_path,
-                                       std::string& out_normalized,
-                                       std::string& err_msg) noexcept {
-    if (raw_path.empty()) {
-        err_msg = "StoreConfig::db_path must not be empty";
-        return false;
-    }
-    std::filesystem::path p(raw_path);
-    if (!p.is_absolute()) {
-        err_msg = "StoreConfig::db_path must be an absolute path: " + raw_path;
-        return false;
-    }
-    if (p.filename().empty()) {
-        err_msg = "StoreConfig::db_path must point to a file: " + raw_path;
-        return false;
-    }
-    std::error_code ec;
-    std::filesystem::path norm_p = std::filesystem::weakly_canonical(p, ec);
-    if (ec) {
-        norm_p = p.lexically_normal();
-    }
-    out_normalized = norm_p.string();
-    return true;
+std::string read_file_text(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot open config file: " + path);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    if (!f.good() && !f.eof()) throw std::runtime_error("cannot read config file: " + path);
+    return ss.str();
 }
 
-inline bool ensure_parent_directory(const std::filesystem::path& file_path,
-                                    std::string& err_msg) noexcept {
-    if (file_path.parent_path().empty()) return true;
-    std::error_code dir_ec;
-    std::filesystem::create_directories(file_path.parent_path(), dir_ec);
-    if (dir_ec) {
-        err_msg = "Failed to create directory: " + dir_ec.message();
-        return false;
+VectorPrecision parse_precision(const std::string& s) {
+    if (s == "float32") return VectorPrecision::Float32;
+    if (s == "float16") return VectorPrecision::Float16;
+    if (s == "int8")    return VectorPrecision::Int8;
+    throw std::runtime_error("unknown vector precision: " + s);
+}
+
+DistanceMetric parse_metric(const std::string& s) {
+    if (s == "cosine")    return DistanceMetric::Cosine;
+    if (s == "dot")       return DistanceMetric::DotProduct;
+    if (s == "euclidean") return DistanceMetric::Euclidean;
+    throw std::runtime_error("unknown distance metric: " + s);
+}
+
+FullPolicy parse_full_policy(const std::string& s) {
+    if (s == "reject")       return FullPolicy::Reject;
+    if (s == "evict_oldest") return FullPolicy::EvictOldest;
+    throw std::runtime_error("unknown full_policy: " + s);
+}
+
+StorageMode parse_storage_mode(const std::string& s) {
+    if (s == "disk")          return StorageMode::Disk;
+    if (s == "ephemeral_ram") return StorageMode::EphemeralRam;
+    throw std::runtime_error("unknown storage_mode: " + s);
+}
+
+JournalMode parse_journal_mode(const std::string& s) {
+    if (s == "truncate") return JournalMode::Truncate;
+    if (s == "wal")      return JournalMode::Wal;
+    throw std::runtime_error("unknown journal_mode: " + s);
+}
+
+void parse_store_object(const json::Value::Object& obj, const std::string& prefix, StoreConfig& cfg) {
+    if (const auto* v = json::find(obj, "storage_mode")) {
+        cfg.storage_mode = parse_storage_mode(json::string_value(*v, prefix + "storage_mode"));
     }
-    return true;
+    json::set_string(obj, "db_path", prefix, cfg.db_path);
+    if (cfg.storage_mode == StorageMode::EphemeralRam) {
+        if (!cfg.db_path.empty()) {
+            throw std::runtime_error(prefix + "db_path must be empty when storage_mode is ephemeral_ram");
+        }
+    } else if (!cfg.db_path.empty() && !std::filesystem::path(cfg.db_path).is_absolute()) {
+        throw std::runtime_error(prefix + "db_path must be an absolute path");
+    }
+
+    json::set_bool(obj, "lock_memory", prefix, cfg.lock_memory);
+    json::set_bool(obj, "strict_mlock", prefix, cfg.strict_mlock);
+
+    json::set_signed(obj, "dimension", prefix, cfg.dimension);
+    if (cfg.dimension < 0) throw std::runtime_error(prefix + "dimension must be >= 0");
+
+    if (const auto* v = json::find(obj, "precision")) {
+        cfg.precision = parse_precision(json::string_value(*v, prefix + "precision"));
+    }
+    if (const auto* v = json::find(obj, "metric")) {
+        cfg.metric = parse_metric(json::string_value(*v, prefix + "metric"));
+    }
+    json::set_string(obj, "space_id", prefix, cfg.space_id);
+
+    json::set_unsigned(obj, "max_ram_bytes", prefix, cfg.max_ram_bytes);
+    json::set_unsigned(obj, "max_entries", prefix, cfg.max_entries);
+    if (const auto* v = json::find(obj, "full_policy")) {
+        cfg.full_policy = parse_full_policy(json::string_value(*v, prefix + "full_policy"));
+    }
+
+    json::set_signed(obj, "sqlite_cache_kb", prefix, cfg.sqlite_cache_kb);
+    if (cfg.sqlite_cache_kb <= 0) throw std::runtime_error(prefix + "sqlite_cache_kb must be > 0");
+    json::set_signed(obj, "sqlite_busy_timeout_ms", prefix, cfg.sqlite_busy_timeout_ms);
+    if (cfg.sqlite_busy_timeout_ms < 0) {
+        throw std::runtime_error(prefix + "sqlite_busy_timeout_ms must be >= 0");
+    }
+    if (const auto* v = json::find(obj, "journal_mode")) {
+        cfg.journal_mode = parse_journal_mode(json::string_value(*v, prefix + "journal_mode"));
+    }
+    json::set_unsigned(obj, "flush_threshold_ops", prefix, cfg.flush_threshold_ops);
+    json::set_unsigned(obj, "flush_threshold_bytes", prefix, cfg.flush_threshold_bytes);
+    json::set_bool(obj, "auto_flush_on_close", prefix, cfg.auto_flush_on_close);
+}
+
+} // namespace
+
+StoreConfig load_store_config(const std::string& path, const StoreConfig& defaults) {
+    auto parsed = json::parse_text(read_file_text(path));
+    const auto root = json::as_object(parsed, "<root>");
+    const auto* target = json::section(root, "store");
+    StoreConfig cfg = defaults;
+    parse_store_object(target ? *target : root, target ? "store." : "", cfg);
+    return cfg;
+}
+
+ManagerConfig load_manager_config(const std::string& path) {
+    auto parsed = json::parse_text(read_file_text(path));
+    const auto root = json::as_object(parsed, "<root>");
+    const auto* target = json::section(root, "manager");
+    const auto& obj = target ? *target : root;
+    const std::string prefix = target ? "manager." : "";
+
+    ManagerConfig cfg;
+    json::set_unsigned(obj, "max_total_ram_bytes", prefix, cfg.max_total_ram_bytes);
+    json::set_bool(obj, "flush_on_evict", prefix, cfg.flush_on_evict);
+    json::set_bool(obj, "allow_ephemeral_evict", prefix, cfg.allow_ephemeral_evict);
+    if (const auto* def_store = json::section(obj, "default_store")) {
+        parse_store_object(*def_store, prefix + "default_store.", cfg.default_store_config);
+    }
+    return cfg;
 }
 
 } // namespace simulacrum::rag
@@ -3183,1149 +3808,66 @@ inline Value parse_text(const std::string& content) { return Parser(content).par
 
 ```
 
-## File: modules/rag-store/src/config/store_config.cpp
-```
-#include "rag-store/store_config.hpp"
-#include "config/json_parser.hpp"
-
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-
-namespace simulacrum::rag {
-namespace {
-
-std::string read_file_text(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error("cannot open config file: " + path);
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    if (!f.good() && !f.eof()) throw std::runtime_error("cannot read config file: " + path);
-    return ss.str();
-}
-
-VectorPrecision parse_precision(const std::string& s) {
-    if (s == "float32") return VectorPrecision::Float32;
-    if (s == "float16") return VectorPrecision::Float16;
-    if (s == "int8")    return VectorPrecision::Int8;
-    throw std::runtime_error("unknown vector precision: " + s);
-}
-
-DistanceMetric parse_metric(const std::string& s) {
-    if (s == "cosine")    return DistanceMetric::Cosine;
-    if (s == "dot")       return DistanceMetric::DotProduct;
-    if (s == "euclidean") return DistanceMetric::Euclidean;
-    throw std::runtime_error("unknown distance metric: " + s);
-}
-
-FullPolicy parse_full_policy(const std::string& s) {
-    if (s == "reject")       return FullPolicy::Reject;
-    if (s == "evict_oldest") return FullPolicy::EvictOldest;
-    throw std::runtime_error("unknown full_policy: " + s);
-}
-
-StorageMode parse_storage_mode(const std::string& s) {
-    if (s == "disk")          return StorageMode::Disk;
-    if (s == "ephemeral_ram") return StorageMode::EphemeralRam;
-    throw std::runtime_error("unknown storage_mode: " + s);
-}
-
-JournalMode parse_journal_mode(const std::string& s) {
-    if (s == "truncate") return JournalMode::Truncate;
-    if (s == "wal")      return JournalMode::Wal;
-    throw std::runtime_error("unknown journal_mode: " + s);
-}
-
-void parse_store_object(const json::Value::Object& obj, const std::string& prefix, StoreConfig& cfg) {
-    if (const auto* v = json::find(obj, "storage_mode")) {
-        cfg.storage_mode = parse_storage_mode(json::string_value(*v, prefix + "storage_mode"));
-    }
-    json::set_string(obj, "db_path", prefix, cfg.db_path);
-    if (cfg.storage_mode == StorageMode::EphemeralRam) {
-        if (!cfg.db_path.empty()) {
-            throw std::runtime_error(prefix + "db_path must be empty when storage_mode is ephemeral_ram");
-        }
-    } else if (!cfg.db_path.empty() && !std::filesystem::path(cfg.db_path).is_absolute()) {
-        throw std::runtime_error(prefix + "db_path must be an absolute path");
-    }
-
-    json::set_bool(obj, "lock_memory", prefix, cfg.lock_memory);
-    json::set_bool(obj, "strict_mlock", prefix, cfg.strict_mlock);
-
-    json::set_signed(obj, "dimension", prefix, cfg.dimension);
-    if (cfg.dimension < 0) throw std::runtime_error(prefix + "dimension must be >= 0");
-
-    if (const auto* v = json::find(obj, "precision")) {
-        cfg.precision = parse_precision(json::string_value(*v, prefix + "precision"));
-    }
-    if (const auto* v = json::find(obj, "metric")) {
-        cfg.metric = parse_metric(json::string_value(*v, prefix + "metric"));
-    }
-    json::set_string(obj, "space_id", prefix, cfg.space_id);
-
-    json::set_unsigned(obj, "max_ram_bytes", prefix, cfg.max_ram_bytes);
-    json::set_unsigned(obj, "max_entries", prefix, cfg.max_entries);
-    if (const auto* v = json::find(obj, "full_policy")) {
-        cfg.full_policy = parse_full_policy(json::string_value(*v, prefix + "full_policy"));
-    }
-
-    json::set_signed(obj, "sqlite_cache_kb", prefix, cfg.sqlite_cache_kb);
-    if (cfg.sqlite_cache_kb <= 0) throw std::runtime_error(prefix + "sqlite_cache_kb must be > 0");
-    json::set_signed(obj, "sqlite_busy_timeout_ms", prefix, cfg.sqlite_busy_timeout_ms);
-    if (cfg.sqlite_busy_timeout_ms < 0) {
-        throw std::runtime_error(prefix + "sqlite_busy_timeout_ms must be >= 0");
-    }
-    if (const auto* v = json::find(obj, "journal_mode")) {
-        cfg.journal_mode = parse_journal_mode(json::string_value(*v, prefix + "journal_mode"));
-    }
-    json::set_unsigned(obj, "flush_threshold_ops", prefix, cfg.flush_threshold_ops);
-    json::set_unsigned(obj, "flush_threshold_bytes", prefix, cfg.flush_threshold_bytes);
-    json::set_bool(obj, "auto_flush_on_close", prefix, cfg.auto_flush_on_close);
-}
-
-} // namespace
-
-StoreConfig load_store_config(const std::string& path, const StoreConfig& defaults) {
-    auto parsed = json::parse_text(read_file_text(path));
-    const auto root = json::as_object(parsed, "<root>");
-    const auto* target = json::section(root, "store");
-    StoreConfig cfg = defaults;
-    parse_store_object(target ? *target : root, target ? "store." : "", cfg);
-    return cfg;
-}
-
-ManagerConfig load_manager_config(const std::string& path) {
-    auto parsed = json::parse_text(read_file_text(path));
-    const auto root = json::as_object(parsed, "<root>");
-    const auto* target = json::section(root, "manager");
-    const auto& obj = target ? *target : root;
-    const std::string prefix = target ? "manager." : "";
-
-    ManagerConfig cfg;
-    json::set_unsigned(obj, "max_total_ram_bytes", prefix, cfg.max_total_ram_bytes);
-    json::set_bool(obj, "flush_on_evict", prefix, cfg.flush_on_evict);
-    json::set_bool(obj, "allow_ephemeral_evict", prefix, cfg.allow_ephemeral_evict);
-    if (const auto* def_store = json::section(obj, "default_store")) {
-        parse_store_object(*def_store, prefix + "default_store.", cfg.default_store_config);
-    }
-    return cfg;
-}
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/manager/active_store_entry.hpp
+## File: modules/rag-store/src/storage/storage_backend.hpp
 ```
 #pragma once
 
-#include "rag-store/store_config.hpp"
-#include "rag-store/store_types.hpp"
+#include "rag-store/rag_store.hpp"
+#include "vector/vector_table.hpp"
 
-#include <atomic>
-#include <cstddef>
 #include <cstdint>
-#include <list>
-#include <memory>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace simulacrum::rag {
 
-class RagStore;
-
-struct ActiveStoreEntry {
-    std::string                      store_id;
-    StorageMode                      storage_mode = StorageMode::Disk;
-    bool                             lock_memory  = false;
-    std::string                      normalized_db_path;
-    std::unique_ptr<RagStore>        store;
-    std::atomic<int32_t>             active_leases{0};
-    std::list<std::string>::iterator lru_it;
-};
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/manager/ram_estimator.cpp
-```
-#include "rag-store/store_config.hpp"
-#include "common/math_utils.hpp"
-#include "manager/ram_estimator.hpp"
-#include "vector/vector_codec.hpp"
-
-#include <filesystem>
-#include <limits>
-#include <sqlite3.h>
-
-namespace simulacrum::rag {
-
-size_t estimate_needed_ram_for_open(const std::string& db_path, const StoreConfig& cfg) {
-    if (cfg.storage_mode == StorageMode::EphemeralRam) {
-        const int32_t dim = cfg.dimension > 0 ? cfg.dimension : 768;
-        const size_t initial_slots = (cfg.max_entries > 0) ? std::min<size_t>(64, cfg.max_entries) : 64;
-        const size_t per_entry = detail::bytes_per_slot_vector(dim, cfg.precision) + 128;
-        const size_t est = sat_add(4096, sat_mul(initial_slots, per_entry));
-        return std::min(cfg.max_ram_bytes, est);
-    }
-
-    const size_t sqlite_bytes = sat_mul(static_cast<size_t>(cfg.sqlite_cache_kb), 1024);
-    const size_t base_ram = sat_add(sqlite_bytes, cfg.flush_threshold_bytes);
-
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(db_path, ec)) {
-        const int32_t dim = cfg.dimension > 0 ? cfg.dimension : 768;
-        const size_t initial_slots = (cfg.max_entries > 0) ? std::min<size_t>(64, cfg.max_entries) : 64;
-        const size_t per_entry = detail::bytes_per_slot_vector(dim, cfg.precision) + 128;
-        const size_t est = sat_add(base_ram, sat_mul(initial_slots, per_entry));
-        return std::min(cfg.max_ram_bytes, est);
-    }
-
-    sqlite3* probe = nullptr;
-    if (sqlite3_open_v2(db_path.c_str(), &probe, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !probe) {
-        if (probe) sqlite3_close_v2(probe);
-        return cfg.max_ram_bytes;
-    }
-    if (cfg.sqlite_busy_timeout_ms > 0) {
-        sqlite3_busy_timeout(probe, cfg.sqlite_busy_timeout_ms);
-    }
-
-    int32_t dim = cfg.dimension;
-    VectorPrecision prec = cfg.precision;
-    size_t row_count = 0;
-
-    sqlite3_stmt* mstmt = nullptr;
-    if (sqlite3_prepare_v2(probe, "SELECT key, value FROM store_meta;", -1, &mstmt, nullptr) == SQLITE_OK) {
-        while (sqlite3_step(mstmt) == SQLITE_ROW) {
-            const char* k = reinterpret_cast<const char*>(sqlite3_column_text(mstmt, 0));
-            const char* v = reinterpret_cast<const char*>(sqlite3_column_text(mstmt, 1));
-            if (!k || !v) continue;
-            std::string ks(k), vs(v);
-            if (ks == "dimension") {
-                int32_t parsed_dim = 0;
-                if (parse_non_negative_int32(vs, parsed_dim)) {
-                    dim = parsed_dim;
-                }
-            } else if (ks == "precision") {
-                if (vs == "float16") prec = VectorPrecision::Float16;
-                else if (vs == "int8") prec = VectorPrecision::Int8;
-                else prec = VectorPrecision::Float32;
-            }
-        }
-        sqlite3_finalize(mstmt);
-    }
-
-    sqlite3_stmt* cstmt = nullptr;
-    if (sqlite3_prepare_v2(probe, "SELECT COUNT(*) FROM entries;", -1, &cstmt, nullptr) == SQLITE_OK) {
-        if (sqlite3_step(cstmt) == SQLITE_ROW) {
-            row_count = static_cast<size_t>(sqlite3_column_int64(cstmt, 0));
-        }
-        sqlite3_finalize(cstmt);
-    }
-    sqlite3_close_v2(probe);
-
-    if (dim <= 0) dim = 768;
-    size_t initial_slots = std::max<size_t>(64, row_count);
-    if (cfg.max_entries > 0) initial_slots = std::min(initial_slots, cfg.max_entries);
-
-    const size_t per_entry = detail::bytes_per_slot_vector(dim, prec) + 128;
-    const size_t est = sat_add(base_ram, sat_mul(initial_slots, per_entry));
-    return std::min(cfg.max_ram_bytes, est);
-}
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/manager/ram_estimator.hpp
-```
-#pragma once
-
-#include "rag-store/store_config.hpp"
-
-#include <cstddef>
-#include <string>
-
-namespace simulacrum::rag {
-
-size_t estimate_needed_ram_for_open(const std::string& db_path, const StoreConfig& cfg);
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/manager/store_lease.cpp
-```
-#include "rag-store/store_manager.hpp"
-#include "manager/store_lease_impl.hpp"
-
-namespace simulacrum::rag {
-
-StoreLease::StoreLease(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-StoreLease::~StoreLease() = default;
-StoreLease::StoreLease(StoreLease&&) noexcept = default;
-StoreLease& StoreLease::operator=(StoreLease&&) noexcept = default;
-
-RagStore* StoreLease::get() const {
-    return (impl_ && impl_->entry && impl_->entry->store) ? impl_->entry->store.get() : nullptr;
-}
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/manager/store_lease_impl.hpp
-```
-#pragma once
-
-#include "manager/active_store_entry.hpp"
-
-namespace simulacrum::rag {
-
-class StoreLease::Impl {
+class StorageBackend {
 public:
-    explicit Impl(std::shared_ptr<ActiveStoreEntry> e) : entry(std::move(e)) {
-        if (entry) entry->active_leases.fetch_add(1, std::memory_order_acq_rel);
-    }
-    ~Impl() {
-        if (entry) entry->active_leases.fetch_sub(1, std::memory_order_acq_rel);
-    }
-    std::shared_ptr<ActiveStoreEntry> entry;
+    StorageBackend() = default;
+    virtual ~StorageBackend() = default;
+
+    StorageBackend(const StorageBackend&) = delete;
+    StorageBackend& operator=(const StorageBackend&) = delete;
+    StorageBackend(StorageBackend&&) = default;
+    StorageBackend& operator=(StorageBackend&&) = default;
+
+    virtual Result<void> open(const StoreConfig& cfg, VectorTable& vec_table) = 0;
+    virtual void close() = 0;
+    virtual bool is_open() const noexcept = 0;
+
+    virtual void on_dimension_locked(int32_t dim) = 0;
+
+    virtual Result<void> prepare_upsert(const std::string& resolved_id,
+                                        const UpsertRequest& req, uint32_t slot,
+                                        bool is_insert, int64_t now) = 0;
+    virtual void commit_upsert(uint32_t slot, bool is_insert) = 0;
+    virtual void on_remove(uint32_t slot) = 0;
+
+    virtual Result<void> flush() = 0;
+    virtual bool should_auto_flush() const noexcept = 0;
+
+    virtual size_t pending_writes() const noexcept = 0;
+    virtual size_t dirty_bytes() const noexcept = 0;
+    virtual size_t extra_ram_bytes() const noexcept = 0;
+    virtual size_t locked_ram_bytes() const noexcept = 0;
+    virtual bool is_mlock_degraded() const noexcept = 0;
+    virtual std::string space_id() const noexcept = 0;
+
+    virtual Result<void> load_record_for_slot(uint32_t slot, bool include_text,
+                                               bool include_metadata,
+                                               bool include_embedding,
+                                               RagRecord& out) const = 0;
+    virtual Result<void> collect_matching_ids(const MetadataFilter& filter,
+                                               std::vector<std::string>& out_ids) const = 0;
+
+    virtual Result<void> clear() = 0;
 };
 
 } // namespace simulacrum::rag
 
 ```
 
-## File: modules/rag-store/src/manager/store_manager.cpp
-```
-#include "rag-store/store_manager.hpp"
-#include "common/math_utils.hpp"
-#include "common/path_utils.hpp"
-#include "manager/active_store_entry.hpp"
-#include "manager/ram_estimator.hpp"
-#include "manager/store_lease_impl.hpp"
-
-#include <sqlite3.h>
-
-#include <atomic>
-#include <filesystem>
-#include <limits>
-#include <list>
-#include <mutex>
-#include <unordered_map>
-
-namespace simulacrum::rag {
-
-// ================= RagStoreManager =================
-
-class RagStoreManager::Impl {
-public:
-    ~Impl() { shutdown(); }
-
-    Result<void> configure(const ManagerConfig& config) {
-        if (config.max_total_ram_bytes == 0) {
-            return Result<void>::error(StoreStatus::ErrorInvalidConfig,
-                                       "max_total_ram_bytes must be > 0");
-        }
-        std::lock_guard<std::mutex> lock(mutex_);
-        cfg_ = config;
-        is_shutdown_ = false;
-        return Result<void>::success();
-    }
-
-    static Result<void> validate_matching_config(const StoreConfig& requested,
-                                                 const ActiveStoreEntry& active_entry,
-                                                 const StoreStats& active) {
-        if (requested.storage_mode != active_entry.storage_mode) {
-            return Result<void>::error(
-                StoreStatus::ErrorInvalidConfig,
-                "Requested storage_mode=" + std::string(storage_mode_name(requested.storage_mode)) +
-                " mismatches active store storage_mode=" + storage_mode_name(active_entry.storage_mode));
-        }
-        if (requested.lock_memory != active_entry.lock_memory) {
-            return Result<void>::error(
-                StoreStatus::ErrorInvalidConfig,
-                "Requested lock_memory mismatches active store configuration");
-        }
-        if (requested.dimension > 0 && active.dimension > 0 &&
-            requested.dimension != active.dimension) {
-            return Result<void>::error(
-                StoreStatus::ErrorDimensionMismatch,
-                "Requested dim=" + std::to_string(requested.dimension) +
-                " mismatches active store dim=" + std::to_string(active.dimension));
-        }
-        if (requested.precision != active.precision) {
-            return Result<void>::error(
-                StoreStatus::ErrorPrecisionMismatch,
-                "Requested precision=" + std::string(precision_name(requested.precision)) +
-                " mismatches active store precision=" + precision_name(active.precision));
-        }
-        if (requested.metric != active.metric) {
-            return Result<void>::error(
-                StoreStatus::ErrorInvalidConfig,
-                "Requested metric=" + std::string(metric_name(requested.metric)) +
-                " mismatches active store metric=" + metric_name(active.metric));
-        }
-        if (!active.space_id.empty() && !requested.space_id.empty() &&
-            requested.space_id != active.space_id) {
-            return Result<void>::error(
-                StoreStatus::ErrorSpaceMismatch,
-                "Requested space_id='" + requested.space_id +
-                "' mismatches active store space_id='" + active.space_id + "'");
-        }
-        return Result<void>::success();
-    }
-
-    Result<StoreLease> acquire(const std::string& store_id) {
-        StoreConfig def_cfg;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            def_cfg = cfg_.default_store_config;
-        }
-        return acquire(store_id, def_cfg);
-    }
-
-    StoreConfig default_store_config() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return cfg_.default_store_config;
-    }
-
-    Result<StoreLease> acquire(const std::string& store_id,
-                               const StoreConfig& config) {
-        if (store_id.empty()) {
-            return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, "store_id must not be empty");
-        }
-        if (config.dimension < 0 || config.sqlite_cache_kb <= 0 || config.sqlite_busy_timeout_ms < 0) {
-            return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, "Invalid StoreConfig parameters");
-        }
-
-        const bool ephemeral = (config.storage_mode == StorageMode::EphemeralRam);
-        std::string norm_path;
-        if (ephemeral) {
-            if (!config.db_path.empty()) {
-                return Result<StoreLease>::error(
-                    StoreStatus::ErrorInvalidConfig,
-                    "StoreConfig::db_path must be empty when storage_mode is EphemeralRam");
-            }
-        } else {
-            std::string path_err;
-            if (!normalize_absolute_db_path(config.db_path, norm_path, path_err)) {
-                return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, std::move(path_err));
-            }
-        }
-
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (is_shutdown_) {
-            return Result<StoreLease>::error(StoreStatus::ErrorShutdown, "RagStoreManager has been shut down");
-        }
-
-        auto it = stores_.find(store_id);
-        if (it != stores_.end()) {
-            if (!ephemeral && it->second->normalized_db_path != norm_path) {
-                return Result<StoreLease>::error(
-                    StoreStatus::ErrorInvalidConfig,
-                    "store_id '" + store_id + "' already bound to a different db_path");
-            }
-            const StoreStats active_stats = it->second->store->stats();
-            if (auto vr = validate_matching_config(config, *it->second, active_stats); !vr) {
-                return Result<StoreLease>::error(vr.status, vr.error_message);
-            }
-            touch_lru_locked(store_id);
-
-            // BUG-1 FIX: Create StoreLease BEFORE eviction loop so active_leases >= 1,
-            // preventing this store from being evicted out from under us (UAF).
-            auto entry = it->second;
-            auto lease = StoreLease(std::make_unique<StoreLease::Impl>(entry));
-
-            while (sat_add(total_ram_locked(), 0) > cfg_.max_total_ram_bytes) {
-                if (!evict_one_lru_locked()) break;
-            }
-
-            return Result<StoreLease>::success(std::move(lease));
-        }
-
-        if (!ephemeral) {
-            if (auto pit = path_to_store_id_.find(norm_path); pit != path_to_store_id_.end()) {
-                return Result<StoreLease>::error(
-                    StoreStatus::ErrorBusy,
-                    "Database path '" + norm_path + "' is already open under store_id '" + pit->second + "'");
-            }
-        }
-
-        StoreConfig open_cfg = config;
-        open_cfg.db_path = norm_path;
-
-        const size_t needed = estimate_needed_ram_for_open(norm_path, open_cfg);
-        if (needed > cfg_.max_total_ram_bytes) {
-            return Result<StoreLease>::error(
-                StoreStatus::ErrorMemoryBudgetExceeded,
-                "Store requires ~" + std::to_string(needed) +
-                " bytes, exceeding max_total_ram_bytes=" + std::to_string(cfg_.max_total_ram_bytes));
-        }
-
-        // BUG-4 FIX: use sat_add to avoid overflow
-        while (sat_add(total_ram_locked(), needed) > cfg_.max_total_ram_bytes) {
-            if (!evict_one_lru_locked()) {
-                return Result<StoreLease>::error(
-                    StoreStatus::ErrorMemoryBudgetExceeded,
-                    "Cannot evict enough idle stores to fit within max_total_ram_bytes");
-            }
-        }
-
-        auto store = std::make_unique<RagStore>();
-        if (auto r = store->open(open_cfg); !r) {
-            return Result<StoreLease>::error(r.status, r.error_message);
-        }
-
-        auto entry = std::make_shared<ActiveStoreEntry>();
-        entry->store_id           = store_id;
-        entry->storage_mode       = config.storage_mode;
-        entry->lock_memory        = config.lock_memory;
-        entry->normalized_db_path = norm_path;
-        entry->store              = std::move(store);
-
-        lru_list_.push_front(store_id);
-        entry->lru_it    = lru_list_.begin();
-        stores_[store_id] = entry;
-        if (!ephemeral) {
-            path_to_store_id_[norm_path] = store_id;
-        }
-
-        auto lease = StoreLease(std::make_unique<StoreLease::Impl>(entry));
-        return Result<StoreLease>::success(std::move(lease));
-    }
-
-    Result<void> flush(const std::string& store_id) {
-        std::unique_ptr<StoreLease::Impl> lease;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            auto it = stores_.find(store_id);
-            if (it == stores_.end()) {
-                return Result<void>::error(StoreStatus::ErrorNotFound, "Store not active: " + store_id);
-            }
-            lease = std::make_unique<StoreLease::Impl>(it->second);
-        }
-        return lease->entry->store->flush();
-    }
-
-    Result<void> flush_all() {
-        std::vector<std::unique_ptr<StoreLease::Impl>> leases;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            leases.reserve(stores_.size());
-            for (const auto& kv : stores_) {
-                leases.push_back(std::make_unique<StoreLease::Impl>(kv.second));
-            }
-        }
-        for (const auto& lease : leases) {
-            if (auto r = lease->entry->store->flush(); !r) return r;
-        }
-        return Result<void>::success();
-    }
-
-    Result<void> close_store(const std::string& store_id) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = stores_.find(store_id);
-        if (it == stores_.end()) {
-            return Result<void>::error(StoreStatus::ErrorNotFound, "Store not active: " + store_id);
-        }
-        if (it->second->active_leases.load(std::memory_order_acquire) > 0) {
-            return Result<void>::error(StoreStatus::ErrorBusy, "Store is currently leased: " + store_id);
-        }
-        if (!it->second->normalized_db_path.empty()) {
-            path_to_store_id_.erase(it->second->normalized_db_path);
-        }
-        if (cfg_.flush_on_evict && it->second->storage_mode == StorageMode::Disk) {
-            (void)it->second->store->flush();
-        }
-        it->second->store->close();
-        lru_list_.erase(it->second->lru_it);
-        stores_.erase(it);
-        return Result<void>::success();
-    }
-
-    void shutdown() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        is_shutdown_ = true;
-        const bool flush_on_evict = cfg_.flush_on_evict;
-        auto copy = std::move(stores_);
-        stores_.clear();
-        path_to_store_id_.clear();
-        lru_list_.clear();
-
-        for (auto& kv : copy) {
-            if (kv.second && kv.second->store) {
-                if (flush_on_evict && kv.second->storage_mode == StorageMode::Disk) {
-                    (void)kv.second->store->flush();
-                }
-                kv.second->store->close();
-            }
-        }
-    }
-
-    bool is_active(const std::string& store_id) const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return stores_.find(store_id) != stores_.end();
-    }
-
-    size_t active_store_count() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return stores_.size();
-    }
-
-    size_t total_estimated_ram_bytes() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return total_ram_locked();
-    }
-
-    std::vector<std::string> active_store_ids() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return std::vector<std::string>(lru_list_.begin(), lru_list_.end());
-    }
-
-private:
-    mutable std::mutex mutex_;
-    ManagerConfig cfg_;
-    bool is_shutdown_ = false;
-    std::unordered_map<std::string, std::shared_ptr<ActiveStoreEntry>> stores_;
-    std::unordered_map<std::string, std::string> path_to_store_id_;
-    std::list<std::string> lru_list_;
-
-    void touch_lru_locked(const std::string& store_id) {
-        auto it = stores_.find(store_id);
-        if (it == stores_.end()) return;
-        lru_list_.splice(lru_list_.begin(), lru_list_, it->second->lru_it);
-    }
-
-    size_t total_ram_locked() const {
-        size_t total = 0;
-        for (const auto& kv : stores_) {
-            total += kv.second->store->stats().estimated_ram_bytes;
-        }
-        return total;
-    }
-
-    bool evict_one_lru_locked() {
-        for (auto it = lru_list_.end(); it != lru_list_.begin();) {
-            --it;
-            const std::string victim_id = *it;
-            auto sit = stores_.find(victim_id);
-            if (sit == stores_.end()) continue;
-            if (sit->second->active_leases.load(std::memory_order_acquire) != 0) continue;
-            if (sit->second->storage_mode == StorageMode::EphemeralRam &&
-                !cfg_.allow_ephemeral_evict) {
-                continue;
-            }
-            if (!sit->second->normalized_db_path.empty()) {
-                path_to_store_id_.erase(sit->second->normalized_db_path);
-            }
-            if (cfg_.flush_on_evict && sit->second->storage_mode == StorageMode::Disk) {
-                (void)sit->second->store->flush();
-            }
-            sit->second->store->close();
-            lru_list_.erase(it);
-            stores_.erase(sit);
-            return true;
-        }
-        return false;
-    }
-};
-
-RagStoreManager::RagStoreManager() : impl_(std::make_unique<Impl>()) {}
-RagStoreManager::~RagStoreManager() = default;
-
-Result<void> RagStoreManager::configure(const ManagerConfig& config) {
-    return impl_->configure(config);
-}
-
-Result<void> RagStoreManager::configure(const std::string& manager_config_path) {
-    try {
-        return impl_->configure(load_manager_config(manager_config_path));
-    } catch (const std::exception& e) {
-        return Result<void>::error(StoreStatus::ErrorInvalidConfig, e.what());
-    }
-}
-
-Result<StoreLease> RagStoreManager::acquire(const std::string& store_id) {
-    return impl_->acquire(store_id);
-}
-
-Result<StoreLease> RagStoreManager::acquire(const std::string& store_id,
-                                            const StoreConfig& config) {
-    return impl_->acquire(store_id, config);
-}
-
-Result<StoreLease> RagStoreManager::acquire(const std::string& store_id,
-                                            const std::string& store_config_path) {
-    try {
-        StoreConfig cfg = load_store_config(store_config_path, impl_->default_store_config());
-        return impl_->acquire(store_id, cfg);
-    } catch (const std::exception& e) {
-        return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, e.what());
-    }
-}
-
-StoreConfig RagStoreManager::default_store_config() const {
-    return impl_->default_store_config();
-}
-
-Result<void> RagStoreManager::flush(const std::string& store_id) { return impl_->flush(store_id); }
-Result<void> RagStoreManager::flush_all() { return impl_->flush_all(); }
-Result<void> RagStoreManager::close_store(const std::string& store_id) { return impl_->close_store(store_id); }
-void RagStoreManager::shutdown() { impl_->shutdown(); }
-bool RagStoreManager::is_active(const std::string& store_id) const { return impl_->is_active(store_id); }
-size_t RagStoreManager::active_store_count() const { return impl_->active_store_count(); }
-size_t RagStoreManager::total_estimated_ram_bytes() const { return impl_->total_estimated_ram_bytes(); }
-std::vector<std::string> RagStoreManager::active_store_ids() const { return impl_->active_store_ids(); }
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/storage/ephemeral_backend.cpp
-```
-#include "storage/ephemeral_backend.hpp"
-
-#include "common/math_utils.hpp"
-#include "common/metadata_eval.hpp"
-#include "rag-store/store_config.hpp"
-#include "vector/vector_codec.hpp"
-
-#include <algorithm>
-#include <cstring>
-#include <iostream>
-#include <string>
-
-namespace simulacrum::rag {
-
-namespace {
-
-} // namespace
-
-Result<void> EphemeralBackend::open(const StoreConfig& cfg, VectorTable& vec_table) {
-    cfg_ = cfg;
-    vec_table_ = &vec_table;
-
-    if (!cfg_.db_path.empty()) {
-        return Result<void>::error(
-            StoreStatus::ErrorInvalidConfig,
-            "StoreConfig::db_path must be empty when storage_mode is EphemeralRam");
-    }
-    if (cfg_.max_ram_bytes < 4096) {
-        return Result<void>::error(
-            StoreStatus::ErrorInvalidConfig,
-            "max_ram_bytes must be >= 4096 for EphemeralRam");
-    }
-
-    text_arena_.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
-    if (!text_arena_.probe_lock_page()) {
-        return Result<void>::error(
-            StoreStatus::ErrorMemoryLockFailed,
-            "Failed to mlock memory pages for EphemeralRam (check RLIMIT_MEMLOCK)");
-    }
-    if (cfg_.lock_memory && !vec_table_->probe_lock()) {
-        if (cfg_.strict_mlock) {
-            return Result<void>::error(
-                StoreStatus::ErrorMemoryLockFailed,
-                "Failed to mlock memory pages for EphemeralRam (check RLIMIT_MEMLOCK)");
-        }
-    }
-
-    if (cfg_.dimension > 0) {
-        if (auto r = vec_table_->recompute_capacity(0); !r) {
-            return r;
-        }
-    }
-
-    is_open_ = true;
-    return Result<void>::success();
-}
-
-void EphemeralBackend::close() {
-    is_open_ = false;
-    text_arena_.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
-    text_arena_.clear();
-    ephemeral_slots_.clear();
-    live_arena_bytes_ = 0;
-}
-
-void EphemeralBackend::on_dimension_locked(int32_t dim) {
-    cfg_.dimension = dim;
-}
-
-Result<void> EphemeralBackend::prepare_upsert(const std::string& resolved_id,
-                                               const UpsertRequest& req, uint32_t slot,
-                                               bool is_insert, int64_t now) {
-    (void)resolved_id;
-    const size_t payload_bytes = compute_payload_bytes(req.text, req.metadata);
-    const size_t vec_slot_bytes = detail::bytes_per_slot_vector(vec_table_->dimension(), cfg_.precision);
-    const size_t per_entry_overhead = sat_add(vec_slot_bytes, kPerEntryIndexOverhead);
-
-    size_t old_payload_on_slot = 0;
-    if (!is_insert && slot < ephemeral_slots_.size()) {
-        const auto& rec = ephemeral_slots_[slot];
-        old_payload_on_slot = rec.text_len;
-        for (const auto& m : rec.meta) {
-            old_payload_on_slot = sat_add(old_payload_on_slot, m.k_len);
-            old_payload_on_slot = sat_add(old_payload_on_slot, m.v_len);
-        }
-    }
-
-    const size_t min_entry_need = sat_add(
-        sat_add(payload_bytes, is_insert ? 0 : old_payload_on_slot),
-        per_entry_overhead);
-    if (min_entry_need > cfg_.max_ram_bytes) {
-        return Result<void>::error(
-            StoreStatus::ErrorMemoryBudgetExceeded,
-            "Entry payload exceeds EphemeralRam max_ram_bytes budget");
-    }
-
-    auto projected_over_budget = [&]() -> bool {
-        const size_t arena_now = text_arena_.size();
-        const bool staging_will_compact =
-            arena_now > 8192 && arena_now > sat_mul(live_arena_bytes_, 2);
-        const size_t arena_base = staging_will_compact ? live_arena_bytes_ : arena_now;
-        const size_t arena_peak = sat_add(arena_base, payload_bytes);
-        const size_t overhead = sat_mul(vec_table_->entry_count(), per_entry_overhead);
-        return sat_add(arena_peak, overhead) > cfg_.max_ram_bytes;
-    };
-
-    if (projected_over_budget() && text_arena_.size() > live_arena_bytes_) {
-        if (auto cr = compact_arena_locked(); !cr) return cr;
-    }
-
-    if (cfg_.full_policy == FullPolicy::EvictOldest) {
-        while (projected_over_budget()) {
-            uint32_t victim_slot = vec_table_->oldest_slot();
-            if (victim_slot == VectorTable::kNullSlot || victim_slot == slot) break;
-
-            zero_ephemeral_slot_data(victim_slot);
-            vec_table_->remove_slot(victim_slot);
-
-            if (text_arena_.size() > live_arena_bytes_) {
-                if (auto cr = compact_arena_locked(); !cr) return cr;
-            }
-        }
-    }
-
-    if (projected_over_budget()) {
-        return Result<void>::error(
-            StoreStatus::ErrorMemoryBudgetExceeded,
-            "Entry payload exceeds EphemeralRam max_ram_bytes budget");
-    }
-
-    EphemeralSlotRecord new_rec;
-    size_t added_bytes = 0;
-    if (auto sr = stage_ephemeral_payload(req.text, req.metadata, new_rec, added_bytes); !sr) {
-        return sr;
-    }
-
-    // Capture space remaining after freeing old slot data BEFORE zero_ephemeral_slot_data
-    // modifies live_arena_bytes_ (avoids unsigned underflow).
-    size_t arena_after_free = (live_arena_bytes_ >= old_payload_on_slot)
-                                  ? (live_arena_bytes_ - old_payload_on_slot)
-                                  : 0;
-
-    if (!is_insert) {
-        zero_ephemeral_slot_data(slot);
-        vec_table_->set_updated_at_of_slot(slot, now);
-        if (vec_table_->created_at_of_slot(slot) == 0) {
-            vec_table_->set_created_at_of_slot(slot, now);
-        }
-    } else {
-        vec_table_->set_created_at_of_slot(slot, now);
-    }
-
-    vec_table_->set_updated_at_of_slot(slot, now);
-    if (ephemeral_slots_.size() <= slot) {
-        ephemeral_slots_.resize(slot + 1);
-    }
-    ephemeral_slots_[slot] = std::move(new_rec);
-    live_arena_bytes_ = sat_add(arena_after_free, added_bytes);
-
-    return Result<void>::success();
-}
-
-void EphemeralBackend::commit_upsert(uint32_t slot, bool is_insert) {
-    // No-op: everything is done in prepare_upsert for EphemeralRam
-    (void)slot;
-    (void)is_insert;
-}
-
-void EphemeralBackend::on_remove(uint32_t slot) {
-    vec_table_->zero_slot(slot);
-    zero_ephemeral_slot_data(slot);
-    if (text_arena_.size() > 8192 && text_arena_.size() > sat_mul(live_arena_bytes_, 2)) {
-        (void)compact_arena_locked();
-    }
-}
-
-Result<void> EphemeralBackend::flush() {
-    // EphemeralRam: flush is a no-op (no disk persistence)
-    return Result<void>::success();
-}
-
-size_t EphemeralBackend::extra_ram_bytes() const noexcept {
-    return text_arena_.capacity_bytes();
-}
-
-Result<void> EphemeralBackend::load_record_for_slot(uint32_t slot, bool include_text,
-                                                     bool include_metadata,
-                                                     bool include_embedding,
-                                                     RagRecord& out) const {
-    const std::string& id = vec_table_->id_of_slot(slot);
-    out.id = id;
-    out.text.reset();
-    out.metadata.clear();
-    out.embedding.clear();
-
-    const EphemeralSlotRecord& rec = ephemeral_slots_[slot];
-    const char* base = text_arena_.data();
-    if (include_text && rec.has_text) {
-        if (rec.text_len == 0 || !base) {
-            out.text = std::string();
-        } else {
-            out.text = std::string(base + rec.text_off, rec.text_len);
-        }
-    }
-    if (include_metadata && base) {
-        for (const auto& m : rec.meta) {
-            std::string k = (m.k_len > 0) ? std::string(base + m.k_off, m.k_len) : std::string();
-            std::string v = (m.v_len > 0) ? std::string(base + m.v_off, m.v_len) : std::string();
-            out.metadata.emplace(std::move(k), std::move(v));
-        }
-    }
-    out.created_at = vec_table_->created_at_of_slot(slot);
-    out.updated_at = vec_table_->updated_at_of_slot(slot);
-    if (include_embedding && vec_table_->dimension() > 0) {
-        out.embedding = vec_table_->read_vector(slot);
-    }
-    return Result<void>::success();
-}
-
-Result<void> EphemeralBackend::collect_matching_ids(const MetadataFilter& filter,
-                                                     std::vector<std::string>& out_ids) const {
-    out_ids.clear();
-
-    for (uint32_t s = 0; s < vec_table_->allocated_slots(); ++s) {
-        if (!vec_table_->is_slot_active(s)) continue;
-        if (ephemeral_metadata_matches(ephemeral_slots_[s], text_arena_, filter)) {
-            out_ids.push_back(vec_table_->id_of_slot(s));
-        }
-    }
-    std::sort(out_ids.begin(), out_ids.end());
-    return Result<void>::success();
-}
-
-Result<void> EphemeralBackend::stage_ephemeral_payload(const std::optional<std::string>& text,
-                                                        const MetadataMap& meta,
-                                                        EphemeralSlotRecord& out_rec,
-                                                        size_t& out_added_bytes) {
-    out_added_bytes = compute_payload_bytes(text, meta);
-
-    if (text_arena_.size() > 8192 && text_arena_.size() > sat_mul(live_arena_bytes_, 2)) {
-        if (auto cr = compact_arena_locked(); !cr) return cr;
-    }
-
-    const size_t old_size = text_arena_.size();
-    const size_t new_size = sat_add(old_size, out_added_bytes);
-    if (new_size == std::numeric_limits<size_t>::max()) {
-        return Result<void>::error(StoreStatus::ErrorMemoryBudgetExceeded,
-                                   "EphemeralRam arena size overflow");
-    }
-
-    if (out_added_bytes > 0) {
-        if (!text_arena_.resize(new_size)) {
-            return Result<void>::error(StoreStatus::ErrorMemoryLockFailed,
-                                       "Failed to allocate/mlock EphemeralRam payload arena");
-        }
-    }
-
-    char* dst = text_arena_.data();
-    size_t cursor = old_size;
-
-    out_rec.has_text = text.has_value();
-    out_rec.text_off = cursor;
-    out_rec.text_len = text ? text->size() : 0;
-    if (text && !text->empty()) {
-        std::memcpy(dst + cursor, text->data(), text->size());
-        cursor += text->size();
-    }
-
-    out_rec.meta.clear();
-    out_rec.meta.reserve(meta.size());
-    for (const auto& kv : meta) {
-        MetaSlice ms;
-        ms.k_off = cursor;
-        ms.k_len = kv.first.size();
-        if (!kv.first.empty()) {
-            std::memcpy(dst + cursor, kv.first.data(), kv.first.size());
-            cursor += kv.first.size();
-        }
-        ms.v_off = cursor;
-        ms.v_len = kv.second.size();
-        if (!kv.second.empty()) {
-            std::memcpy(dst + cursor, kv.second.data(), kv.second.size());
-            cursor += kv.second.size();
-        }
-        out_rec.meta.push_back(ms);
-    }
-
-    return Result<void>::success();
-}
-
-void EphemeralBackend::zero_ephemeral_slot_data(uint32_t slot) noexcept {
-    if (slot >= ephemeral_slots_.size()) return;
-    EphemeralSlotRecord& rec = ephemeral_slots_[slot];
-    char* base = text_arena_.data();
-    if (base) {
-        if (rec.has_text && rec.text_len > 0 && rec.text_off + rec.text_len <= text_arena_.size()) {
-            detail::secure_zero(base + rec.text_off, rec.text_len);
-            live_arena_bytes_ -= std::min(live_arena_bytes_, rec.text_len);
-        }
-        for (const auto& m : rec.meta) {
-            if (m.k_len > 0 && m.k_off + m.k_len <= text_arena_.size()) {
-                detail::secure_zero(base + m.k_off, m.k_len);
-                live_arena_bytes_ -= std::min(live_arena_bytes_, m.k_len);
-            }
-            if (m.v_len > 0 && m.v_off + m.v_len <= text_arena_.size()) {
-                detail::secure_zero(base + m.v_off, m.v_len);
-                live_arena_bytes_ -= std::min(live_arena_bytes_, m.v_len);
-            }
-        }
-    }
-    rec.has_text = false;
-    rec.text_off = 0;
-    rec.text_len = 0;
-    rec.meta.clear();
-}
-
-Result<void> EphemeralBackend::compact_arena_locked() {
-    detail::LockedBuffer<char> next_arena;
-    next_arena.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
-    if (live_arena_bytes_ > 0) {
-        if (!next_arena.resize(live_arena_bytes_)) {
-            return Result<void>::error(StoreStatus::ErrorMemoryLockFailed,
-                                       "Failed to allocate/mlock compacted EphemeralRam arena");
-        }
-    } else {
-        if (!next_arena.probe_lock_page()) {
-            return Result<void>::error(StoreStatus::ErrorMemoryLockFailed,
-                                       "Failed to probe mlock on compacted EphemeralRam arena");
-        }
-    }
-
-    char* dst = next_arena.data();
-    const char* src = text_arena_.data();
-    size_t cursor = 0;
-
-    for (uint32_t s = 0; s < ephemeral_slots_.size(); ++s) {
-        if (!vec_table_->is_slot_active(s)) continue;
-        EphemeralSlotRecord& rec = ephemeral_slots_[s];
-        if (rec.has_text && rec.text_len > 0) {
-            std::memcpy(dst + cursor, src + rec.text_off, rec.text_len);
-            rec.text_off = cursor;
-            cursor += rec.text_len;
-        } else {
-            rec.text_off = 0;
-        }
-        for (auto& m : rec.meta) {
-            if (m.k_len > 0) {
-                std::memcpy(dst + cursor, src + m.k_off, m.k_len);
-                m.k_off = cursor;
-                cursor += m.k_len;
-            } else {
-                m.k_off = 0;
-            }
-            if (m.v_len > 0) {
-                std::memcpy(dst + cursor, src + m.v_off, m.v_len);
-                m.v_off = cursor;
-                cursor += m.v_len;
-            } else {
-                m.v_off = 0;
-            }
-        }
-    }
-
-    text_arena_ = std::move(next_arena);
-    return Result<void>::success();
-}
-
-size_t EphemeralBackend::compute_payload_bytes(const std::optional<std::string>& text,
-                                                 const MetadataMap& meta) {
-    size_t total = text ? text->size() : 0;
-    for (const auto& kv : meta) {
-        total = sat_add(total, sat_add(kv.first.size(), kv.second.size()));
-    }
-    return total;
-}
-
-bool EphemeralBackend::ephemeral_metadata_matches(const EphemeralSlotRecord& rec,
-                                                    const detail::LockedBuffer<char>& arena,
-                                                    const MetadataFilter& filter) {
-    const char* base = arena.data();
-    auto slice_sv = [&](size_t off, size_t len) -> std::string_view {
-        return (len == 0 || !base) ? std::string_view{} : std::string_view(base + off, len);
-    };
-    auto find_val = [&](const std::string& key, std::string_view& out_val) -> bool {
-        for (const auto& m : rec.meta) {
-            if (slice_sv(m.k_off, m.k_len) == key) {
-                out_val = slice_sv(m.v_off, m.v_len);
-                return true;
-            }
-        }
-        return false;
-    };
-
-    for (const auto& cond : filter.conditions) {
-        std::string_view val;
-        const bool found = find_val(cond.key, val);
-        if (cond.op == MetadataFilter::Condition::Op::Equals) {
-            if (!found) return false;
-            bool match = false;
-            for (const auto& v : cond.values) {
-                if (val == v) { match = true; break; }
-            }
-            if (!match) return false;
-        } else if (cond.op == MetadataFilter::Condition::Op::NotEquals) {
-            if (found) {
-                bool match = false;
-                for (const auto& v : cond.values) {
-                    if (val == v) { match = true; break; }
-                }
-                if (match) return false;
-            }
-        } else if (cond.op == MetadataFilter::Condition::Op::In) {
-            if (!found) return false;
-            bool match = false;
-            for (const auto& v : cond.values) {
-                if (val == v) { match = true; break; }
-            }
-            if (!match) return false;
-        }
-    }
-    return true;
-}
-
-Result<void> EphemeralBackend::clear() {
-    text_arena_.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
-    text_arena_.clear();
-    ephemeral_slots_.clear();
-    live_arena_bytes_ = 0;
-    (void)text_arena_.probe_lock_page();
-    return Result<void>::success();
-}
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/storage/ephemeral_backend.hpp
+## File: modules/rag-store/src/storage/sqlite_backend.hpp
 ```
 #pragma once
 
@@ -4333,24 +3875,25 @@ Result<void> EphemeralBackend::clear() {
 #include "vector/vector_table.hpp"
 
 #include <cstdint>
-#include <list>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+struct sqlite3;
+
 namespace simulacrum::rag {
 
-class EphemeralBackend : public StorageBackend {
+class SqliteBackend : public StorageBackend {
 public:
-    EphemeralBackend() = default;
-    ~EphemeralBackend() override = default;
+    SqliteBackend() = default;
+    ~SqliteBackend() override = default;
 
-    EphemeralBackend(const EphemeralBackend&) = delete;
-    EphemeralBackend& operator=(const EphemeralBackend&) = delete;
-    EphemeralBackend(EphemeralBackend&&) = default;
-    EphemeralBackend& operator=(EphemeralBackend&&) = default;
+    SqliteBackend(const SqliteBackend&) = delete;
+    SqliteBackend& operator=(const SqliteBackend&) = delete;
+    SqliteBackend(SqliteBackend&&) = default;
+    SqliteBackend& operator=(SqliteBackend&&) = default;
 
     Result<void> open(const StoreConfig& cfg, VectorTable& vec_table) override;
     void close() override;
@@ -4365,17 +3908,13 @@ public:
     void on_remove(uint32_t slot) override;
 
     Result<void> flush() override;
-    bool should_auto_flush() const noexcept override { return false; }
+    bool should_auto_flush() const noexcept override;
 
-    size_t pending_writes() const noexcept override { return 0; }
-    size_t dirty_bytes() const noexcept override { return 0; }
+    size_t pending_writes() const noexcept override { return pending_ops_; }
+    size_t dirty_bytes() const noexcept override { return dirty_bytes_; }
     size_t extra_ram_bytes() const noexcept override;
-    size_t locked_ram_bytes() const noexcept override {
-        return text_arena_.is_locked() ? text_arena_.capacity_bytes() : 0;
-    }
-    bool is_mlock_degraded() const noexcept override {
-        return cfg_.lock_memory && !text_arena_.is_locked();
-    }
+    size_t locked_ram_bytes() const noexcept override { return 0; }
+    bool is_mlock_degraded() const noexcept override { return false; }
     std::string space_id() const noexcept override { return cfg_.space_id; }
 
     Result<void> load_record_for_slot(uint32_t slot, bool include_text,
@@ -4388,39 +3927,34 @@ public:
     Result<void> clear() override;
 
 private:
-    struct MetaSlice {
-        size_t k_off = 0;
-        size_t k_len = 0;
-        size_t v_off = 0;
-        size_t v_len = 0;
+    struct PendingUpsert {
+        uint32_t                   slot = 0;
+        std::string                id;
+        std::optional<std::string> text;
+        MetadataMap                metadata;
+        int64_t                    created_at = 0;
+        int64_t                    updated_at = 0;
     };
 
-    struct EphemeralSlotRecord {
-        bool                   has_text = false;
-        size_t                 text_off = 0;
-        size_t                 text_len = 0;
-        std::vector<MetaSlice> meta;
-    };
+    Result<void> exec_sql(const char* sql);
+    Result<void> apply_pragmas_and_schema();
+    Result<std::unordered_map<std::string, std::string>> read_store_meta();
+    Result<void> write_meta_key(const std::string& k, const std::string& v);
+    Result<void> load_or_init_metadata();
+    Result<void> load_vectors_from_sqlite();
 
-    Result<void> stage_ephemeral_payload(const std::optional<std::string>& text,
-                                          const MetadataMap& meta,
-                                          EphemeralSlotRecord& out_rec,
-                                          size_t& out_added_bytes);
-    void zero_ephemeral_slot_data(uint32_t slot) noexcept;
-    Result<void> compact_arena_locked();
-    static size_t compute_payload_bytes(const std::optional<std::string>& text,
-                                         const MetadataMap& meta);
-    static bool ephemeral_metadata_matches(const EphemeralSlotRecord& rec,
-                                            const detail::LockedBuffer<char>& arena,
-                                            const MetadataFilter& filter);
+    static size_t compute_upsert_dirty_bytes(const PendingUpsert& u);
 
+    mutable std::mutex        db_mutex_;
+    sqlite3*                  db_ = nullptr;
     StoreConfig               cfg_;
     VectorTable*              vec_table_ = nullptr;
     bool                      is_open_ = false;
 
-    detail::LockedBuffer<char>       text_arena_;
-    std::vector<EphemeralSlotRecord> ephemeral_slots_;
-    size_t                           live_arena_bytes_ = 0;
+    std::unordered_map<std::string, PendingUpsert> pending_upserts_;
+    std::unordered_set<std::string>                pending_deletes_;
+    size_t pending_ops_ = 0;
+    size_t dirty_bytes_ = 0;
 };
 
 } // namespace simulacrum::rag
@@ -5178,7 +4712,445 @@ Result<void> SqliteBackend::clear() {
 
 ```
 
-## File: modules/rag-store/src/storage/sqlite_backend.hpp
+## File: modules/rag-store/src/storage/ephemeral_backend.cpp
+```
+#include "storage/ephemeral_backend.hpp"
+
+#include "common/math_utils.hpp"
+#include "common/metadata_eval.hpp"
+#include "rag-store/store_config.hpp"
+#include "vector/vector_codec.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+namespace simulacrum::rag {
+
+namespace {
+
+} // namespace
+
+Result<void> EphemeralBackend::open(const StoreConfig& cfg, VectorTable& vec_table) {
+    cfg_ = cfg;
+    vec_table_ = &vec_table;
+
+    if (!cfg_.db_path.empty()) {
+        return Result<void>::error(
+            StoreStatus::ErrorInvalidConfig,
+            "StoreConfig::db_path must be empty when storage_mode is EphemeralRam");
+    }
+    if (cfg_.max_ram_bytes < 4096) {
+        return Result<void>::error(
+            StoreStatus::ErrorInvalidConfig,
+            "max_ram_bytes must be >= 4096 for EphemeralRam");
+    }
+
+    text_arena_.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
+    if (!text_arena_.probe_lock_page()) {
+        return Result<void>::error(
+            StoreStatus::ErrorMemoryLockFailed,
+            "Failed to mlock memory pages for EphemeralRam (check RLIMIT_MEMLOCK)");
+    }
+    if (cfg_.lock_memory && !vec_table_->probe_lock()) {
+        if (cfg_.strict_mlock) {
+            return Result<void>::error(
+                StoreStatus::ErrorMemoryLockFailed,
+                "Failed to mlock memory pages for EphemeralRam (check RLIMIT_MEMLOCK)");
+        }
+    }
+
+    if (cfg_.dimension > 0) {
+        if (auto r = vec_table_->recompute_capacity(0); !r) {
+            return r;
+        }
+    }
+
+    is_open_ = true;
+    return Result<void>::success();
+}
+
+void EphemeralBackend::close() {
+    is_open_ = false;
+    text_arena_.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
+    text_arena_.clear();
+    ephemeral_slots_.clear();
+    live_arena_bytes_ = 0;
+}
+
+void EphemeralBackend::on_dimension_locked(int32_t dim) {
+    cfg_.dimension = dim;
+}
+
+Result<void> EphemeralBackend::prepare_upsert(const std::string& resolved_id,
+                                               const UpsertRequest& req, uint32_t slot,
+                                               bool is_insert, int64_t now) {
+    (void)resolved_id;
+    const size_t payload_bytes = compute_payload_bytes(req.text, req.metadata);
+    const size_t vec_slot_bytes = detail::bytes_per_slot_vector(vec_table_->dimension(), cfg_.precision);
+    const size_t per_entry_overhead = sat_add(vec_slot_bytes, kPerEntryIndexOverhead);
+
+    size_t old_payload_on_slot = 0;
+    if (!is_insert && slot < ephemeral_slots_.size()) {
+        const auto& rec = ephemeral_slots_[slot];
+        old_payload_on_slot = rec.text_len;
+        for (const auto& m : rec.meta) {
+            old_payload_on_slot = sat_add(old_payload_on_slot, m.k_len);
+            old_payload_on_slot = sat_add(old_payload_on_slot, m.v_len);
+        }
+    }
+
+    const size_t min_entry_need = sat_add(
+        sat_add(payload_bytes, is_insert ? 0 : old_payload_on_slot),
+        per_entry_overhead);
+    if (min_entry_need > cfg_.max_ram_bytes) {
+        return Result<void>::error(
+            StoreStatus::ErrorMemoryBudgetExceeded,
+            "Entry payload exceeds EphemeralRam max_ram_bytes budget");
+    }
+
+    auto projected_over_budget = [&]() -> bool {
+        const size_t arena_now = text_arena_.size();
+        const bool staging_will_compact =
+            arena_now > 8192 && arena_now > sat_mul(live_arena_bytes_, 2);
+        const size_t arena_base = staging_will_compact ? live_arena_bytes_ : arena_now;
+        const size_t arena_peak = sat_add(arena_base, payload_bytes);
+        const size_t overhead = sat_mul(vec_table_->entry_count(), per_entry_overhead);
+        return sat_add(arena_peak, overhead) > cfg_.max_ram_bytes;
+    };
+
+    if (projected_over_budget() && text_arena_.size() > live_arena_bytes_) {
+        if (auto cr = compact_arena_locked(); !cr) return cr;
+    }
+
+    if (cfg_.full_policy == FullPolicy::EvictOldest) {
+        while (projected_over_budget()) {
+            uint32_t victim_slot = vec_table_->oldest_slot();
+            if (victim_slot == VectorTable::kNullSlot || victim_slot == slot) break;
+
+            zero_ephemeral_slot_data(victim_slot);
+            vec_table_->remove_slot(victim_slot);
+
+            if (text_arena_.size() > live_arena_bytes_) {
+                if (auto cr = compact_arena_locked(); !cr) return cr;
+            }
+        }
+    }
+
+    if (projected_over_budget()) {
+        return Result<void>::error(
+            StoreStatus::ErrorMemoryBudgetExceeded,
+            "Entry payload exceeds EphemeralRam max_ram_bytes budget");
+    }
+
+    EphemeralSlotRecord new_rec;
+    size_t added_bytes = 0;
+    if (auto sr = stage_ephemeral_payload(req.text, req.metadata, new_rec, added_bytes); !sr) {
+        return sr;
+    }
+
+    // Capture space remaining after freeing old slot data BEFORE zero_ephemeral_slot_data
+    // modifies live_arena_bytes_ (avoids unsigned underflow).
+    size_t arena_after_free = (live_arena_bytes_ >= old_payload_on_slot)
+                                  ? (live_arena_bytes_ - old_payload_on_slot)
+                                  : 0;
+
+    if (!is_insert) {
+        zero_ephemeral_slot_data(slot);
+        vec_table_->set_updated_at_of_slot(slot, now);
+        if (vec_table_->created_at_of_slot(slot) == 0) {
+            vec_table_->set_created_at_of_slot(slot, now);
+        }
+    } else {
+        vec_table_->set_created_at_of_slot(slot, now);
+    }
+
+    vec_table_->set_updated_at_of_slot(slot, now);
+    if (ephemeral_slots_.size() <= slot) {
+        ephemeral_slots_.resize(slot + 1);
+    }
+    ephemeral_slots_[slot] = std::move(new_rec);
+    live_arena_bytes_ = sat_add(arena_after_free, added_bytes);
+
+    return Result<void>::success();
+}
+
+void EphemeralBackend::commit_upsert(uint32_t slot, bool is_insert) {
+    // No-op: everything is done in prepare_upsert for EphemeralRam
+    (void)slot;
+    (void)is_insert;
+}
+
+void EphemeralBackend::on_remove(uint32_t slot) {
+    vec_table_->zero_slot(slot);
+    zero_ephemeral_slot_data(slot);
+    if (text_arena_.size() > 8192 && text_arena_.size() > sat_mul(live_arena_bytes_, 2)) {
+        (void)compact_arena_locked();
+    }
+}
+
+Result<void> EphemeralBackend::flush() {
+    // EphemeralRam: flush is a no-op (no disk persistence)
+    return Result<void>::success();
+}
+
+size_t EphemeralBackend::extra_ram_bytes() const noexcept {
+    return text_arena_.capacity_bytes();
+}
+
+Result<void> EphemeralBackend::load_record_for_slot(uint32_t slot, bool include_text,
+                                                     bool include_metadata,
+                                                     bool include_embedding,
+                                                     RagRecord& out) const {
+    const std::string& id = vec_table_->id_of_slot(slot);
+    out.id = id;
+    out.text.reset();
+    out.metadata.clear();
+    out.embedding.clear();
+
+    const EphemeralSlotRecord& rec = ephemeral_slots_[slot];
+    const char* base = text_arena_.data();
+    if (include_text && rec.has_text) {
+        if (rec.text_len == 0 || !base) {
+            out.text = std::string();
+        } else {
+            out.text = std::string(base + rec.text_off, rec.text_len);
+        }
+    }
+    if (include_metadata && base) {
+        for (const auto& m : rec.meta) {
+            std::string k = (m.k_len > 0) ? std::string(base + m.k_off, m.k_len) : std::string();
+            std::string v = (m.v_len > 0) ? std::string(base + m.v_off, m.v_len) : std::string();
+            out.metadata.emplace(std::move(k), std::move(v));
+        }
+    }
+    out.created_at = vec_table_->created_at_of_slot(slot);
+    out.updated_at = vec_table_->updated_at_of_slot(slot);
+    if (include_embedding && vec_table_->dimension() > 0) {
+        out.embedding = vec_table_->read_vector(slot);
+    }
+    return Result<void>::success();
+}
+
+Result<void> EphemeralBackend::collect_matching_ids(const MetadataFilter& filter,
+                                                     std::vector<std::string>& out_ids) const {
+    out_ids.clear();
+
+    for (uint32_t s = 0; s < vec_table_->allocated_slots(); ++s) {
+        if (!vec_table_->is_slot_active(s)) continue;
+        if (ephemeral_metadata_matches(ephemeral_slots_[s], text_arena_, filter)) {
+            out_ids.push_back(vec_table_->id_of_slot(s));
+        }
+    }
+    std::sort(out_ids.begin(), out_ids.end());
+    return Result<void>::success();
+}
+
+Result<void> EphemeralBackend::stage_ephemeral_payload(const std::optional<std::string>& text,
+                                                        const MetadataMap& meta,
+                                                        EphemeralSlotRecord& out_rec,
+                                                        size_t& out_added_bytes) {
+    out_added_bytes = compute_payload_bytes(text, meta);
+
+    if (text_arena_.size() > 8192 && text_arena_.size() > sat_mul(live_arena_bytes_, 2)) {
+        if (auto cr = compact_arena_locked(); !cr) return cr;
+    }
+
+    const size_t old_size = text_arena_.size();
+    const size_t new_size = sat_add(old_size, out_added_bytes);
+    if (new_size == std::numeric_limits<size_t>::max()) {
+        return Result<void>::error(StoreStatus::ErrorMemoryBudgetExceeded,
+                                   "EphemeralRam arena size overflow");
+    }
+
+    if (out_added_bytes > 0) {
+        if (!text_arena_.resize(new_size)) {
+            return Result<void>::error(StoreStatus::ErrorMemoryLockFailed,
+                                       "Failed to allocate/mlock EphemeralRam payload arena");
+        }
+    }
+
+    char* dst = text_arena_.data();
+    size_t cursor = old_size;
+
+    out_rec.has_text = text.has_value();
+    out_rec.text_off = cursor;
+    out_rec.text_len = text ? text->size() : 0;
+    if (text && !text->empty()) {
+        std::memcpy(dst + cursor, text->data(), text->size());
+        cursor += text->size();
+    }
+
+    out_rec.meta.clear();
+    out_rec.meta.reserve(meta.size());
+    for (const auto& kv : meta) {
+        MetaSlice ms;
+        ms.k_off = cursor;
+        ms.k_len = kv.first.size();
+        if (!kv.first.empty()) {
+            std::memcpy(dst + cursor, kv.first.data(), kv.first.size());
+            cursor += kv.first.size();
+        }
+        ms.v_off = cursor;
+        ms.v_len = kv.second.size();
+        if (!kv.second.empty()) {
+            std::memcpy(dst + cursor, kv.second.data(), kv.second.size());
+            cursor += kv.second.size();
+        }
+        out_rec.meta.push_back(ms);
+    }
+
+    return Result<void>::success();
+}
+
+void EphemeralBackend::zero_ephemeral_slot_data(uint32_t slot) noexcept {
+    if (slot >= ephemeral_slots_.size()) return;
+    EphemeralSlotRecord& rec = ephemeral_slots_[slot];
+    char* base = text_arena_.data();
+    if (base) {
+        if (rec.has_text && rec.text_len > 0 && rec.text_off + rec.text_len <= text_arena_.size()) {
+            detail::secure_zero(base + rec.text_off, rec.text_len);
+            live_arena_bytes_ -= std::min(live_arena_bytes_, rec.text_len);
+        }
+        for (const auto& m : rec.meta) {
+            if (m.k_len > 0 && m.k_off + m.k_len <= text_arena_.size()) {
+                detail::secure_zero(base + m.k_off, m.k_len);
+                live_arena_bytes_ -= std::min(live_arena_bytes_, m.k_len);
+            }
+            if (m.v_len > 0 && m.v_off + m.v_len <= text_arena_.size()) {
+                detail::secure_zero(base + m.v_off, m.v_len);
+                live_arena_bytes_ -= std::min(live_arena_bytes_, m.v_len);
+            }
+        }
+    }
+    rec.has_text = false;
+    rec.text_off = 0;
+    rec.text_len = 0;
+    rec.meta.clear();
+}
+
+Result<void> EphemeralBackend::compact_arena_locked() {
+    detail::LockedBuffer<char> next_arena;
+    next_arena.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
+    if (live_arena_bytes_ > 0) {
+        if (!next_arena.resize(live_arena_bytes_)) {
+            return Result<void>::error(StoreStatus::ErrorMemoryLockFailed,
+                                       "Failed to allocate/mlock compacted EphemeralRam arena");
+        }
+    } else {
+        if (!next_arena.probe_lock_page()) {
+            return Result<void>::error(StoreStatus::ErrorMemoryLockFailed,
+                                       "Failed to probe mlock on compacted EphemeralRam arena");
+        }
+    }
+
+    char* dst = next_arena.data();
+    const char* src = text_arena_.data();
+    size_t cursor = 0;
+
+    for (uint32_t s = 0; s < ephemeral_slots_.size(); ++s) {
+        if (!vec_table_->is_slot_active(s)) continue;
+        EphemeralSlotRecord& rec = ephemeral_slots_[s];
+        if (rec.has_text && rec.text_len > 0) {
+            std::memcpy(dst + cursor, src + rec.text_off, rec.text_len);
+            rec.text_off = cursor;
+            cursor += rec.text_len;
+        } else {
+            rec.text_off = 0;
+        }
+        for (auto& m : rec.meta) {
+            if (m.k_len > 0) {
+                std::memcpy(dst + cursor, src + m.k_off, m.k_len);
+                m.k_off = cursor;
+                cursor += m.k_len;
+            } else {
+                m.k_off = 0;
+            }
+            if (m.v_len > 0) {
+                std::memcpy(dst + cursor, src + m.v_off, m.v_len);
+                m.v_off = cursor;
+                cursor += m.v_len;
+            } else {
+                m.v_off = 0;
+            }
+        }
+    }
+
+    text_arena_ = std::move(next_arena);
+    return Result<void>::success();
+}
+
+size_t EphemeralBackend::compute_payload_bytes(const std::optional<std::string>& text,
+                                                 const MetadataMap& meta) {
+    size_t total = text ? text->size() : 0;
+    for (const auto& kv : meta) {
+        total = sat_add(total, sat_add(kv.first.size(), kv.second.size()));
+    }
+    return total;
+}
+
+bool EphemeralBackend::ephemeral_metadata_matches(const EphemeralSlotRecord& rec,
+                                                    const detail::LockedBuffer<char>& arena,
+                                                    const MetadataFilter& filter) {
+    const char* base = arena.data();
+    auto slice_sv = [&](size_t off, size_t len) -> std::string_view {
+        return (len == 0 || !base) ? std::string_view{} : std::string_view(base + off, len);
+    };
+    auto find_val = [&](const std::string& key, std::string_view& out_val) -> bool {
+        for (const auto& m : rec.meta) {
+            if (slice_sv(m.k_off, m.k_len) == key) {
+                out_val = slice_sv(m.v_off, m.v_len);
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for (const auto& cond : filter.conditions) {
+        std::string_view val;
+        const bool found = find_val(cond.key, val);
+        if (cond.op == MetadataFilter::Condition::Op::Equals) {
+            if (!found) return false;
+            bool match = false;
+            for (const auto& v : cond.values) {
+                if (val == v) { match = true; break; }
+            }
+            if (!match) return false;
+        } else if (cond.op == MetadataFilter::Condition::Op::NotEquals) {
+            if (found) {
+                bool match = false;
+                for (const auto& v : cond.values) {
+                    if (val == v) { match = true; break; }
+                }
+                if (match) return false;
+            }
+        } else if (cond.op == MetadataFilter::Condition::Op::In) {
+            if (!found) return false;
+            bool match = false;
+            for (const auto& v : cond.values) {
+                if (val == v) { match = true; break; }
+            }
+            if (!match) return false;
+        }
+    }
+    return true;
+}
+
+Result<void> EphemeralBackend::clear() {
+    text_arena_.configure(true, cfg_.lock_memory, cfg_.strict_mlock);
+    text_arena_.clear();
+    ephemeral_slots_.clear();
+    live_arena_bytes_ = 0;
+    (void)text_arena_.probe_lock_page();
+    return Result<void>::success();
+}
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/src/storage/ephemeral_backend.hpp
 ```
 #pragma once
 
@@ -5186,25 +5158,24 @@ Result<void> SqliteBackend::clear() {
 #include "vector/vector_table.hpp"
 
 #include <cstdint>
+#include <list>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
-struct sqlite3;
-
 namespace simulacrum::rag {
 
-class SqliteBackend : public StorageBackend {
+class EphemeralBackend : public StorageBackend {
 public:
-    SqliteBackend() = default;
-    ~SqliteBackend() override = default;
+    EphemeralBackend() = default;
+    ~EphemeralBackend() override = default;
 
-    SqliteBackend(const SqliteBackend&) = delete;
-    SqliteBackend& operator=(const SqliteBackend&) = delete;
-    SqliteBackend(SqliteBackend&&) = default;
-    SqliteBackend& operator=(SqliteBackend&&) = default;
+    EphemeralBackend(const EphemeralBackend&) = delete;
+    EphemeralBackend& operator=(const EphemeralBackend&) = delete;
+    EphemeralBackend(EphemeralBackend&&) = default;
+    EphemeralBackend& operator=(EphemeralBackend&&) = default;
 
     Result<void> open(const StoreConfig& cfg, VectorTable& vec_table) override;
     void close() override;
@@ -5219,13 +5190,17 @@ public:
     void on_remove(uint32_t slot) override;
 
     Result<void> flush() override;
-    bool should_auto_flush() const noexcept override;
+    bool should_auto_flush() const noexcept override { return false; }
 
-    size_t pending_writes() const noexcept override { return pending_ops_; }
-    size_t dirty_bytes() const noexcept override { return dirty_bytes_; }
+    size_t pending_writes() const noexcept override { return 0; }
+    size_t dirty_bytes() const noexcept override { return 0; }
     size_t extra_ram_bytes() const noexcept override;
-    size_t locked_ram_bytes() const noexcept override { return 0; }
-    bool is_mlock_degraded() const noexcept override { return false; }
+    size_t locked_ram_bytes() const noexcept override {
+        return text_arena_.is_locked() ? text_arena_.capacity_bytes() : 0;
+    }
+    bool is_mlock_degraded() const noexcept override {
+        return cfg_.lock_memory && !text_arena_.is_locked();
+    }
     std::string space_id() const noexcept override { return cfg_.space_id; }
 
     Result<void> load_record_for_slot(uint32_t slot, bool include_text,
@@ -5238,93 +5213,39 @@ public:
     Result<void> clear() override;
 
 private:
-    struct PendingUpsert {
-        uint32_t                   slot = 0;
-        std::string                id;
-        std::optional<std::string> text;
-        MetadataMap                metadata;
-        int64_t                    created_at = 0;
-        int64_t                    updated_at = 0;
+    struct MetaSlice {
+        size_t k_off = 0;
+        size_t k_len = 0;
+        size_t v_off = 0;
+        size_t v_len = 0;
     };
 
-    Result<void> exec_sql(const char* sql);
-    Result<void> apply_pragmas_and_schema();
-    Result<std::unordered_map<std::string, std::string>> read_store_meta();
-    Result<void> write_meta_key(const std::string& k, const std::string& v);
-    Result<void> load_or_init_metadata();
-    Result<void> load_vectors_from_sqlite();
+    struct EphemeralSlotRecord {
+        bool                   has_text = false;
+        size_t                 text_off = 0;
+        size_t                 text_len = 0;
+        std::vector<MetaSlice> meta;
+    };
 
-    static size_t compute_upsert_dirty_bytes(const PendingUpsert& u);
+    Result<void> stage_ephemeral_payload(const std::optional<std::string>& text,
+                                          const MetadataMap& meta,
+                                          EphemeralSlotRecord& out_rec,
+                                          size_t& out_added_bytes);
+    void zero_ephemeral_slot_data(uint32_t slot) noexcept;
+    Result<void> compact_arena_locked();
+    static size_t compute_payload_bytes(const std::optional<std::string>& text,
+                                         const MetadataMap& meta);
+    static bool ephemeral_metadata_matches(const EphemeralSlotRecord& rec,
+                                            const detail::LockedBuffer<char>& arena,
+                                            const MetadataFilter& filter);
 
-    mutable std::mutex        db_mutex_;
-    sqlite3*                  db_ = nullptr;
     StoreConfig               cfg_;
     VectorTable*              vec_table_ = nullptr;
     bool                      is_open_ = false;
 
-    std::unordered_map<std::string, PendingUpsert> pending_upserts_;
-    std::unordered_set<std::string>                pending_deletes_;
-    size_t pending_ops_ = 0;
-    size_t dirty_bytes_ = 0;
-};
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/src/storage/storage_backend.hpp
-```
-#pragma once
-
-#include "rag-store/rag_store.hpp"
-#include "vector/vector_table.hpp"
-
-#include <cstdint>
-#include <string>
-#include <vector>
-
-namespace simulacrum::rag {
-
-class StorageBackend {
-public:
-    StorageBackend() = default;
-    virtual ~StorageBackend() = default;
-
-    StorageBackend(const StorageBackend&) = delete;
-    StorageBackend& operator=(const StorageBackend&) = delete;
-    StorageBackend(StorageBackend&&) = default;
-    StorageBackend& operator=(StorageBackend&&) = default;
-
-    virtual Result<void> open(const StoreConfig& cfg, VectorTable& vec_table) = 0;
-    virtual void close() = 0;
-    virtual bool is_open() const noexcept = 0;
-
-    virtual void on_dimension_locked(int32_t dim) = 0;
-
-    virtual Result<void> prepare_upsert(const std::string& resolved_id,
-                                        const UpsertRequest& req, uint32_t slot,
-                                        bool is_insert, int64_t now) = 0;
-    virtual void commit_upsert(uint32_t slot, bool is_insert) = 0;
-    virtual void on_remove(uint32_t slot) = 0;
-
-    virtual Result<void> flush() = 0;
-    virtual bool should_auto_flush() const noexcept = 0;
-
-    virtual size_t pending_writes() const noexcept = 0;
-    virtual size_t dirty_bytes() const noexcept = 0;
-    virtual size_t extra_ram_bytes() const noexcept = 0;
-    virtual size_t locked_ram_bytes() const noexcept = 0;
-    virtual bool is_mlock_degraded() const noexcept = 0;
-    virtual std::string space_id() const noexcept = 0;
-
-    virtual Result<void> load_record_for_slot(uint32_t slot, bool include_text,
-                                               bool include_metadata,
-                                               bool include_embedding,
-                                               RagRecord& out) const = 0;
-    virtual Result<void> collect_matching_ids(const MetadataFilter& filter,
-                                               std::vector<std::string>& out_ids) const = 0;
-
-    virtual Result<void> clear() = 0;
+    detail::LockedBuffer<char>       text_arena_;
+    std::vector<EphemeralSlotRecord> ephemeral_slots_;
+    size_t                           live_arena_bytes_ = 0;
 };
 
 } // namespace simulacrum::rag
@@ -6073,198 +5994,6 @@ StoreStats RagStore::stats() const {
 
 ```
 
-## File: modules/rag-store/src/vector/vector_codec.hpp
-```
-#pragma once
-
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <cstring>
-#include <vector>
-
-#include "rag-store/store_config.hpp"
-
-namespace simulacrum::rag::detail {
-
-inline size_t vector_raw_bytes(int32_t dim, VectorPrecision prec) {
-    if (dim <= 0) return 0;
-    const size_t d = static_cast<size_t>(dim);
-    switch (prec) {
-        case VectorPrecision::Float32: return d * sizeof(float);
-        case VectorPrecision::Float16: return d * sizeof(uint16_t);
-        case VectorPrecision::Int8:    return d * sizeof(int8_t);
-    }
-    return d * sizeof(float);
-}
-
-inline size_t bytes_per_slot_vector(int32_t dim, VectorPrecision prec) {
-    const size_t base = vector_raw_bytes(dim, prec);
-    return (prec == VectorPrecision::Int8) ? (base + sizeof(float)) : base;
-}
-
-inline uint16_t float_to_f16(float value) {
-    uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-
-    const uint16_t sign = static_cast<uint16_t>((bits >> 16) & 0x8000u);
-    const uint32_t exp_bits = (bits >> 23) & 0xFFu;
-    const uint32_t mant = bits & 0x7FFFFFu;
-
-    if (exp_bits == 0xFFu) {
-        if (mant == 0) return static_cast<uint16_t>(sign | 0x7BFFu);
-        return static_cast<uint16_t>(sign | 0x7E00u | (mant >> 13));
-    }
-
-    int32_t exp = static_cast<int32_t>(exp_bits) - 127 + 15;
-    if (exp >= 31) {
-        return static_cast<uint16_t>(sign | 0x7BFFu);
-    }
-    if (exp <= 0) {
-        if (exp < -10) return sign;
-        const uint32_t m = mant | 0x800000u;
-        const int shift = 14 - exp;
-        uint32_t half_m = m >> shift;
-        const uint32_t rem = m & ((1u << shift) - 1u);
-        const uint32_t half = 1u << (shift - 1);
-        if (rem > half || (rem == half && (half_m & 1u))) {
-            ++half_m;
-        }
-        return static_cast<uint16_t>(sign | half_m);
-    }
-
-    uint32_t rounded_mant = mant + 0x0FFFu + ((mant >> 13) & 1u);
-    if (rounded_mant & 0x800000u) {
-        rounded_mant = 0;
-        ++exp;
-        if (exp >= 31) return static_cast<uint16_t>(sign | 0x7BFFu);
-    }
-    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | (rounded_mant >> 13));
-}
-
-inline float f16_to_float(uint16_t h) {
-    const uint32_t sign = static_cast<uint32_t>(h & 0x8000u) << 16;
-    const uint32_t exp  = (h >> 10) & 0x1Fu;
-    const uint32_t mant = h & 0x03FFu;
-
-    uint32_t bits = 0;
-    if (exp == 0) {
-        if (mant == 0) {
-            bits = sign;
-        } else {
-            float val = std::ldexp(static_cast<float>(mant), -24);
-            return (h & 0x8000u) ? -val : val;
-        }
-    } else if (exp == 31) {
-        bits = sign | 0x7F800000u | (mant << 13);
-    } else {
-        bits = sign | ((exp + 112u) << 23) | (mant << 13);
-    }
-
-    float out = 0.0f;
-    std::memcpy(&out, &bits, sizeof(out));
-    return out;
-}
-
-inline float quantize_int8(const float* src, int32_t dim, int8_t* dst) {
-    float max_abs = 0.0f;
-    for (int32_t i = 0; i < dim; ++i) {
-        const float a = std::fabs(src[i]);
-        if (a > max_abs) max_abs = a;
-    }
-    if (max_abs < 1e-12f) {
-        std::fill_n(dst, dim, int8_t{0});
-        return 1.0f;
-    }
-    const float scale = max_abs / 127.0f;
-    const float inv_scale = 127.0f / max_abs;
-    for (int32_t i = 0; i < dim; ++i) {
-        long q = std::lround(src[i] * inv_scale);
-        if (q < -127) q = -127;
-        if (q > 127)  q = 127;
-        dst[i] = static_cast<int8_t>(q);
-    }
-    return scale;
-}
-
-inline float score_f32(const float* q, const float* v, int32_t dim, DistanceMetric metric) {
-    if (metric == DistanceMetric::DotProduct) {
-        float dot = 0.0f;
-        for (int32_t i = 0; i < dim; ++i) dot += q[i] * v[i];
-        return dot;
-    }
-    if (metric == DistanceMetric::Euclidean) {
-        float sq = 0.0f;
-        for (int32_t i = 0; i < dim; ++i) {
-            const float d = q[i] - v[i];
-            sq += d * d;
-        }
-        return 1.0f / (1.0f + std::sqrt(sq));
-    }
-    float dot = 0.0f, nq = 0.0f, nv = 0.0f;
-    for (int32_t i = 0; i < dim; ++i) {
-        dot += q[i] * v[i];
-        nq  += q[i] * q[i];
-        nv  += v[i] * v[i];
-    }
-    const float denom = std::sqrt(nq) * std::sqrt(nv);
-    return denom > 1e-12f ? (dot / denom) : 0.0f;
-}
-
-inline float score_f16(const float* q, const uint16_t* v, int32_t dim, DistanceMetric metric) {
-    if (metric == DistanceMetric::DotProduct) {
-        float dot = 0.0f;
-        for (int32_t i = 0; i < dim; ++i) dot += q[i] * f16_to_float(v[i]);
-        return dot;
-    }
-    if (metric == DistanceMetric::Euclidean) {
-        float sq = 0.0f;
-        for (int32_t i = 0; i < dim; ++i) {
-            const float d = q[i] - f16_to_float(v[i]);
-            sq += d * d;
-        }
-        return 1.0f / (1.0f + std::sqrt(sq));
-    }
-    float dot = 0.0f, nq = 0.0f, nv = 0.0f;
-    for (int32_t i = 0; i < dim; ++i) {
-        const float vf = f16_to_float(v[i]);
-        dot += q[i] * vf;
-        nq  += q[i] * q[i];
-        nv  += vf * vf;
-    }
-    const float denom = std::sqrt(nq) * std::sqrt(nv);
-    return denom > 1e-12f ? (dot / denom) : 0.0f;
-}
-
-inline float score_i8(const float* q, const int8_t* v, float scale, int32_t dim, DistanceMetric metric) {
-    if (metric == DistanceMetric::DotProduct) {
-        float dot = 0.0f;
-        for (int32_t i = 0; i < dim; ++i) dot += q[i] * static_cast<float>(v[i]);
-        return dot * scale;
-    }
-    if (metric == DistanceMetric::Euclidean) {
-        float sq = 0.0f;
-        for (int32_t i = 0; i < dim; ++i) {
-            const float d = q[i] - (static_cast<float>(v[i]) * scale);
-            sq += d * d;
-        }
-        return 1.0f / (1.0f + std::sqrt(sq));
-    }
-    float dot = 0.0f, nq = 0.0f, nv = 0.0f;
-    for (int32_t i = 0; i < dim; ++i) {
-        const float vf = static_cast<float>(v[i]);
-        dot += q[i] * vf;
-        nq  += q[i] * q[i];
-        nv  += vf * vf;
-    }
-    const float denom = std::sqrt(nq) * std::sqrt(nv);
-    return denom > 1e-12f ? (dot / denom) : 0.0f;
-}
-
-} // namespace simulacrum::rag::detail
-
-```
-
 ## File: modules/rag-store/src/vector/vector_table.cpp
 ```
 #include "vector/vector_table.hpp"
@@ -6666,6 +6395,198 @@ size_t VectorTable::compute_locked_ram_bytes_locked() const noexcept {
 
 ```
 
+## File: modules/rag-store/src/vector/vector_codec.hpp
+```
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+#include "rag-store/store_config.hpp"
+
+namespace simulacrum::rag::detail {
+
+inline size_t vector_raw_bytes(int32_t dim, VectorPrecision prec) {
+    if (dim <= 0) return 0;
+    const size_t d = static_cast<size_t>(dim);
+    switch (prec) {
+        case VectorPrecision::Float32: return d * sizeof(float);
+        case VectorPrecision::Float16: return d * sizeof(uint16_t);
+        case VectorPrecision::Int8:    return d * sizeof(int8_t);
+    }
+    return d * sizeof(float);
+}
+
+inline size_t bytes_per_slot_vector(int32_t dim, VectorPrecision prec) {
+    const size_t base = vector_raw_bytes(dim, prec);
+    return (prec == VectorPrecision::Int8) ? (base + sizeof(float)) : base;
+}
+
+inline uint16_t float_to_f16(float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+
+    const uint16_t sign = static_cast<uint16_t>((bits >> 16) & 0x8000u);
+    const uint32_t exp_bits = (bits >> 23) & 0xFFu;
+    const uint32_t mant = bits & 0x7FFFFFu;
+
+    if (exp_bits == 0xFFu) {
+        if (mant == 0) return static_cast<uint16_t>(sign | 0x7BFFu);
+        return static_cast<uint16_t>(sign | 0x7E00u | (mant >> 13));
+    }
+
+    int32_t exp = static_cast<int32_t>(exp_bits) - 127 + 15;
+    if (exp >= 31) {
+        return static_cast<uint16_t>(sign | 0x7BFFu);
+    }
+    if (exp <= 0) {
+        if (exp < -10) return sign;
+        const uint32_t m = mant | 0x800000u;
+        const int shift = 14 - exp;
+        uint32_t half_m = m >> shift;
+        const uint32_t rem = m & ((1u << shift) - 1u);
+        const uint32_t half = 1u << (shift - 1);
+        if (rem > half || (rem == half && (half_m & 1u))) {
+            ++half_m;
+        }
+        return static_cast<uint16_t>(sign | half_m);
+    }
+
+    uint32_t rounded_mant = mant + 0x0FFFu + ((mant >> 13) & 1u);
+    if (rounded_mant & 0x800000u) {
+        rounded_mant = 0;
+        ++exp;
+        if (exp >= 31) return static_cast<uint16_t>(sign | 0x7BFFu);
+    }
+    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | (rounded_mant >> 13));
+}
+
+inline float f16_to_float(uint16_t h) {
+    const uint32_t sign = static_cast<uint32_t>(h & 0x8000u) << 16;
+    const uint32_t exp  = (h >> 10) & 0x1Fu;
+    const uint32_t mant = h & 0x03FFu;
+
+    uint32_t bits = 0;
+    if (exp == 0) {
+        if (mant == 0) {
+            bits = sign;
+        } else {
+            float val = std::ldexp(static_cast<float>(mant), -24);
+            return (h & 0x8000u) ? -val : val;
+        }
+    } else if (exp == 31) {
+        bits = sign | 0x7F800000u | (mant << 13);
+    } else {
+        bits = sign | ((exp + 112u) << 23) | (mant << 13);
+    }
+
+    float out = 0.0f;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+
+inline float quantize_int8(const float* src, int32_t dim, int8_t* dst) {
+    float max_abs = 0.0f;
+    for (int32_t i = 0; i < dim; ++i) {
+        const float a = std::fabs(src[i]);
+        if (a > max_abs) max_abs = a;
+    }
+    if (max_abs < 1e-12f) {
+        std::fill_n(dst, dim, int8_t{0});
+        return 1.0f;
+    }
+    const float scale = max_abs / 127.0f;
+    const float inv_scale = 127.0f / max_abs;
+    for (int32_t i = 0; i < dim; ++i) {
+        long q = std::lround(src[i] * inv_scale);
+        if (q < -127) q = -127;
+        if (q > 127)  q = 127;
+        dst[i] = static_cast<int8_t>(q);
+    }
+    return scale;
+}
+
+inline float score_f32(const float* q, const float* v, int32_t dim, DistanceMetric metric) {
+    if (metric == DistanceMetric::DotProduct) {
+        float dot = 0.0f;
+        for (int32_t i = 0; i < dim; ++i) dot += q[i] * v[i];
+        return dot;
+    }
+    if (metric == DistanceMetric::Euclidean) {
+        float sq = 0.0f;
+        for (int32_t i = 0; i < dim; ++i) {
+            const float d = q[i] - v[i];
+            sq += d * d;
+        }
+        return 1.0f / (1.0f + std::sqrt(sq));
+    }
+    float dot = 0.0f, nq = 0.0f, nv = 0.0f;
+    for (int32_t i = 0; i < dim; ++i) {
+        dot += q[i] * v[i];
+        nq  += q[i] * q[i];
+        nv  += v[i] * v[i];
+    }
+    const float denom = std::sqrt(nq) * std::sqrt(nv);
+    return denom > 1e-12f ? (dot / denom) : 0.0f;
+}
+
+inline float score_f16(const float* q, const uint16_t* v, int32_t dim, DistanceMetric metric) {
+    if (metric == DistanceMetric::DotProduct) {
+        float dot = 0.0f;
+        for (int32_t i = 0; i < dim; ++i) dot += q[i] * f16_to_float(v[i]);
+        return dot;
+    }
+    if (metric == DistanceMetric::Euclidean) {
+        float sq = 0.0f;
+        for (int32_t i = 0; i < dim; ++i) {
+            const float d = q[i] - f16_to_float(v[i]);
+            sq += d * d;
+        }
+        return 1.0f / (1.0f + std::sqrt(sq));
+    }
+    float dot = 0.0f, nq = 0.0f, nv = 0.0f;
+    for (int32_t i = 0; i < dim; ++i) {
+        const float vf = f16_to_float(v[i]);
+        dot += q[i] * vf;
+        nq  += q[i] * q[i];
+        nv  += vf * vf;
+    }
+    const float denom = std::sqrt(nq) * std::sqrt(nv);
+    return denom > 1e-12f ? (dot / denom) : 0.0f;
+}
+
+inline float score_i8(const float* q, const int8_t* v, float scale, int32_t dim, DistanceMetric metric) {
+    if (metric == DistanceMetric::DotProduct) {
+        float dot = 0.0f;
+        for (int32_t i = 0; i < dim; ++i) dot += q[i] * static_cast<float>(v[i]);
+        return dot * scale;
+    }
+    if (metric == DistanceMetric::Euclidean) {
+        float sq = 0.0f;
+        for (int32_t i = 0; i < dim; ++i) {
+            const float d = q[i] - (static_cast<float>(v[i]) * scale);
+            sq += d * d;
+        }
+        return 1.0f / (1.0f + std::sqrt(sq));
+    }
+    float dot = 0.0f, nq = 0.0f, nv = 0.0f;
+    for (int32_t i = 0; i < dim; ++i) {
+        const float vf = static_cast<float>(v[i]);
+        dot += q[i] * vf;
+        nq  += q[i] * q[i];
+        nv  += vf * vf;
+    }
+    const float denom = std::sqrt(nq) * std::sqrt(nv);
+    return denom > 1e-12f ? (dot / denom) : 0.0f;
+}
+
+} // namespace simulacrum::rag::detail
+
+```
+
 ## File: modules/rag-store/src/vector/vector_table.hpp
 ```
 #pragma once
@@ -6777,493 +6698,572 @@ private:
 
 ```
 
-## File: modules/rag-store/include/rag-store/metadata.hpp
+## File: modules/rag-store/src/manager/ram_estimator.hpp
 ```
 #pragma once
 
+#include "rag-store/store_config.hpp"
+
+#include <cstddef>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 namespace simulacrum::rag {
 
-using MetadataMap = std::unordered_map<std::string, std::string>;
+size_t estimate_needed_ram_for_open(const std::string& db_path, const StoreConfig& cfg);
 
-struct MetadataFilter {
-    struct Condition {
-        enum class Op { Equals, NotEquals, In };
-        std::string key;
-        Op op = Op::Equals;
-        std::vector<std::string> values;
-    };
+} // namespace simulacrum::rag
 
-    std::vector<Condition> conditions;
+```
 
-    MetadataFilter& equals(std::string key, std::string value) {
-        conditions.push_back({std::move(key), Condition::Op::Equals, {std::move(value)}});
-        return *this;
+## File: modules/rag-store/src/manager/store_manager.cpp
+```
+#include "rag-store/store_manager.hpp"
+#include "common/math_utils.hpp"
+#include "common/path_utils.hpp"
+#include "manager/active_store_entry.hpp"
+#include "manager/ram_estimator.hpp"
+#include "manager/store_lease_impl.hpp"
+
+#include <sqlite3.h>
+
+#include <atomic>
+#include <filesystem>
+#include <limits>
+#include <list>
+#include <mutex>
+#include <unordered_map>
+
+namespace simulacrum::rag {
+
+// ================= RagStoreManager =================
+
+class RagStoreManager::Impl {
+public:
+    ~Impl() { shutdown(); }
+
+    Result<void> configure(const ManagerConfig& config) {
+        if (config.max_total_ram_bytes == 0) {
+            return Result<void>::error(StoreStatus::ErrorInvalidConfig,
+                                       "max_total_ram_bytes must be > 0");
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        cfg_ = config;
+        is_shutdown_ = false;
+        return Result<void>::success();
     }
 
-    MetadataFilter& not_equals(std::string key, std::string value) {
-        conditions.push_back({std::move(key), Condition::Op::NotEquals, {std::move(value)}});
-        return *this;
+    static Result<void> validate_matching_config(const StoreConfig& requested,
+                                                 const ActiveStoreEntry& active_entry,
+                                                 const StoreStats& active) {
+        if (requested.storage_mode != active_entry.storage_mode) {
+            return Result<void>::error(
+                StoreStatus::ErrorInvalidConfig,
+                "Requested storage_mode=" + std::string(storage_mode_name(requested.storage_mode)) +
+                " mismatches active store storage_mode=" + storage_mode_name(active_entry.storage_mode));
+        }
+        if (requested.lock_memory != active_entry.lock_memory) {
+            return Result<void>::error(
+                StoreStatus::ErrorInvalidConfig,
+                "Requested lock_memory mismatches active store configuration");
+        }
+        if (requested.dimension > 0 && active.dimension > 0 &&
+            requested.dimension != active.dimension) {
+            return Result<void>::error(
+                StoreStatus::ErrorDimensionMismatch,
+                "Requested dim=" + std::to_string(requested.dimension) +
+                " mismatches active store dim=" + std::to_string(active.dimension));
+        }
+        if (requested.precision != active.precision) {
+            return Result<void>::error(
+                StoreStatus::ErrorPrecisionMismatch,
+                "Requested precision=" + std::string(precision_name(requested.precision)) +
+                " mismatches active store precision=" + precision_name(active.precision));
+        }
+        if (requested.metric != active.metric) {
+            return Result<void>::error(
+                StoreStatus::ErrorInvalidConfig,
+                "Requested metric=" + std::string(metric_name(requested.metric)) +
+                " mismatches active store metric=" + metric_name(active.metric));
+        }
+        if (!active.space_id.empty() && !requested.space_id.empty() &&
+            requested.space_id != active.space_id) {
+            return Result<void>::error(
+                StoreStatus::ErrorSpaceMismatch,
+                "Requested space_id='" + requested.space_id +
+                "' mismatches active store space_id='" + active.space_id + "'");
+        }
+        return Result<void>::success();
     }
 
-    MetadataFilter& in(std::string key, std::vector<std::string> values) {
-        conditions.push_back({std::move(key), Condition::Op::In, std::move(values)});
-        return *this;
+    Result<StoreLease> acquire(const std::string& store_id) {
+        StoreConfig def_cfg;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            def_cfg = cfg_.default_store_config;
+        }
+        return acquire(store_id, def_cfg);
     }
 
-    bool empty() const { return conditions.empty(); }
+    StoreConfig default_store_config() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return cfg_.default_store_config;
+    }
+
+    Result<StoreLease> acquire(const std::string& store_id,
+                               const StoreConfig& config) {
+        if (store_id.empty()) {
+            return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, "store_id must not be empty");
+        }
+        if (config.dimension < 0 || config.sqlite_cache_kb <= 0 || config.sqlite_busy_timeout_ms < 0) {
+            return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, "Invalid StoreConfig parameters");
+        }
+
+        const bool ephemeral = (config.storage_mode == StorageMode::EphemeralRam);
+        std::string norm_path;
+        if (ephemeral) {
+            if (!config.db_path.empty()) {
+                return Result<StoreLease>::error(
+                    StoreStatus::ErrorInvalidConfig,
+                    "StoreConfig::db_path must be empty when storage_mode is EphemeralRam");
+            }
+        } else {
+            std::string path_err;
+            if (!normalize_absolute_db_path(config.db_path, norm_path, path_err)) {
+                return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, std::move(path_err));
+            }
+        }
+
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (is_shutdown_) {
+            return Result<StoreLease>::error(StoreStatus::ErrorShutdown, "RagStoreManager has been shut down");
+        }
+
+        auto it = stores_.find(store_id);
+        if (it != stores_.end()) {
+            if (!ephemeral && it->second->normalized_db_path != norm_path) {
+                return Result<StoreLease>::error(
+                    StoreStatus::ErrorInvalidConfig,
+                    "store_id '" + store_id + "' already bound to a different db_path");
+            }
+            const StoreStats active_stats = it->second->store->stats();
+            if (auto vr = validate_matching_config(config, *it->second, active_stats); !vr) {
+                return Result<StoreLease>::error(vr.status, vr.error_message);
+            }
+            touch_lru_locked(store_id);
+
+            // BUG-1 FIX: Create StoreLease BEFORE eviction loop so active_leases >= 1,
+            // preventing this store from being evicted out from under us (UAF).
+            auto entry = it->second;
+            auto lease = StoreLease(std::make_unique<StoreLease::Impl>(entry));
+
+            while (sat_add(total_ram_locked(), 0) > cfg_.max_total_ram_bytes) {
+                if (!evict_one_lru_locked()) break;
+            }
+
+            return Result<StoreLease>::success(std::move(lease));
+        }
+
+        if (!ephemeral) {
+            if (auto pit = path_to_store_id_.find(norm_path); pit != path_to_store_id_.end()) {
+                return Result<StoreLease>::error(
+                    StoreStatus::ErrorBusy,
+                    "Database path '" + norm_path + "' is already open under store_id '" + pit->second + "'");
+            }
+        }
+
+        StoreConfig open_cfg = config;
+        open_cfg.db_path = norm_path;
+
+        const size_t needed = estimate_needed_ram_for_open(norm_path, open_cfg);
+        if (needed > cfg_.max_total_ram_bytes) {
+            return Result<StoreLease>::error(
+                StoreStatus::ErrorMemoryBudgetExceeded,
+                "Store requires ~" + std::to_string(needed) +
+                " bytes, exceeding max_total_ram_bytes=" + std::to_string(cfg_.max_total_ram_bytes));
+        }
+
+        // BUG-4 FIX: use sat_add to avoid overflow
+        while (sat_add(total_ram_locked(), needed) > cfg_.max_total_ram_bytes) {
+            if (!evict_one_lru_locked()) {
+                return Result<StoreLease>::error(
+                    StoreStatus::ErrorMemoryBudgetExceeded,
+                    "Cannot evict enough idle stores to fit within max_total_ram_bytes");
+            }
+        }
+
+        auto store = std::make_unique<RagStore>();
+        if (auto r = store->open(open_cfg); !r) {
+            return Result<StoreLease>::error(r.status, r.error_message);
+        }
+
+        auto entry = std::make_shared<ActiveStoreEntry>();
+        entry->store_id           = store_id;
+        entry->storage_mode       = config.storage_mode;
+        entry->lock_memory        = config.lock_memory;
+        entry->normalized_db_path = norm_path;
+        entry->store              = std::move(store);
+
+        lru_list_.push_front(store_id);
+        entry->lru_it    = lru_list_.begin();
+        stores_[store_id] = entry;
+        if (!ephemeral) {
+            path_to_store_id_[norm_path] = store_id;
+        }
+
+        auto lease = StoreLease(std::make_unique<StoreLease::Impl>(entry));
+        return Result<StoreLease>::success(std::move(lease));
+    }
+
+    Result<void> flush(const std::string& store_id) {
+        std::unique_ptr<StoreLease::Impl> lease;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto it = stores_.find(store_id);
+            if (it == stores_.end()) {
+                return Result<void>::error(StoreStatus::ErrorNotFound, "Store not active: " + store_id);
+            }
+            lease = std::make_unique<StoreLease::Impl>(it->second);
+        }
+        return lease->entry->store->flush();
+    }
+
+    Result<void> flush_all() {
+        std::vector<std::unique_ptr<StoreLease::Impl>> leases;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            leases.reserve(stores_.size());
+            for (const auto& kv : stores_) {
+                leases.push_back(std::make_unique<StoreLease::Impl>(kv.second));
+            }
+        }
+        for (const auto& lease : leases) {
+            if (auto r = lease->entry->store->flush(); !r) return r;
+        }
+        return Result<void>::success();
+    }
+
+    Result<void> close_store(const std::string& store_id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = stores_.find(store_id);
+        if (it == stores_.end()) {
+            return Result<void>::error(StoreStatus::ErrorNotFound, "Store not active: " + store_id);
+        }
+        if (it->second->active_leases.load(std::memory_order_acquire) > 0) {
+            return Result<void>::error(StoreStatus::ErrorBusy, "Store is currently leased: " + store_id);
+        }
+        if (!it->second->normalized_db_path.empty()) {
+            path_to_store_id_.erase(it->second->normalized_db_path);
+        }
+        if (cfg_.flush_on_evict && it->second->storage_mode == StorageMode::Disk) {
+            (void)it->second->store->flush();
+        }
+        it->second->store->close();
+        lru_list_.erase(it->second->lru_it);
+        stores_.erase(it);
+        return Result<void>::success();
+    }
+
+    void shutdown() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        is_shutdown_ = true;
+        const bool flush_on_evict = cfg_.flush_on_evict;
+        auto copy = std::move(stores_);
+        stores_.clear();
+        path_to_store_id_.clear();
+        lru_list_.clear();
+
+        for (auto& kv : copy) {
+            if (kv.second && kv.second->store) {
+                if (flush_on_evict && kv.second->storage_mode == StorageMode::Disk) {
+                    (void)kv.second->store->flush();
+                }
+                kv.second->store->close();
+            }
+        }
+    }
+
+    bool is_active(const std::string& store_id) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return stores_.find(store_id) != stores_.end();
+    }
+
+    size_t active_store_count() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return stores_.size();
+    }
+
+    size_t total_estimated_ram_bytes() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return total_ram_locked();
+    }
+
+    std::vector<std::string> active_store_ids() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return std::vector<std::string>(lru_list_.begin(), lru_list_.end());
+    }
+
+private:
+    mutable std::mutex mutex_;
+    ManagerConfig cfg_;
+    bool is_shutdown_ = false;
+    std::unordered_map<std::string, std::shared_ptr<ActiveStoreEntry>> stores_;
+    std::unordered_map<std::string, std::string> path_to_store_id_;
+    std::list<std::string> lru_list_;
+
+    void touch_lru_locked(const std::string& store_id) {
+        auto it = stores_.find(store_id);
+        if (it == stores_.end()) return;
+        lru_list_.splice(lru_list_.begin(), lru_list_, it->second->lru_it);
+    }
+
+    size_t total_ram_locked() const {
+        size_t total = 0;
+        for (const auto& kv : stores_) {
+            total += kv.second->store->stats().estimated_ram_bytes;
+        }
+        return total;
+    }
+
+    bool evict_one_lru_locked() {
+        for (auto it = lru_list_.end(); it != lru_list_.begin();) {
+            --it;
+            const std::string victim_id = *it;
+            auto sit = stores_.find(victim_id);
+            if (sit == stores_.end()) continue;
+            if (sit->second->active_leases.load(std::memory_order_acquire) != 0) continue;
+            if (sit->second->storage_mode == StorageMode::EphemeralRam &&
+                !cfg_.allow_ephemeral_evict) {
+                continue;
+            }
+            if (!sit->second->normalized_db_path.empty()) {
+                path_to_store_id_.erase(sit->second->normalized_db_path);
+            }
+            if (cfg_.flush_on_evict && sit->second->storage_mode == StorageMode::Disk) {
+                (void)sit->second->store->flush();
+            }
+            sit->second->store->close();
+            lru_list_.erase(it);
+            stores_.erase(sit);
+            return true;
+        }
+        return false;
+    }
+};
+
+RagStoreManager::RagStoreManager() : impl_(std::make_unique<Impl>()) {}
+RagStoreManager::~RagStoreManager() = default;
+
+Result<void> RagStoreManager::configure(const ManagerConfig& config) {
+    return impl_->configure(config);
+}
+
+Result<void> RagStoreManager::configure(const std::string& manager_config_path) {
+    try {
+        return impl_->configure(load_manager_config(manager_config_path));
+    } catch (const std::exception& e) {
+        return Result<void>::error(StoreStatus::ErrorInvalidConfig, e.what());
+    }
+}
+
+Result<StoreLease> RagStoreManager::acquire(const std::string& store_id) {
+    return impl_->acquire(store_id);
+}
+
+Result<StoreLease> RagStoreManager::acquire(const std::string& store_id,
+                                            const StoreConfig& config) {
+    return impl_->acquire(store_id, config);
+}
+
+Result<StoreLease> RagStoreManager::acquire(const std::string& store_id,
+                                            const std::string& store_config_path) {
+    try {
+        StoreConfig cfg = load_store_config(store_config_path, impl_->default_store_config());
+        return impl_->acquire(store_id, cfg);
+    } catch (const std::exception& e) {
+        return Result<StoreLease>::error(StoreStatus::ErrorInvalidConfig, e.what());
+    }
+}
+
+StoreConfig RagStoreManager::default_store_config() const {
+    return impl_->default_store_config();
+}
+
+Result<void> RagStoreManager::flush(const std::string& store_id) { return impl_->flush(store_id); }
+Result<void> RagStoreManager::flush_all() { return impl_->flush_all(); }
+Result<void> RagStoreManager::close_store(const std::string& store_id) { return impl_->close_store(store_id); }
+void RagStoreManager::shutdown() { impl_->shutdown(); }
+bool RagStoreManager::is_active(const std::string& store_id) const { return impl_->is_active(store_id); }
+size_t RagStoreManager::active_store_count() const { return impl_->active_store_count(); }
+size_t RagStoreManager::total_estimated_ram_bytes() const { return impl_->total_estimated_ram_bytes(); }
+std::vector<std::string> RagStoreManager::active_store_ids() const { return impl_->active_store_ids(); }
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/src/manager/store_lease_impl.hpp
+```
+#pragma once
+
+#include "manager/active_store_entry.hpp"
+
+namespace simulacrum::rag {
+
+class StoreLease::Impl {
+public:
+    explicit Impl(std::shared_ptr<ActiveStoreEntry> e) : entry(std::move(e)) {
+        if (entry) entry->active_leases.fetch_add(1, std::memory_order_acq_rel);
+    }
+    ~Impl() {
+        if (entry) entry->active_leases.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    std::shared_ptr<ActiveStoreEntry> entry;
 };
 
 } // namespace simulacrum::rag
 
 ```
 
-## File: modules/rag-store/include/rag-store/rag_store.hpp
+## File: modules/rag-store/src/manager/ram_estimator.cpp
+```
+#include "rag-store/store_config.hpp"
+#include "common/math_utils.hpp"
+#include "manager/ram_estimator.hpp"
+#include "vector/vector_codec.hpp"
+
+#include <filesystem>
+#include <limits>
+#include <sqlite3.h>
+
+namespace simulacrum::rag {
+
+size_t estimate_needed_ram_for_open(const std::string& db_path, const StoreConfig& cfg) {
+    if (cfg.storage_mode == StorageMode::EphemeralRam) {
+        const int32_t dim = cfg.dimension > 0 ? cfg.dimension : 768;
+        const size_t initial_slots = (cfg.max_entries > 0) ? std::min<size_t>(64, cfg.max_entries) : 64;
+        const size_t per_entry = detail::bytes_per_slot_vector(dim, cfg.precision) + 128;
+        const size_t est = sat_add(4096, sat_mul(initial_slots, per_entry));
+        return std::min(cfg.max_ram_bytes, est);
+    }
+
+    const size_t sqlite_bytes = sat_mul(static_cast<size_t>(cfg.sqlite_cache_kb), 1024);
+    const size_t base_ram = sat_add(sqlite_bytes, cfg.flush_threshold_bytes);
+
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(db_path, ec)) {
+        const int32_t dim = cfg.dimension > 0 ? cfg.dimension : 768;
+        const size_t initial_slots = (cfg.max_entries > 0) ? std::min<size_t>(64, cfg.max_entries) : 64;
+        const size_t per_entry = detail::bytes_per_slot_vector(dim, cfg.precision) + 128;
+        const size_t est = sat_add(base_ram, sat_mul(initial_slots, per_entry));
+        return std::min(cfg.max_ram_bytes, est);
+    }
+
+    sqlite3* probe = nullptr;
+    if (sqlite3_open_v2(db_path.c_str(), &probe, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !probe) {
+        if (probe) sqlite3_close_v2(probe);
+        return cfg.max_ram_bytes;
+    }
+    if (cfg.sqlite_busy_timeout_ms > 0) {
+        sqlite3_busy_timeout(probe, cfg.sqlite_busy_timeout_ms);
+    }
+
+    int32_t dim = cfg.dimension;
+    VectorPrecision prec = cfg.precision;
+    size_t row_count = 0;
+
+    sqlite3_stmt* mstmt = nullptr;
+    if (sqlite3_prepare_v2(probe, "SELECT key, value FROM store_meta;", -1, &mstmt, nullptr) == SQLITE_OK) {
+        while (sqlite3_step(mstmt) == SQLITE_ROW) {
+            const char* k = reinterpret_cast<const char*>(sqlite3_column_text(mstmt, 0));
+            const char* v = reinterpret_cast<const char*>(sqlite3_column_text(mstmt, 1));
+            if (!k || !v) continue;
+            std::string ks(k), vs(v);
+            if (ks == "dimension") {
+                int32_t parsed_dim = 0;
+                if (parse_non_negative_int32(vs, parsed_dim)) {
+                    dim = parsed_dim;
+                }
+            } else if (ks == "precision") {
+                if (vs == "float16") prec = VectorPrecision::Float16;
+                else if (vs == "int8") prec = VectorPrecision::Int8;
+                else prec = VectorPrecision::Float32;
+            }
+        }
+        sqlite3_finalize(mstmt);
+    }
+
+    sqlite3_stmt* cstmt = nullptr;
+    if (sqlite3_prepare_v2(probe, "SELECT COUNT(*) FROM entries;", -1, &cstmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(cstmt) == SQLITE_ROW) {
+            row_count = static_cast<size_t>(sqlite3_column_int64(cstmt, 0));
+        }
+        sqlite3_finalize(cstmt);
+    }
+    sqlite3_close_v2(probe);
+
+    if (dim <= 0) dim = 768;
+    size_t initial_slots = std::max<size_t>(64, row_count);
+    if (cfg.max_entries > 0) initial_slots = std::min(initial_slots, cfg.max_entries);
+
+    const size_t per_entry = detail::bytes_per_slot_vector(dim, prec) + 128;
+    const size_t est = sat_add(base_ram, sat_mul(initial_slots, per_entry));
+    return std::min(cfg.max_ram_bytes, est);
+}
+
+} // namespace simulacrum::rag
+
+```
+
+## File: modules/rag-store/src/manager/active_store_entry.hpp
 ```
 #pragma once
 
 #include "rag-store/store_config.hpp"
-#include "rag-store/store_status.hpp"
 #include "rag-store/store_types.hpp"
 
-#include <memory>
-#include <string>
-#include <vector>
-
-namespace simulacrum::rag {
-
-class RagStore {
-public:
-    RagStore();
-    ~RagStore();
-
-    RagStore(const RagStore&) = delete;
-    RagStore& operator=(const RagStore&) = delete;
-
-    Result<void> open(const StoreConfig& config);
-    Result<void> open(const std::string& config_json_path);
-    Result<void> open_in_memory(const StoreConfig& config = {});
-    Result<void> flush();
-    void         close();
-    bool         is_open() const;
-
-    Result<UpsertResult>      upsert(const UpsertRequest& request);
-    Result<BatchUpsertResult> upsert_batch(const BatchUpsertRequest& request);
-    Result<bool>              remove(const std::string& id);
-    Result<size_t>            remove_by_filter(const MetadataFilter& filter);
-    Result<void>              clear();
-
-    Result<RagRecord>              get(const std::string& id, bool include_embedding = false) const;
-    Result<bool>                   exists(const std::string& id) const;
-    Result<std::vector<RagRecord>> find_by_metadata(const MetadataFilter& filter,
-                                                    size_t limit = 100,
-                                                    size_t offset = 0) const;
-    Result<SearchResult>           search(const SearchRequest& request,
-                                          bool collect_metrics = false) const;
-
-    StoreStats stats() const;
-
-private:
-    class Impl;
-    std::unique_ptr<Impl> impl_;
-};
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/include/rag-store/store_config.hpp
-```
-#pragma once
-
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <string>
-
-namespace simulacrum::rag {
-
-enum class VectorPrecision {
-    Float32,
-    Float16,
-    Int8
-};
-
-inline const char* precision_name(VectorPrecision p) {
-    switch (p) {
-        case VectorPrecision::Float32: return "float32";
-        case VectorPrecision::Float16: return "float16";
-        case VectorPrecision::Int8:    return "int8";
-    }
-    return "float32";
-}
-
-enum class DistanceMetric {
-    Cosine,
-    DotProduct,
-    Euclidean
-};
-
-inline const char* metric_name(DistanceMetric m) {
-    switch (m) {
-        case DistanceMetric::Cosine:     return "cosine";
-        case DistanceMetric::DotProduct: return "dot";
-        case DistanceMetric::Euclidean:  return "euclidean";
-    }
-    return "cosine";
-}
-
-enum class FullPolicy {
-    Reject,
-    EvictOldest
-};
-
-inline const char* full_policy_name(FullPolicy p) {
-    switch (p) {
-        case FullPolicy::Reject:      return "reject";
-        case FullPolicy::EvictOldest: return "evict_oldest";
-    }
-    return "reject";
-}
-
-enum class StorageMode {
-    Disk,
-    EphemeralRam
-};
-
-inline const char* storage_mode_name(StorageMode m) {
-    switch (m) {
-        case StorageMode::Disk:         return "disk";
-        case StorageMode::EphemeralRam: return "ephemeral_ram";
-    }
-    return "disk";
-}
-
-enum class JournalMode {
-    Truncate,
-    Wal
-};
-
-inline const char* journal_mode_name(JournalMode j) {
-    switch (j) {
-        case JournalMode::Truncate: return "truncate";
-        case JournalMode::Wal:      return "wal";
-    }
-    return "truncate";
-}
-
-struct StoreConfig {
-    StorageMode     storage_mode = StorageMode::Disk;
-    std::string     db_path; // wajib absolute path untuk Disk; wajib kosong untuk EphemeralRam
-    bool            lock_memory  = false; // aktifkan mlock / VirtualLock
-    bool            strict_mlock = true;  // true = gagal open jika mlock ditolak OS; false = fallback
-
-    int32_t         dimension = 0; // 0 = auto-lock saat insert pertama
-    VectorPrecision precision = VectorPrecision::Float32;
-    DistanceMetric  metric    = DistanceMetric::Cosine;
-    std::string     space_id;
-
-    // Anggaran RAM per database (Pola B)
-    size_t          max_ram_bytes = 20ull * 1024ull * 1024ull;
-    size_t          max_entries   = 0; // 0 = hitung otomatis dari max_ram_bytes
-    FullPolicy      full_policy   = FullPolicy::Reject;
-
-    // SQLite & Lazy Persistence (khusus StorageMode::Disk)
-    int32_t         sqlite_cache_kb       = 1024;
-    int32_t         sqlite_busy_timeout_ms = 3000;
-    JournalMode     journal_mode          = JournalMode::Truncate;
-    size_t          flush_threshold_ops   = 64;
-    size_t          flush_threshold_bytes = 1024ull * 1024ull;
-    bool            auto_flush_on_close   = true;
-};
-
-struct ManagerConfig {
-    size_t      max_total_ram_bytes   = 40ull * 1024ull * 1024ull;
-    bool        flush_on_evict        = true;
-    bool        allow_ephemeral_evict = false; // default aman: store EphemeralRam tidak di-evict LRU
-    StoreConfig default_store_config;
-};
-
-StoreConfig   load_store_config(const std::string& path, const StoreConfig& defaults = {});
-ManagerConfig load_manager_config(const std::string& path);
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/include/rag-store/store_manager.hpp
-```
-#pragma once
-
-#include "rag-store/rag_store.hpp"
-#include "rag-store/store_config.hpp"
-#include "rag-store/store_status.hpp"
-
+#include <list>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace simulacrum::rag {
 
-class StoreLease {
-public:
-    StoreLease() = default;
-    ~StoreLease();
+class RagStore;
 
-    StoreLease(const StoreLease&) = delete;
-    StoreLease& operator=(const StoreLease&) = delete;
-    StoreLease(StoreLease&&) noexcept;
-    StoreLease& operator=(StoreLease&&) noexcept;
-
-    RagStore* get() const;
-    RagStore* operator->() const { return get(); }
-    RagStore& operator*() const { return *get(); }
-    explicit operator bool() const { return get() != nullptr; }
-
-private:
-    friend class RagStoreManager;
-    class Impl;
-    explicit StoreLease(std::unique_ptr<Impl> impl);
-    std::unique_ptr<Impl> impl_;
-};
-
-class RagStoreManager {
-public:
-    RagStoreManager();
-    ~RagStoreManager();
-
-    RagStoreManager(const RagStoreManager&) = delete;
-    RagStoreManager& operator=(const RagStoreManager&) = delete;
-
-    Result<void> configure(const ManagerConfig& config);
-    Result<void> configure(const std::string& manager_config_path);
-
-    Result<StoreLease> acquire(const std::string& store_id);
-    Result<StoreLease> acquire(const std::string& store_id,
-                               const StoreConfig& config);
-    Result<StoreLease> acquire(const std::string& store_id,
-                               const std::string& store_config_path);
-
-    StoreConfig default_store_config() const;
-
-    Result<void> flush(const std::string& store_id);
-    Result<void> flush_all();
-    Result<void> close_store(const std::string& store_id);
-    void         shutdown();
-
-    bool                     is_active(const std::string& store_id) const;
-    size_t                   active_store_count() const;
-    size_t                   total_estimated_ram_bytes() const;
-    std::vector<std::string> active_store_ids() const;
-
-private:
-    class Impl;
-    std::unique_ptr<Impl> impl_;
+struct ActiveStoreEntry {
+    std::string                      store_id;
+    StorageMode                      storage_mode = StorageMode::Disk;
+    bool                             lock_memory  = false;
+    std::string                      normalized_db_path;
+    std::unique_ptr<RagStore>        store;
+    std::atomic<int32_t>             active_leases{0};
+    std::list<std::string>::iterator lru_it;
 };
 
 } // namespace simulacrum::rag
 
 ```
 
-## File: modules/rag-store/include/rag-store/store_status.hpp
+## File: modules/rag-store/src/manager/store_lease.cpp
 ```
-#pragma once
-
-#include <string>
-#include <utility>
+#include "rag-store/store_manager.hpp"
+#include "manager/store_lease_impl.hpp"
 
 namespace simulacrum::rag {
 
-enum class StoreStatus {
-    Success,
-    ErrorInvalidConfig,
-    ErrorNotOpen,
-    ErrorDatabaseOpenFailed,
-    ErrorDimensionMismatch,
-    ErrorPrecisionMismatch,
-    ErrorSpaceMismatch,
-    ErrorDatabaseFull,
-    ErrorMemoryBudgetExceeded,
-    ErrorMemoryLockFailed,
-    ErrorNotFound,
-    ErrorBusy,
-    ErrorShutdown,
-    ErrorIo,
-    ErrorInternal
-};
+StoreLease::StoreLease(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+StoreLease::~StoreLease() = default;
+StoreLease::StoreLease(StoreLease&&) noexcept = default;
+StoreLease& StoreLease::operator=(StoreLease&&) noexcept = default;
 
-inline const char* store_status_name(StoreStatus s) {
-    switch (s) {
-        case StoreStatus::Success:                   return "success";
-        case StoreStatus::ErrorInvalidConfig:        return "error_invalid_config";
-        case StoreStatus::ErrorNotOpen:              return "error_not_open";
-        case StoreStatus::ErrorDatabaseOpenFailed:   return "error_database_open_failed";
-        case StoreStatus::ErrorDimensionMismatch:    return "error_dimension_mismatch";
-        case StoreStatus::ErrorPrecisionMismatch:    return "error_precision_mismatch";
-        case StoreStatus::ErrorSpaceMismatch:        return "error_space_mismatch";
-        case StoreStatus::ErrorDatabaseFull:         return "error_database_full";
-        case StoreStatus::ErrorMemoryBudgetExceeded: return "error_memory_budget_exceeded";
-        case StoreStatus::ErrorMemoryLockFailed:     return "error_memory_lock_failed";
-        case StoreStatus::ErrorNotFound:             return "error_not_found";
-        case StoreStatus::ErrorBusy:                 return "error_busy";
-        case StoreStatus::ErrorShutdown:             return "error_shutdown";
-        case StoreStatus::ErrorIo:                   return "error_io";
-        case StoreStatus::ErrorInternal:             return "error_internal";
-    }
-    return "unknown";
+RagStore* StoreLease::get() const {
+    return (impl_ && impl_->entry && impl_->entry->store) ? impl_->entry->store.get() : nullptr;
 }
-
-template <typename T>
-struct Result {
-    T           value{};
-    StoreStatus status = StoreStatus::Success;
-    std::string error_message;
-
-    bool ok() const { return status == StoreStatus::Success; }
-    explicit operator bool() const { return ok(); }
-
-    static Result success(T v) {
-        return {std::move(v), StoreStatus::Success, ""};
-    }
-    static Result error(StoreStatus s, std::string msg) {
-        return {T{}, s, std::move(msg)};
-    }
-};
-
-template <>
-struct Result<void> {
-    StoreStatus status = StoreStatus::Success;
-    std::string error_message;
-
-    bool ok() const { return status == StoreStatus::Success; }
-    explicit operator bool() const { return ok(); }
-
-    static Result success() {
-        return {StoreStatus::Success, ""};
-    }
-    static Result error(StoreStatus s, std::string msg) {
-        return {s, std::move(msg)};
-    }
-};
-
-} // namespace simulacrum::rag
-
-```
-
-## File: modules/rag-store/include/rag-store/store_types.hpp
-```
-#pragma once
-
-#include "rag-store/metadata.hpp"
-#include "rag-store/store_config.hpp"
-#include "rag-store/store_status.hpp"
-
-#include <cstddef>
-#include <cstdint>
-#include <optional>
-#include <string>
-#include <vector>
-
-namespace simulacrum::rag {
-
-struct UpsertRequest {
-    std::string                id;        // kosong = auto-generate
-    std::vector<float>         embedding; // wajib non-empty
-    std::optional<std::string> text;      // opsional
-    MetadataMap                metadata;
-
-    bool valid() const { return !embedding.empty(); }
-};
-
-struct BatchUpsertRequest {
-    std::vector<UpsertRequest> requests;
-    bool valid() const { return !requests.empty(); }
-};
-
-struct UpsertResult {
-    std::string id;
-    bool        inserted = false;
-};
-
-struct BatchUpsertResult {
-    struct Item {
-        size_t      input_index = 0;
-        StoreStatus status      = StoreStatus::Success;
-        std::string id;
-        bool        inserted    = false;
-        std::string error_message;
-
-        bool ok() const { return status == StoreStatus::Success; }
-    };
-
-    std::vector<Item> items;
-
-    size_t successful_count() const {
-        size_t n = 0;
-        for (const auto& item : items) {
-            if (item.ok()) ++n;
-        }
-        return n;
-    }
-    size_t failed_count() const { return items.size() - successful_count(); }
-    bool valid() const { return !items.empty(); }
-};
-
-struct RagRecord {
-    std::string                id;
-    std::optional<std::string> text;
-    MetadataMap                metadata;
-    std::vector<float>         embedding;
-    int64_t                    created_at = 0;
-    int64_t                    updated_at = 0;
-};
-
-struct SearchRequest {
-    std::vector<float> query_vector;
-    size_t             top_k             = 5;
-    // Catatan skor: untuk semua metrik, skor lebih besar = lebih mirip.
-    // Euclidean menggunakan 1.0f / (1.0f + L2_distance), rentang (0, 1].
-    float              min_score         = -1e9f;
-    MetadataFilter     filter;
-    bool               include_text      = true;
-    bool               include_metadata  = true;
-    bool               include_embedding = false;
-
-    bool valid() const { return !query_vector.empty() && top_k > 0; }
-};
-
-struct SearchHit {
-    std::string                id;
-    float                      score = 0.0f;
-    std::optional<std::string> text;
-    MetadataMap                metadata;
-    std::vector<float>         embedding;
-    int64_t                    created_at = 0;
-    int64_t                    updated_at = 0;
-};
-
-struct SearchResult {
-    std::vector<SearchHit> hits;
-    size_t                 scanned_count = 0;
-    double                 elapsed_ms    = 0.0;
-};
-
-struct StoreStats {
-    StorageMode     storage_mode        = StorageMode::Disk;
-    bool            memory_locked       = false;
-    size_t          locked_ram_bytes    = 0;
-    size_t          entry_count         = 0;
-    size_t          max_entries         = 0;
-    int32_t         dimension           = 0;
-    VectorPrecision precision           = VectorPrecision::Float32;
-    DistanceMetric  metric              = DistanceMetric::Cosine;
-    std::string     space_id;
-    size_t          pending_writes      = 0;
-    size_t          dirty_bytes         = 0;
-    size_t          estimated_ram_bytes = 0;
-};
 
 } // namespace simulacrum::rag
 

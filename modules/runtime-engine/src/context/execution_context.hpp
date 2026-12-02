@@ -101,6 +101,9 @@ public:
     bool remove_seq_kv(int32_t seq_id, int32_t p0 = -1, int32_t p1 = -1);
 
     // Embedding Decoding (non-chunked, 1 forward pass sequence)
+    // Embedding Batch Decoding (multi-sequence dalam 1 forward pass llama_decode)
+    int32_t decode_embedding_batch(const std::vector<std::vector<int32_t>>& token_seqs);
+
     int32_t decode_embedding(const std::vector<int32_t>& tokens);
 
     // Accessors

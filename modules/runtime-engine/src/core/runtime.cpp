@@ -107,8 +107,9 @@ Result<BatchGenerationResult> Runtime::generate_batch(const LlmConfig& config,
 void Runtime::preload(const std::vector<std::string>& config_paths) {
     if (impl_) impl_->preload(config_paths);
 }
-void Runtime::preload(const std::string& config_path) {
-    preload(std::vector<std::string>{config_path});
+void Runtime::preload(const LlmConfig& llm_config,
+                      const std::vector<std::string>& extra_config_paths) {
+    if (impl_) impl_->preload(llm_config, extra_config_paths);
 }
 
 Result<SttResult> Runtime::transcribe(const std::string& config_path, const SttRequest& request) {

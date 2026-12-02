@@ -205,6 +205,12 @@ Result<GenerationResult> GenerationPipeline::execute(
         const bool reset_generate = request.reset_generate;
         const uint32_t anchor_turn = request.anchor_turn;
 
+        if (request.prepare_prefix_only && (anchor_turn == 0 || !reset_generate || request.max_tokens != 0)) {
+            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                "Prefix preparation requires an anchored chat request with max_tokens=0");
+        }
+        const bool persist_prefix = session.config.persistent_cache ||
+            (request.prepare_prefix_only && !engine_cfg.session_cache_path.empty());
         if (anchor_turn > 0 && !reset_generate) {
             return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
                 "anchor_turn greater than 0 requires reset_generate=true");
@@ -235,7 +241,7 @@ Result<GenerationResult> GenerationPipeline::execute(
                 return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
                     "anchor_turn exceeds the number of user turns in the request");
             }
-            if (!session.kv_tokens.empty() || session.config.persistent_cache) {
+            if (!session.kv_tokens.empty() || persist_prefix || request.prepare_prefix_only) {
                 std::vector<GenerationRequest::ChatMessage> prefix_messages(
                     messages.begin(), messages.begin() + anchor_message_index);
                 const std::string prefix_text = apply_chat_template(session, prefix_messages, request, false);
@@ -250,6 +256,8 @@ Result<GenerationResult> GenerationPipeline::execute(
             }
         }
 
+        if (request.prepare_prefix_only) tokens.resize(anchor_token_pos);
+
         auto is_aborted = [&]() {
             return (request.abort_signal && request.abort_signal->load(std::memory_order_relaxed)) ||
                    (runtime_abort && runtime_abort->load(std::memory_order_relaxed));
@@ -258,7 +266,7 @@ Result<GenerationResult> GenerationPipeline::execute(
         const auto cache_lookup_start = Clock::now();
         size_t persistent_reused_tokens = 0;
         bool persistent_cache_hit = false;
-        if (session.config.persistent_cache) {
+        if (persist_prefix) {
             std::vector<int32_t> expected_prefix(tokens.begin(), tokens.begin() + anchor_token_pos);
             PersistentCacheEntry entry;
             PersistentCacheMetadata metadata;
@@ -291,7 +299,7 @@ Result<GenerationResult> GenerationPipeline::execute(
                 }
             }
         }
-        const double cache_lookup_ms = session.config.persistent_cache ?
+        const double cache_lookup_ms = persist_prefix ?
             std::chrono::duration<double, std::milli>(Clock::now() - cache_lookup_start).count() : 0.0;
 
         size_t reused_tokens = 0;
@@ -332,7 +340,7 @@ Result<GenerationResult> GenerationPipeline::execute(
 
                 if (common_len == session.kv_tokens.size()) {
                     // Pastikan minimal 1 token di-decode agar logits posisi terakhir tersedia
-                    if (tokens.size() == session.kv_tokens.size() && !tokens.empty()) {
+                    if (!request.prepare_prefix_only && tokens.size() == session.kv_tokens.size() && !tokens.empty()) {
                         const size_t trim_pos = session.kv_tokens.size() - 1;
                         if (llama_memory_seq_rm(
                                 llama_get_memory(session.context->raw_ctx()), 0,
@@ -413,25 +421,30 @@ Result<GenerationResult> GenerationPipeline::execute(
         session.kv_tokens.insert(session.kv_tokens.end(), tokens_to_decode.begin(), tokens_to_decode.end());
 
         // Persist hanya bila prefix cache belum ada/belum cocok dari load_persistent
-        if (session.config.persistent_cache && !persistent_cache_hit) {
-            std::vector<uint8_t> full_state;
-            if (!session.context->save_state(full_state)) {
-                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
-                    "Failed to snapshot generation state for persistent cache");
-            }
-            bool trimmed = true;
-            if (session.kv_tokens.size() > anchor_token_pos) {
-                trimmed = llama_memory_seq_rm(llama_get_memory(session.context->raw_ctx()), 0,
-                    static_cast<llama_pos>(anchor_token_pos), -1);
-            }
+        if (persist_prefix && !persistent_cache_hit && anchor_token_pos > 0) {
             std::vector<uint8_t> prefix_state;
-            const bool prefix_saved = trimmed && session.context->save_state(prefix_state);
-            const bool full_state_restored = session.context->restore_state(full_state);
-            if (!trimmed || !prefix_saved || !full_state_restored) {
-                session.context->clear_kv();
-                session.kv_tokens.clear();
-                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
-                    "Failed to snapshot stable prefix for persistent cache");
+            if (request.prepare_prefix_only) {
+                // Context already ends at the exact prefix boundary.
+                session.context->save_state(prefix_state);
+            } else {
+                std::vector<uint8_t> full_state;
+                if (!session.context->save_state(full_state)) {
+                    return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
+                        "Failed to snapshot generation state for persistent cache");
+                }
+                bool trimmed = true;
+                if (session.kv_tokens.size() > anchor_token_pos) {
+                    trimmed = llama_memory_seq_rm(llama_get_memory(session.context->raw_ctx()), 0,
+                        static_cast<llama_pos>(anchor_token_pos), -1);
+                }
+                const bool prefix_saved = trimmed && session.context->save_state(prefix_state);
+                const bool full_state_restored = session.context->restore_state(full_state);
+                if (!trimmed || !prefix_saved || !full_state_restored) {
+                    session.context->clear_kv();
+                    session.kv_tokens.clear();
+                    return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
+                        "Failed to snapshot stable prefix for persistent cache");
+                }
             }
             PersistentCacheEntry entry;
             entry.tokens.assign(tokens.begin(), tokens.begin() + anchor_token_pos);

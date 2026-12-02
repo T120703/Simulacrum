@@ -63,6 +63,9 @@ public:
         const std::atomic<bool>* runtime_abort) override;
 
     void preload(const std::string& config_path, const EngineConfig& engine_cfg) override;
+    void preload(const LlmConfig& config,
+                 const std::string& session_id,
+                 const EngineConfig& engine_cfg) override;
     void reset_session(const std::string& config_path, const std::string& session_id) override;
     void reset_session(const std::string& session_id) override;
     void reset_all_sessions(const std::string& config_path) override;

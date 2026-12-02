@@ -393,6 +393,1070 @@ endif()
 }
 ```
 
+## File: modules/memory/tests/test_stage3.cpp
+```
+#include "graph/hcsr_graph_index.hpp"
+#include "storage/main_coordinator_db.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace simulacrum::memory;
+
+namespace {
+
+void require(bool cond, const std::string& msg) {
+    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
+}
+
+struct TempDir {
+    std::filesystem::path path;
+    TempDir() {
+        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::absolute(std::filesystem::temp_directory_path()) /
+               ("memory-stage3-" + std::to_string(tick));
+        std::filesystem::create_directories(path);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+void test_basic_edges_idempotency_and_bitmask() {
+    TempDir tmp;
+    MemoryConfig cfg;
+    cfg.storage_dir = tmp.path.string();
+
+    MainCoordinatorDB db;
+    require(db.open((tmp.path / "memory_main.sqlite").string(), cfg).ok(), "open db");
+
+    HcsrGraphIndex graph;
+    require(graph.initialize(&db, cfg).ok(), "init hcsr");
+
+    // Self-loop ditolak
+    require(!graph.add_edge(1, 1, RelationType::RelatedTo).ok(), "self-loop harus ditolak");
+
+    auto a1 = graph.add_edge(1, 2, RelationType::Supersedes, 99, 1000);
+    auto a2 = graph.add_edge(1, 3, RelationType::Contradicts, 99, 1001);
+    auto a3 = graph.add_edge(1, 2, RelationType::Supersedes, 100, 1002); // duplikat -> update idempoten
+    require(a1.ok() && a1.value == true, "insert 1->2");
+    require(a2.ok() && a2.value == true, "insert 1->3");
+    require(a3.ok() && a3.value == false, "duplikat mengembalikan false");
+    require(graph.stats().total_directed_edges == 2, "total directed edges harus 2");
+
+    // Filter bitmask hanya Contradicts
+    auto contra = graph.get_neighbors(1, TraverseDirection::Outgoing, relation_bit(RelationType::Contradicts));
+    require(contra.ok() && contra.value.size() == 1 && contra.value[0].neighbor_node_id == 3,
+            "bitmask filter Contradicts");
+
+    // Arah IN pada node 2 harus menemukan node 1 dengan metadata terbaru (origin_ep=100)
+    auto in2 = graph.get_neighbors(2, TraverseDirection::Incoming, relation_bit(RelationType::Supersedes));
+    require(in2.ok() && in2.value.size() == 1 &&
+            in2.value[0].neighbor_node_id == 1 &&
+            in2.value[0].origin_ep_node_id == 100,
+            "incoming edge & metadata update");
+
+    // Hapus 1 edge
+    auto rm = graph.remove_edge(1, 3, RelationType::Contradicts);
+    require(rm.ok() && rm.value == true, "remove edge");
+    require(!graph.has_any_edge(1, TraverseDirection::Outgoing, relation_bit(RelationType::Contradicts)).value,
+            "has_any_edge false pasca remove");
+    require(graph.stats().total_directed_edges == 1, "sisa 1 edge");
+}
+
+void test_hub_node_auto_split_auto_merge_and_persistence() {
+    TempDir tmp;
+    MemoryConfig cfg;
+    cfg.storage_dir               = tmp.path.string();
+    cfg.csr_partition_nodes       = 16;
+    cfg.csr_max_chunk_edges       = 16; // kecil agar auto-split & auto-merge terpicu agresif
+    cfg.csr_merge_threshold_edges = 8;
+
+    const std::string db_path = (tmp.path / "memory_main.sqlite").string();
+
+    {
+        MainCoordinatorDB db;
+        require(db.open(db_path, cfg).ok(), "open db");
+        HcsrGraphIndex graph;
+        require(graph.initialize(&db, cfg).ok(), "init hcsr");
+
+        // Hub node 5 terhubung ke 100 tetangga berbeda -> wajib dipecah ke banyak chunk (tidak menumpuk 1 baris!)
+        for (uint32_t dst = 10; dst < 110; ++dst) {
+            auto rel = (dst % 2 == 0) ? RelationType::RelatedTo : RelationType::Supports;
+            auto r = graph.add_edge(5, dst, rel, 0, static_cast<int64_t>(dst));
+            require(r.ok() && r.value, "insert hub edge ke-" + std::to_string(dst));
+        }
+
+        const auto st = graph.stats();
+        require(st.total_directed_edges == 100, "100 edge hub tersimpan");
+        require(st.total_chunks > 10, "hub 100 edge dengan max=16 harus terpecah ke banyak chunk");
+
+        auto all_out = graph.get_neighbors(5, TraverseDirection::Outgoing);
+        require(all_out.ok() && all_out.value.size() == 100, "semua 100 tetangga hub terbaca utuh lintas chunk");
+
+        auto only_supports = graph.get_neighbors(5, TraverseDirection::Outgoing, relation_bit(RelationType::Supports));
+        require(only_supports.ok() && only_supports.value.size() == 50, "filter relasi pada hub lintas chunk");
+
+        // Hapus 90 edge -> memicu auto-merge chunk bertetangga
+        for (uint32_t dst = 20; dst < 110; ++dst) {
+            auto rel = (dst % 2 == 0) ? RelationType::RelatedTo : RelationType::Supports;
+            auto r = graph.remove_edge(5, dst, rel);
+            require(r.ok() && r.value, "remove hub edge ke-" + std::to_string(dst));
+        }
+
+        const auto st_after = graph.stats();
+        require(st_after.total_directed_edges == 10, "sisa tepat 10 edge");
+        require(st_after.total_chunks < st.total_chunks, "auto-merge harus mengurangi jumlah chunk");
+    }
+
+    // Reopen dari disk untuk verifikasi persistensi biner H-CSR
+    {
+        MainCoordinatorDB db;
+        require(db.open(db_path, cfg).ok(), "reopen db");
+        HcsrGraphIndex graph;
+        require(graph.initialize(&db, cfg).ok(), "re-init hcsr");
+
+        require(graph.stats().total_directed_edges == 10, "10 edge bertahan setelah reopen");
+        auto outs = graph.get_neighbors(5, TraverseDirection::Outgoing);
+        require(outs.ok() && outs.value.size() == 10, "10 tetangga terbaca setelah reopen");
+    }
+}
+
+void test_bfs_traversal_cycles_anchor_trace_and_remove_all() {
+    TempDir tmp;
+    MemoryConfig cfg;
+    cfg.storage_dir = tmp.path.string();
+
+    MainCoordinatorDB db;
+    require(db.open((tmp.path / "memory_main.sqlite").string(), cfg).ok(), "open db");
+    HcsrGraphIndex graph;
+    require(graph.initialize(&db, cfg).ok(), "init hcsr");
+
+    // Buat graf bersiklus: 1 -> 2 -> 3 -> 1, dan 2 -> 4 (OriginEpisode)
+    require(graph.add_edge(1, 2, RelationType::RelatedTo).ok(), "1->2");
+    require(graph.add_edge(2, 3, RelationType::DependsOn).ok(), "2->3");
+    require(graph.add_edge(3, 1, RelationType::Supports).ok(),  "3->1 (siklus)");
+    require(graph.add_edge(2, 4, RelationType::OriginEpisode).ok(), "2->4");
+
+    // BFS depth 2 dari anchor 1 (Outgoing) -> harus menemukan 2 (depth 1), 3 & 4 (depth 2) tanpa infinite loop
+    auto trav = graph.traverse_nodes({1}, TraverseDirection::Outgoing, 0xFFFFu, 2, 16, false);
+    require(trav.ok() && trav.value.nodes.size() == 3, "BFS depth 2 dapat tepat 3 node tanpa duplikasi siklus");
+    require(trav.value.nodes[0].node_id == 2 && trav.value.nodes[0].depth == 1 &&
+            trav.value.nodes[0].origin_anchor_node_id == 1,
+            "node 2 pada depth 1 ber-anchor 1");
+
+    // Hapus seluruh edge milik node 2 (simulasi hard delete memory 2)
+    auto rm_all = graph.remove_all_for_node(2);
+    require(rm_all.ok() && rm_all.value == 3, "remove_all_for_node(2) harus menghapus 3 edge terkait");
+    require(graph.stats().total_directed_edges == 1, "hanya edge 3->1 yang tersisa");
+    require(graph.get_neighbors(1, TraverseDirection::Outgoing).value.empty(), "edge 1->2 ikut bersih");
+    require(graph.get_neighbors(4, TraverseDirection::Incoming).value.empty(), "edge 2->4 ikut bersih");
+}
+
+} // namespace
+
+int main() {
+    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
+        {"H-CSR basic edges, idempotency, & bitmask",      test_basic_edges_idempotency_and_bitmask},
+        {"H-CSR hub auto-split, auto-merge, & persistence", test_hub_node_auto_split_auto_merge_and_persistence},
+        {"H-CSR BFS cycle guard, anchor trace, & rm_all",  test_bfs_traversal_cycles_anchor_trace_and_remove_all},
+    };
+
+    int failed = 0;
+    std::cout << "=== MEMORY MODULE STAGE 3 TESTS ===\n";
+    for (const auto& [name, fn] : suite) {
+        try {
+            fn();
+            std::cout << "[PASS] " << name << "\n";
+        } catch (const std::exception& e) {
+            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
+            ++failed;
+        }
+    }
+    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
+    return failed == 0 ? 0 : 1;
+}
+
+```
+
+## File: modules/memory/tests/test_stage2.cpp
+```
+#include "memory/template_registry.hpp"
+#include "storage/main_coordinator_db.hpp"
+#include "storage/search_index_manager.hpp"
+#include "storage/shard_store_manager.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace simulacrum::memory;
+
+namespace {
+
+void require(bool cond, const std::string& msg) {
+    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
+}
+
+struct TempDir {
+    std::filesystem::path path;
+    TempDir() {
+        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::absolute(std::filesystem::temp_directory_path()) /
+               ("memory-stage2-" + std::to_string(tick));
+        std::filesystem::create_directories(path);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+void test_coordinator_ids_and_locations() {
+    TempDir tmp;
+    MemoryConfig cfg;
+    cfg.storage_dir = tmp.path.string();
+
+    MainCoordinatorDB db;
+    require(db.open((tmp.path / "memory_main.sqlite").string(), cfg).ok(), "open coordinator");
+
+    std::string m1, m2, e1;
+    uint32_t n1 = 0, n2 = 0, n3 = 0;
+    require(db.allocate_ids("M-", m1, n1).ok(), "alloc M- 1");
+    require(db.allocate_ids("M-", m2, n2).ok(), "alloc M- 2");
+    require(db.allocate_ids("E-", e1, n3).ok(), "alloc E- 1");
+
+    require(m1 == "M-000001" && m2 == "M-000002" && e1 == "E-000001", "prefix ID monotonik");
+    require(n1 == 1 && n2 == 2 && n3 == 3, "node_id global padat & berurutan");
+
+    MemoryLocation loc;
+    loc.memory_id        = m1;
+    loc.node_id          = n1;
+    loc.template_id      = "atomic.decision";
+    loc.storage_group    = "decision";
+    loc.layer            = MemoryLayer::Surface;
+    loc.searchable       = true;
+    loc.lifecycle_status = "active";
+    loc.epistemic        = EpistemicLevel::UserFact;
+    loc.updated_at       = 1000;
+    require(db.upsert_location(loc).ok(), "upsert location");
+
+    auto found = db.find_location(m1);
+    require(found.ok() && found.value.storage_group == "decision" && found.value.node_id == 1,
+            "find_location O(1)");
+    auto by_node = db.find_location_by_node_id(1);
+    require(by_node.ok() && by_node.value.memory_id == m1, "find_location_by_node_id");
+
+    require(db.update_status(m1, "superseded", 1, 2000).ok(), "update_status");
+    require(db.set_has_conflict(m1, true, 2001).ok(), "set_has_conflict");
+    auto updated = db.find_location(m1);
+    require(updated.ok() && updated.value.lifecycle_status == "superseded" &&
+            updated.value.supersede_depth == 1 && updated.value.has_conflict,
+            "status & conflict terupdate");
+
+    MemoryStats st;
+    require(db.fill_stats(st).ok(), "fill_stats");
+    require(st.total_records == 1 && st.superseded_count == 1 && st.count_by_group["decision"] == 1,
+            "stats lokasi akurat");
+}
+
+void test_shard_store_multi_db_and_move() {
+    TempDir tmp;
+    MemoryConfig cfg;
+    cfg.storage_dir = tmp.path.string();
+
+    ShardStoreManager shards;
+    require(shards.open((tmp.path / "shards").string(), cfg).ok(), "open shards");
+
+    MemoryRecord r1;
+    r1.system.memory_id        = "M-000001";
+    r1.system.node_id          = 1;
+    r1.system.template_id      = "atomic.decision";
+    r1.system.storage_group    = "decision";
+    r1.system.lifecycle_status = "active";
+    r1.system.epistemic        = EpistemicLevel::UserFact;
+    r1.metadata                = {{"scope", "topic"}, {"topic_id", "T-0001"}};
+    r1.llm_content             = {{"kind_label", "Keputusan"}, {"text", "Pakai H-CSR."}};
+
+    MemoryRecord ep;
+    ep.system.memory_id        = "E-000001";
+    ep.system.node_id          = 2;
+    ep.system.template_id      = "episode";
+    ep.system.storage_group    = "episode";
+    ep.system.layer            = MemoryLayer::Deep;
+    ep.system.lifecycle_status = "active_deep";
+    ep.metadata                = {{"topic_id", "T-0001"}, {"source_turns", {{"from_turn", 1}, {"to_turn", 8}}}};
+    ep.llm_content             = {{"title", "Kickoff"}, {"summary", "Bahasan awal"}, {"events", {"A", "B"}}};
+
+    require(shards.put_record("decision", r1).ok(), "put decision");
+    require(shards.put_record("episode", ep).ok(), "put episode");
+
+    // Pastikan file terpisah benar-benar terbentuk per kelompok jenis
+    require(std::filesystem::is_regular_file(shards.shard_file_path("decision")), "decision.sqlite ada");
+    require(std::filesystem::is_regular_file(shards.shard_file_path("episode")), "episode.sqlite ada");
+
+    auto g1 = shards.get_record("decision", "M-000001");
+    require(g1.ok() && g1.value.llm_content["text"] == "Pakai H-CSR.", "get decision");
+
+    auto gep = shards.get_record("episode", "E-000001");
+    require(gep.ok() && gep.value.metadata["source_turns"]["to_turn"] == 8, "get episode object");
+
+    // Pindahkan M-000001 dari decision -> fact (mis. overwrite mengubah template)
+    r1.system.template_id   = "atomic.fact";
+    r1.system.storage_group = "fact";
+    require(shards.move_record("decision", "fact", r1).ok(), "move_record");
+    require(!shards.get_record("decision", "M-000001").ok(), "hilang dari shard lama");
+    require(shards.get_record("fact", "M-000001").ok(), "tersimpan di shard baru");
+}
+
+void test_search_index_separation_and_scoped_scoring() {
+    TempDir tmp;
+    MemoryConfig cfg;
+    cfg.storage_dir                = tmp.path.string();
+    cfg.vector_precision           = VectorPrecisionMode::Float16;
+    cfg.distance_metric            = DistanceMetricMode::Cosine;
+    cfg.search_total_ram_bytes     = 16 * 1024 * 1024;
+    cfg.search_per_group_ram_bytes = 4 * 1024 * 1024;
+
+    SearchIndexManager sim;
+    require(sim.open((tmp.path / "search_index").string(), cfg, 4).ok(), "open search_index");
+
+    require(sim.upsert_active("decision", "M-000001", {1.0f, 0.0f, 0.0f, 0.0f},
+                              {{"template_id", "atomic.decision"}, {"metadata.topic_id", "T-0001"}}).ok(),
+            "upsert decision vec");
+    require(sim.upsert_active("fact", "M-000002", {0.8f, 0.6f, 0.0f, 0.0f},
+                              {{"template_id", "atomic.fact"}, {"metadata.topic_id", "T-0001"}}).ok(),
+            "upsert fact vec");
+    require(sim.upsert_active("fact", "M-000003", {0.95f, 0.05f, 0.0f, 0.0f},
+                              {{"template_id", "atomic.fact"}, {"metadata.topic_id", "T-0002"}}).ok(),
+            "upsert fact vec T-0002");
+
+    // 1. Pencarian lintas grup dengan filter metadata terpisah
+    MetadataCondition cond;
+    cond.key    = "metadata.topic_id";
+    cond.op     = MetadataCondition::Op::Equals;
+    cond.values = {"T-0001"};
+
+    auto res = sim.search_groups({1.0f, 0.0f, 0.0f, 0.0f}, {"decision", "fact"}, 5, -1.0f, {}, {cond});
+    require(res.ok() && res.value.candidates.size() == 2, "search_groups topic T-0001 dapat 2 hasil");
+    require(res.value.candidates[0].memory_id == "M-000001", "urutan ranking teratas M-000001");
+
+    // 2. Scoped scoring (untuk AnchorScope) hanya menilai kandidat tertentu (M-000002 saja)
+    auto scoped = sim.score_scoped_candidates(
+        {1.0f, 0.0f, 0.0f, 0.0f},
+        {{"M-000002", "fact"}},
+        5, -1.0f, {}, {});
+    require(scoped.ok() && scoped.value.total_scanned == 1 &&
+            scoped.value.candidates.size() == 1 &&
+            scoped.value.candidates[0].memory_id == "M-000002",
+            "score_scoped_candidates hanya memindai kandidat anchor");
+
+    // 3. Clear & reset all files (simulasi AutoRebuild)
+    require(sim.clear_and_reset_all_files().ok(), "clear_and_reset_all_files");
+    auto after_clear = sim.search_groups({1.0f, 0.0f, 0.0f, 0.0f}, {"decision", "fact"}, 5, -1.0f, {}, {});
+    require(after_clear.ok() && after_clear.value.candidates.empty(), "kosong setelah clear_and_reset");
+}
+
+} // namespace
+
+int main() {
+    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
+        {"MainCoordinatorDB IDs, locations, & stats",     test_coordinator_ids_and_locations},
+        {"ShardStoreManager multi-DB shards & move",      test_shard_store_multi_db_and_move},
+        {"SearchIndexManager RagStore & scoped scoring",  test_search_index_separation_and_scoped_scoring},
+    };
+
+    int failed = 0;
+    std::cout << "=== MEMORY MODULE STAGE 2 TESTS ===\n";
+    for (const auto& [name, fn] : suite) {
+        try {
+            fn();
+            std::cout << "[PASS] " << name << "\n";
+        } catch (const std::exception& e) {
+            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
+            ++failed;
+        }
+    }
+    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
+    return failed == 0 ? 0 : 1;
+}
+
+```
+
+## File: modules/memory/tests/test_stage1.cpp
+```
+#include "memory/fingerprint_guard.hpp"
+#include "memory/memory_config.hpp"
+#include "memory/template_registry.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace simulacrum::memory;
+
+namespace {
+
+void require(bool cond, const std::string& msg) {
+    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
+}
+
+struct TempDir {
+    std::filesystem::path path;
+    TempDir() {
+        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::temp_directory_path() / ("memory-stage1-" + std::to_string(tick));
+        std::filesystem::create_directories(path);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+void test_builtin_lam_v2_templates_atomic_and_episode() {
+    TemplateRegistry reg;
+    require(reg.load_builtin_lam_v2().ok(), "load_builtin_lam_v2 gagal");
+
+    // 1. atomic.preference -> default scope="global", kind_label="Preferensi", epistemic="user_fact"
+    {
+        auto r = reg.materialize_and_validate("atomic.preference", {
+            {"llm_content", {{"text", "User menyukai jawaban singkat dalam bahasa Indonesia."}}}
+        });
+        require(r.ok(), "materialize atomic.preference gagal: " + r.error_message);
+        require(r.value.metadata["scope"] == "global", "override default scope=global");
+        require(r.value.metadata["domain"] == "Umum", "warisan default domain=Umum");
+        require(r.value.llm_content["kind_label"] == "Preferensi", "override default kind_label");
+        require(r.value.resolved_epistemic == EpistemicLevel::UserFact, "default epistemic user_fact");
+    }
+
+    // 2. atomic.decision -> wajib topic_id (di-override menjadi required=true oleh child)
+    {
+        auto bad = reg.materialize_and_validate("atomic.decision", {
+            {"llm_content", {{"text", "Pakai H-CSR."}}}
+        });
+        require(!bad.ok() && bad.status == MemoryStatus::ErrorValidationFailed,
+                "atomic.decision tanpa topic_id harus gagal validasi");
+
+        auto ok = reg.materialize_and_validate("atomic.decision", {
+            {"metadata",    {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+            {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Pakai H-CSR."}}}
+        });
+        require(ok.ok(), "atomic.decision valid gagal: " + ok.error_message);
+    }
+
+    // 3. episode -> layer=deep, searchable=false, object source_turns, string_array events
+    {
+        const auto* ep_tpl = reg.find("episode");
+        require(ep_tpl != nullptr && ep_tpl->policy.layer == MemoryLayer::Deep &&
+                !ep_tpl->policy.searchable && ep_tpl->policy.id_prefix == "E-",
+                "policy episode harus deep + non-searchable + prefix E-");
+
+        auto r = reg.materialize_and_validate("episode", {
+            {"metadata", {
+                {"topic_id", "T-0001"},
+                {"source_turns", {{"from_turn", 10}, {"to_turn", 22}}}
+            }},
+            {"llm_content", {
+                {"topic_label", "Proyek/LAM"},
+                {"time_label",  "2026-11-16"},
+                {"title",       "Desain Modul Memory"},
+                {"summary",     "Menetapkan H-CSR dan template JSON hierarkis."},
+                {"events",      {"Pilih H-CSR", "Pisah metadata pencarian"}}
+            }}
+        });
+        require(r.ok(), "materialize episode gagal: " + r.error_message);
+        require(r.value.resolved_epistemic == EpistemicLevel::None, "episode non-epistemic");
+
+        // Render opsional untuk episode
+        MemoryRecord rec;
+        rec.system.memory_id        = "E-000001";
+        rec.system.template_id      = "episode";
+        rec.system.storage_group    = "episode";
+        rec.system.layer            = MemoryLayer::Deep;
+        rec.system.lifecycle_status = "active_deep";
+        rec.metadata                = r.value.metadata;
+        rec.llm_content             = r.value.llm_content;
+
+        const std::string rendered = reg.render_record(rec);
+        require(rendered.find("Desain Modul Memory") != std::string::npos, "render judul episode");
+        require(rendered.find("  * Pilih H-CSR") != std::string::npos, "render bullet events");
+    }
+}
+
+void test_custom_hierarchy_and_guards() {
+    TemplateRegistry reg;
+    require(reg.add_definitions_from_json(TemplateRegistry::builtin_lam_v2_json()).ok(), "add builtin");
+
+    // Tambah template custom child yang mewarisi atomic.decision dan menambah member + search_index_field
+    const char* custom_json = R"JSON({
+      "version": 1,
+      "templates": {
+        "atomic.code_decision": {
+          "extends": "atomic.decision",
+          "memory_system": {
+            "search_index_fields": ["+metadata.repo"]
+          },
+          "fields": {
+            "metadata": {
+              "domain": { "default": "Teknis" },
+              "repo":   { "type": "string", "default": "simulacrum", "required": true }
+            }
+          }
+        }
+      }
+    })JSON";
+    require(reg.add_definitions_from_json(custom_json).ok(), "add custom");
+    require(reg.compile().ok(), "compile hierarchy");
+
+    auto mat = reg.materialize_and_validate("atomic.code_decision", {
+        {"metadata",    {{"topic_id", "T-0009"}}},
+        {"llm_content", {{"text", "Gunakan chunk max 256 edge di H-CSR."}}}
+    });
+    require(mat.ok(), "materialize custom child gagal: " + mat.error_message);
+    require(mat.value.metadata["domain"] == "Teknis", "domain ditimpa child");
+    require(mat.value.metadata["repo"] == "simulacrum", "member baru repo terisi default");
+
+    MemoryRecord rec;
+    rec.system.memory_id        = "M-000010";
+    rec.system.template_id      = "atomic.code_decision";
+    rec.system.storage_group    = "decision";
+    rec.system.lifecycle_status = "active";
+    rec.system.epistemic        = mat.value.resolved_epistemic;
+    rec.metadata                = mat.value.metadata;
+    rec.llm_content             = mat.value.llm_content;
+
+    auto smeta = reg.extract_search_metadata("atomic.code_decision", rec);
+    require(smeta["metadata.repo"] == "simulacrum", "incremental +metadata.repo ikut search metadata");
+    require(smeta["metadata.scope"] == "topic", "search metadata warisan tetap ada");
+    require(reg.extract_embed_text("atomic.code_decision", rec) ==
+            "Gunakan chunk max 256 edge di H-CSR.", "embed text");
+
+    // Tolak injeksi zona 'system'
+    auto sys_inj = reg.materialize_and_validate("atomic.code_decision", {
+        {"system",      {{"memory_id", "FAKE"}}},
+        {"metadata",    {{"topic_id", "T-0009"}}},
+        {"llm_content", {{"text", "Halo"}}}
+    });
+    require(!sys_inj.ok() && sys_inj.status == MemoryStatus::ErrorValidationFailed,
+            "injeksi zona system harus ditolak");
+
+    // Tolak instansiasi template abstract
+    auto abs_res = reg.materialize_and_validate("atomic", {
+        {"llm_content", {{"text", "Tidak boleh"}}}
+    });
+    require(!abs_res.ok() && abs_res.status == MemoryStatus::ErrorTemplateAbstract,
+            "template abstract harus ditolak");
+
+    // Tolak siklus pewarisan
+    TemplateRegistry cyc;
+    require(cyc.add_definitions_from_json(R"JSON({
+      "version": 1,
+      "templates": {
+        "a": { "extends": "b", "fields": {} },
+        "b": { "extends": "a", "fields": {} }
+      }
+    })JSON").ok(), "add cycle");
+    require(!cyc.compile().ok(), "siklus pewarisan harus ditolak saat compile()");
+
+    // Tolak konflik tipe field antara Parent dan Child
+    TemplateRegistry bad_type;
+    require(bad_type.add_definitions_from_json(R"JSON({
+      "version": 1,
+      "templates": {
+        "p": { "abstract": true, "fields": { "metadata": { "x": { "type": "string" } } } },
+        "c": { "extends": "p", "fields": { "metadata": { "x": { "type": "int" } } } }
+      }
+    })JSON").ok(), "add bad_type");
+    require(!bad_type.compile().ok(), "perubahan tipe field di child harus ditolak");
+}
+
+void test_fingerprint_guard_security_and_two_phase_rebuild() {
+    TempDir tmp;
+    FingerprintGuard guard(tmp.path.string());
+
+    MemoryConfig cfg;
+    cfg.storage_dir      = tmp.path.string();
+    cfg.vector_precision = VectorPrecisionMode::Float16;
+    cfg.distance_metric  = DistanceMetricMode::Cosine;
+
+    EmbeddingIdentityInfo id1;
+    id1.model_id              = "embeddinggemma-300m";
+    id1.model_version         = "v1;size=1000";
+    id1.dimension             = 768;
+    id1.pooling               = "mean";
+    id1.normalize             = true;
+    id1.preprocessing_version = "p1";
+
+    const std::vector<std::string> groups = {"decision", "fact", "preference"};
+    auto expected1 = FingerprintGuard::build_expected(id1, cfg, groups, 1, "ready");
+
+    // 1. Folder baru -> FreshDirectory
+    require(guard.verify(expected1).state == FingerprintCheckState::FreshDirectory, "fresh dir");
+
+    // 2. Tulis manifest atomik -> Matched
+    require(guard.write_atomic(expected1).ok(), "write_atomic gagal");
+    require(guard.verify(expected1).state == FingerprintCheckState::Matched, "matched");
+
+    // 3. Model / dimensi berubah -> Mismatch
+    EmbeddingIdentityInfo id2 = id1;
+    id2.dimension = 1024;
+    auto expected2 = FingerprintGuard::build_expected(id2, cfg, groups, 1, "ready");
+    auto chk_mis = guard.verify(expected2);
+    require(chk_mis.state == FingerprintCheckState::Mismatch, "dimensi berubah harus Mismatch");
+    require(chk_mis.detail.find("768 != 1024") != std::string::npos, "detail mismatch dimensi");
+
+    // 4. Two-phase rebuild: begin_rebuild -> status InterruptedRebuild bila crash
+    require(guard.begin_rebuild(expected2, 2).ok(), "begin_rebuild");
+    require(guard.verify(expected2).state == FingerprintCheckState::InterruptedRebuild,
+            "status rebuilding harus terdeteksi sebagai InterruptedRebuild");
+    require(guard.finish_rebuild(expected2, 2).ok(), "finish_rebuild");
+    require(guard.verify(expected2).state == FingerprintCheckState::Matched,
+            "setelah finish_rebuild harus Matched");
+
+    // 5. Tampering file -> MissingOrCorrupted (checksum gagal)
+    {
+        std::ifstream in(guard.manifest_path());
+        std::string txt((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto pos = txt.find("1024");
+        require(pos != std::string::npos, "cari 1024");
+        txt.replace(pos, 4, "2048");
+        std::ofstream out(guard.manifest_path(), std::ios::binary | std::ios::trunc);
+        out << txt;
+    }
+    require(guard.verify(expected2).state == FingerprintCheckState::MissingOrCorrupted,
+            "modifikasi ilegal pada manifest harus ditolak checksum");
+
+    // 6. Manifest dihapus padahal search_index/ ada isi -> MissingOrCorrupted
+    std::filesystem::remove(guard.manifest_path());
+    std::filesystem::create_directories(guard.search_index_dir());
+    {
+        std::ofstream dummy(std::filesystem::path(guard.search_index_dir()) / "fact_search.sqlite");
+        dummy << "dummy";
+    }
+    require(guard.verify(expected2).state == FingerprintCheckState::MissingOrCorrupted,
+            "manifest hilang saat search_index/ berisi data harus ditolak");
+}
+
+void test_config_and_full_json_outputs() {
+    auto cfg = parse_memory_config(R"JSON({
+      "memory": {
+        "storage_dir": "/tmp/lam-mem",
+        "fingerprint_policy": "auto_rebuild",
+        "search_index": { "vector_precision": "float16", "distance_metric": "cosine" },
+        "graph_csr": { "partition_nodes": 128, "max_chunk_edges": 256, "merge_threshold_edges": 96 },
+        "lifecycle": { "supersede_archive_depth": 3 }
+      }
+    })JSON");
+    require(cfg.storage_dir == "/tmp/lam-mem", "storage_dir");
+    require(cfg.fingerprint_policy == FingerprintMismatchPolicy::AutoRebuild, "fingerprint_policy");
+
+    MemorySearchResult sres;
+    sres.total_scanned        = 5;
+    sres.searched_groups      = {"decision"};
+    sres.anchor_scope_applied = true;
+    sres.anchor_ids           = {"M-000104"};
+    SearchHit hit;
+    hit.score         = 0.91f;
+    hit.storage_group = "decision";
+    hit.anchor_trace  = AnchorTrace{"M-000104", 1, RelationType::Contradicts, "M-000104"};
+    hit.record.system.memory_id   = "M-000119";
+    hit.record.system.template_id = "atomic.state";
+    sres.hits.push_back(std::move(hit));
+
+    const Json j = sres.to_json();
+    require(j["anchor_scope_applied"] == true, "full json anchor_scope_applied");
+    require(j["hits"][0]["anchor_trace"]["via_relation"] == "contradicts", "full json anchor_trace");
+    require(j["hits"][0]["record"]["system"]["memory_id"] == "M-000119", "full json record.system");
+    require(!can_supersede_epistemic(EpistemicLevel::Hypothesis, EpistemicLevel::UserFact),
+            "hypothesis dilarang supersede user_fact");
+    require(can_supersede_epistemic(EpistemicLevel::UserFact, EpistemicLevel::Hypothesis),
+            "user_fact boleh supersede hypothesis");
+}
+
+} // namespace
+
+int main() {
+    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
+        {"builtin LAM v2 templates (atomic & episode)", test_builtin_lam_v2_templates_atomic_and_episode},
+        {"custom hierarchy, guards, cycle & type check", test_custom_hierarchy_and_guards},
+        {"fingerprint guard security & 2-phase rebuild", test_fingerprint_guard_security_and_two_phase_rebuild},
+        {"memory_config & full JSON output formats",     test_config_and_full_json_outputs},
+    };
+
+    int failed = 0;
+    std::cout << "=== MEMORY MODULE STAGE 1 TESTS ===\n";
+    for (const auto& [name, fn] : suite) {
+        try {
+            fn();
+            std::cout << "[PASS] " << name << "\n";
+        } catch (const std::exception& e) {
+            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
+            ++failed;
+        }
+    }
+    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
+    return failed == 0 ? 0 : 1;
+}
+
+```
+
+## File: modules/memory/tests/test_stage4.cpp
+```
+#include "memory/memory_store.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace simulacrum::memory;
+
+namespace {
+
+void require(bool cond, const std::string& msg) {
+    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
+}
+
+struct TempDir {
+    std::filesystem::path path;
+    TempDir() {
+        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::absolute(std::filesystem::temp_directory_path()) /
+               ("memory-stage4-" + std::to_string(tick));
+        std::filesystem::create_directories(path);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+// MockEmbedder deterministik 6 dimensi untuk menguji seluruh alur MemoryStore tanpa GGUF
+class MockMemoryEmbedder : public MemoryEmbeddingAdapter {
+public:
+    std::string model_id = "mock-embed-v1";
+    int32_t     dim      = 6;
+
+    bool initialize(const std::string&) override { ready_ = true; return true; }
+    bool ready() const override { return ready_; }
+    int32_t dimension() const override { return dim; }
+
+    EmbeddingIdentityInfo identity() const override {
+        EmbeddingIdentityInfo info;
+        info.model_id              = model_id;
+        info.model_version         = "v1";
+        info.dimension             = dim;
+        info.pooling               = "mean";
+        info.normalize             = true;
+        info.preprocessing_version = "mock-pre-v1";
+        return info;
+    }
+
+    std::vector<float> embed(const std::string& text) override {
+        if (!ready_) return {};
+        std::string t = text;
+        for (char& c : t) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+        }
+        static const std::vector<std::vector<std::string>> kw = {
+            {"konteks", "8192", "4096", "jendela"},       // dim 0: LAM context
+            {"h-csr", "graf", "chunk", "asosiasi"},       // dim 1: graph H-CSR
+            {"rag", "sqlite", "mlock", "ram"},            // dim 2: rag-store
+            {"bahasa", "indonesia", "ringkas", "suka"},   // dim 3: preference
+            {"konflik", "batas", "optimal", "giliran"},   // dim 4: conflict / state
+            {"dokumen", "sumber", "lazy"}                 // dim 5: doc_anchor
+        };
+        std::vector<float> v(static_cast<size_t>(dim), 0.05f);
+        for (size_t d = 0; d < std::min<size_t>(kw.size(), v.size()); ++d) {
+            for (const auto& k : kw[d]) {
+                if (t.find(k) != std::string::npos) v[d] += 1.0f;
+            }
+        }
+        float norm = 0.0f;
+        for (float x : v) norm += x * x;
+        norm = std::sqrt(norm);
+        for (float& x : v) x /= norm;
+        return v;
+    }
+
+private:
+    bool ready_ = true;
+};
+
+void test_full_crud_overwrite_supersede_epistemic_and_episode_retention() {
+    TempDir tmp;
+    auto embedder = std::make_shared<MockMemoryEmbedder>();
+
+    MemoryConfig cfg;
+    cfg.storage_dir               = tmp.path.string();
+    cfg.supersede_archive_depth   = 2; // depth > 2 otomatis jadi archived
+    cfg.enforce_epistemic_guard   = true;
+    cfg.auto_archive_orphan_episodes = true;
+
+    MemoryStore store;
+    require(store.open(cfg, embedder).ok(), "open MemoryStore");
+
+    // 1. Tambah Episode (Lapisan Dalam, non-searchable, prefix E-)
+    auto ep_res = store.add("episode", {
+        {"metadata", {
+            {"topic_id", "T-0001"},
+            {"source_turns", {{"from_turn", 1}, {"to_turn", 12}}}
+        }},
+        {"llm_content", {
+            {"topic_label", "Proyek/LAM"},
+            {"time_label",  "2026-11-16"},
+            {"title",       "Penetapan Desain LAM v2"},
+            {"summary",     "Pindah ke satu konteks dan graf H-CSR."},
+            {"events",      {"Tetapkan satu konteks", "Tetapkan H-CSR"}}
+        }}
+    });
+    require(ep_res.ok() && ep_res.value.system.memory_id == "E-000001", "add episode");
+    require(ep_res.value.system.layer == MemoryLayer::Deep, "episode layer deep");
+
+    // 2. Tambah Atomic Decision yang merujuk Episode asal (auto-link OriginEpisode ke H-CSR!)
+    auto d1_res = store.add("atomic.decision", {
+        {"metadata", {
+            {"topic_id", "T-0001"},
+            {"domain", "Proyek"},
+            {"origin_episode_id", "E-000001"}
+        }},
+        {"llm_content", {
+            {"topic_label", "Proyek/LAM"},
+            {"text", "LAM v2 memakai konteks 8192 dengan soft budget 4096."}
+        }}
+    });
+    require(d1_res.ok() && d1_res.value.system.memory_id == "M-000001", "add atomic.decision");
+    require(d1_res.value.system.epistemic == EpistemicLevel::UserFact, "default user_fact");
+
+    // 3. Proteksi Epistemik: hypothesis dilarang meng-supersede user_fact!
+    auto bad_sup = store.supersede("M-000001", {
+        {"epistemic", "hypothesis"},
+        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Mungkin konteks cukup 2048."}}}
+    });
+    require(!bad_sup.ok() && bad_sup.status == MemoryStatus::ErrorEpistemicViolation,
+            "hypothesis tidak boleh supersede user_fact");
+
+    // 4. Supersede sah (user_fact -> user_fact) sebanyak 3 generasi -> generasi 1 auto-archived (> depth 2)
+    auto s1 = store.supersede("M-000001", {
+        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM v2 revisi 1: konteks 8192."}}}
+    });
+    require(s1.ok() && s1.value.superseded_record.system.lifecycle_status == "superseded" &&
+            s1.value.superseded_record.system.supersede_depth == 1,
+            "supersede gen 1");
+    // Episode E-000001 kehilangan satu-satunya Atomic aktif yang merujuknya -> otomatis archived_cold!
+    require(s1.value.archived_episode_ids.size() == 1 && s1.value.archived_episode_ids[0] == "E-000001",
+            "episode yatim harus otomatis turun ke archived_cold");
+
+    auto s2 = store.supersede(s1.value.new_record.system.memory_id, {
+        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM v2 revisi 2: konteks 8192."}}}
+    });
+    require(s2.ok(), "supersede gen 2");
+
+    auto s3 = store.supersede(s2.value.new_record.system.memory_id, {
+        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM v2 revisi 3: konteks 8192."}}}
+    });
+    require(s3.ok(), "supersede gen 3");
+    require(!s3.value.auto_archived_ids.empty() && s3.value.auto_archived_ids[0] == "M-000001",
+            "M-000001 (depth=3 > 2) harus otomatis menjadi archived");
+
+    // Cek rantai supersede penuh
+    auto chain = store.get_supersede_chain(s3.value.new_record.system.memory_id, 5);
+    require(chain.ok() && chain.value.nodes.size() == 3, "rantai supersede berisi 3 generasi lama");
+
+    // 5. Overwrite in-place pindah shard (decision -> fact)
+    const std::string latest_id = s3.value.new_record.system.memory_id;
+    auto ov = store.overwrite(latest_id, {
+        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Fakta konteks 8192 final."}}}
+    }, "atomic.fact");
+    require(ov.ok() && ov.value.system.storage_group == "fact", "overwrite pindah shard ke fact");
+    require(store.locate(latest_id).value.storage_group == "fact", "locator terupdate ke fact");
+}
+
+void test_anchor_scoped_search_and_conflicts() {
+    TempDir tmp;
+    auto embedder = std::make_shared<MockMemoryEmbedder>();
+
+    MemoryConfig cfg;
+    cfg.storage_dir = tmp.path.string();
+    MemoryStore store;
+    require(store.open(cfg, embedder).ok(), "open store");
+
+    // Anchor utama: Keputusan LAM
+    auto m_anchor = store.add("atomic.decision", {
+        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM memakai konteks 8192 dan graf H-CSR."}}}
+    }).value;
+
+    // Memori terasosiasi #1 (Contradicts)
+    auto m_conflict = store.add("atomic.state", {
+        {"epistemic", "hypothesis"},
+        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
+        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Batas optimal jendela kerja mungkin 6 giliran."}}}
+    }).value;
+
+    // Memori terasosiasi #2 (DependsOn)
+    auto m_dep = store.add("atomic.doc_anchor", {
+        {"metadata", {
+            {"topic_id", "T-0001"},
+            {"domain", "Proyek"},
+            {"doc_ref", {{"document_id", "D-001"}, {"section_id", "S-02"}}}
+        }},
+        {"llm_content", {
+            {"topic_label", "Proyek/rag-store"},
+            {"source_hint", "Dokumen rag-store — Lazy Persistence"},
+            {"text", "Menjelaskan batas RAM dan mlock SQLite rag-store."}
+        }}
+    }).value;
+
+    // Memori TIDAK terasosiasi (meski secara vektor sangat mirip dengan query "konteks 8192"!)
+    auto m_unrelated = store.add("atomic.fact", {
+        {"metadata", {{"topic_id", "T-9999"}, {"domain", "Lain"}}},
+        {"llm_content", {{"topic_label", "Lain/X"}, {"text", "Proyek lain juga memakai konteks 8192 dan jendela 4096."}}}
+    }).value;
+    (void)m_unrelated;
+
+    // Tautkan graf H-CSR
+    require(store.link(m_anchor.system.memory_id, m_conflict.system.memory_id, RelationType::Contradicts).ok(), "link conflict");
+    require(store.link(m_anchor.system.memory_id, m_dep.system.memory_id, RelationType::DependsOn).ok(), "link dep");
+
+    // Pastikan has_conflict otomatis aktif di kedua sisi!
+    require(store.get(m_anchor.system.memory_id).value.system.has_conflict, "anchor has_conflict=true");
+    require(store.get(m_conflict.system.memory_id).value.system.has_conflict, "conflict peer has_conflict=true");
+
+    // 1. Anchor-Scoped Semantic Search: cari "rag-store mlock" HANYA di asosiasi m_anchor
+    MemorySearchQuery q;
+    q.top_k = 5;
+    q.anchor_scope.anchor_ids = {m_anchor.system.memory_id};
+    q.anchor_scope.max_hops   = 1;
+
+    auto res = store.search("rag-store mlock SQLite", q);
+    require(res.ok() && res.value.anchor_scope_applied, "anchor_scope_applied=true");
+    require(res.value.hits.size() == 2, "hanya 2 memori terasosiasi yang boleh muncul (m_unrelated terisolasi!)");
+    require(res.value.hits[0].record.system.memory_id == m_dep.system.memory_id,
+            "m_dep (doc_anchor rag-store) harus ranking #1");
+    require(res.value.hits[0].anchor_trace.has_value() &&
+            res.value.hits[0].anchor_trace->via_relation == RelationType::DependsOn &&
+            res.value.hits[0].anchor_trace->anchor_id == m_anchor.system.memory_id,
+            "anchor_trace lengkap di output penuh");
+
+    // 2. Anchor-Scoped dengan filter relasi hanya Contradicts
+    q.anchor_scope.relations = {RelationType::Contradicts};
+    auto res_c = store.search_by_anchor(q);
+    require(res_c.ok() && res_c.value.hits.size() == 1 &&
+            res_c.value.hits[0].record.system.memory_id == m_conflict.system.memory_id,
+            "search_by_anchor filter Contradicts hanya mengembalikan lawan konflik");
+
+    // 3. Hard remove lawan konflik -> flag has_conflict pada m_anchor otomatis kembali false!
+    auto rm = store.remove(m_conflict.system.memory_id);
+    require(rm.ok() && rm.value.removed_edges_count == 1, "remove membersihkan edge H-CSR");
+    require(!store.get(m_anchor.system.memory_id).value.system.has_conflict,
+            "has_conflict anchor otomatis kembali false setelah lawan dihapus");
+}
+
+void test_fingerprint_mismatch_reject_and_auto_rebuild() {
+    TempDir tmp;
+    MemoryConfig cfg;
+    cfg.storage_dir        = tmp.path.string();
+    cfg.fingerprint_policy = FingerprintMismatchPolicy::Reject;
+
+    auto emb_v1 = std::make_shared<MockMemoryEmbedder>();
+    emb_v1->model_id = "embed-model-v1";
+    emb_v1->dim      = 6;
+
+    std::string saved_id;
+    {
+        MemoryStore s;
+        require(s.open(cfg, emb_v1).ok(), "open v1");
+        auto r = s.add("atomic.preference", {
+            {"llm_content", {{"text", "User suka penjelasan ringkas bahasa Indonesia."}}}
+        });
+        require(r.ok(), "add preference");
+        saved_id = r.value.system.memory_id;
+        require(s.flush().ok(), "flush v1");
+    }
+
+    // Ganti model embedding (model_id & dimensi berubah!)
+    auto emb_v2 = std::make_shared<MockMemoryEmbedder>();
+    emb_v2->model_id = "embed-model-v2";
+    emb_v2->dim      = 8;
+
+    // 1. Policy Reject -> gagal cepat saat open()!
+    {
+        MemoryStore s;
+        auto r = s.open(cfg, emb_v2);
+        require(!r.ok() && r.status == MemoryStatus::ErrorEmbeddingMismatch,
+                "policy Reject harus menolak model embedding baru saat open()");
+    }
+
+    // 2. Policy AutoRebuild -> otomatis membersihkan search_index/ & re-embed semua memori aktif!
+    {
+        cfg.fingerprint_policy = FingerprintMismatchPolicy::AutoRebuild;
+        MemoryStore s;
+        auto r = s.open(cfg, emb_v2);
+        require(r.ok(), "policy AutoRebuild harus sukses: " + r.error_message);
+
+        auto sr = s.search("bahasa Indonesia ringkas");
+        require(sr.ok() && sr.value.hits.size() == 1 &&
+                sr.value.hits[0].record.system.memory_id == saved_id,
+                "memori tetap dapat dicari setelah AutoRebuild ke ruang embedding 8-dim baru");
+    }
+}
+
+} // namespace
+
+int main() {
+    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
+        {"CRUD, overwrite, supersede depth N, epistemic guard, & episode retention",
+         test_full_crud_overwrite_supersede_epistemic_and_episode_retention},
+        {"Anchor-Scoped search (semantic & filter), H-CSR trace, & conflict sync",
+         test_anchor_scoped_search_and_conflicts},
+        {"Centralized fingerprint security: Reject & AutoRebuild across model switch",
+         test_fingerprint_mismatch_reject_and_auto_rebuild},
+    };
+
+    int failed = 0;
+    std::cout << "=== MEMORY MODULE STAGE 4 END-TO-END TESTS ===\n";
+    for (const auto& [name, fn] : suite) {
+        try {
+            fn();
+            std::cout << "[PASS] " << name << "\n";
+        } catch (const std::exception& e) {
+            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
+            ++failed;
+        }
+    }
+    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
+    return failed == 0 ? 0 : 1;
+}
+
+```
+
 ## File: modules/memory/src/memory_store.cpp
 ```
 #include "memory/memory_store.hpp"
@@ -1848,1067 +2912,1111 @@ MemoryStats  MemoryStore::stats() const { return impl_->stats(); }
 
 ```
 
-## File: modules/memory/tests/test_stage1.cpp
+## File: modules/memory/include/memory/template_registry.hpp
 ```
-#include "memory/fingerprint_guard.hpp"
-#include "memory/memory_config.hpp"
-#include "memory/template_registry.hpp"
+#pragma once
 
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <functional>
-#include <iostream>
-#include <stdexcept>
+#include "memory/memory_status.hpp"
+#include "memory/memory_types.hpp"
+
+#include <cstddef>
+#include <map>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
-using namespace simulacrum::memory;
+namespace simulacrum::memory {
 
-namespace {
-
-void require(bool cond, const std::string& msg) {
-    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
-}
-
-struct TempDir {
-    std::filesystem::path path;
-    TempDir() {
-        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
-        path = std::filesystem::temp_directory_path() / ("memory-stage1-" + std::to_string(tick));
-        std::filesystem::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+enum class FieldType : uint8_t {
+    String,
+    Int,
+    Float,
+    Bool,
+    Enum,
+    StringArray,
+    IntArray,
+    Object
 };
 
-void test_builtin_lam_v2_templates_atomic_and_episode() {
-    TemplateRegistry reg;
-    require(reg.load_builtin_lam_v2().ok(), "load_builtin_lam_v2 gagal");
+const char* field_type_name(FieldType t);
+bool        parse_field_type(const std::string& s, FieldType& out);
 
-    // 1. atomic.preference -> default scope="global", kind_label="Preferensi", epistemic="user_fact"
-    {
-        auto r = reg.materialize_and_validate("atomic.preference", {
-            {"llm_content", {{"text", "User menyukai jawaban singkat dalam bahasa Indonesia."}}}
-        });
-        require(r.ok(), "materialize atomic.preference gagal: " + r.error_message);
-        require(r.value.metadata["scope"] == "global", "override default scope=global");
-        require(r.value.metadata["domain"] == "Umum", "warisan default domain=Umum");
-        require(r.value.llm_content["kind_label"] == "Preferensi", "override default kind_label");
-        require(r.value.resolved_epistemic == EpistemicLevel::UserFact, "default epistemic user_fact");
-    }
+struct FieldSpec {
+    FieldType                type       = FieldType::String;
+    bool                     required   = false;
+    bool                     nullable   = false;
+    bool                     has_default = false;
+    Json                     default_value;
+    std::vector<std::string> enum_values;
+    std::optional<size_t>    min_length;
+    std::optional<size_t>    max_length;
+    std::optional<double>    min_number;
+    std::optional<double>    max_number;
+    // Sub-properti rekursif untuk type == Object
+    std::map<std::string, FieldSpec> properties;
+};
 
-    // 2. atomic.decision -> wajib topic_id (di-override menjadi required=true oleh child)
-    {
-        auto bad = reg.materialize_and_validate("atomic.decision", {
-            {"llm_content", {{"text", "Pakai H-CSR."}}}
-        });
-        require(!bad.ok() && bad.status == MemoryStatus::ErrorValidationFailed,
-                "atomic.decision tanpa topic_id harus gagal validasi");
+// Bagian definisi template yang terikat ke mekanisme internal modules/memory
+struct MemorySystemPolicy {
+    MemoryLayer              layer             = MemoryLayer::Surface;
+    bool                     searchable        = true;
+    std::string              id_prefix         = "M-";
+    std::string              storage_group     = "general";
+    std::vector<std::string> allowed_statuses  = {"active", "superseded", "archived"};
+    std::string              default_status    = "active";
+    bool                     epistemic_enabled = true;
+    EpistemicLevel           default_epistemic = EpistemicLevel::Observation;
+    bool                     allow_extra_fields = false;
+    std::vector<std::string> embed_fields;
+    std::vector<std::string> search_index_fields;
+};
 
-        auto ok = reg.materialize_and_validate("atomic.decision", {
-            {"metadata",    {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-            {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Pakai H-CSR."}}}
-        });
-        require(ok.ok(), "atomic.decision valid gagal: " + ok.error_message);
-    }
-
-    // 3. episode -> layer=deep, searchable=false, object source_turns, string_array events
-    {
-        const auto* ep_tpl = reg.find("episode");
-        require(ep_tpl != nullptr && ep_tpl->policy.layer == MemoryLayer::Deep &&
-                !ep_tpl->policy.searchable && ep_tpl->policy.id_prefix == "E-",
-                "policy episode harus deep + non-searchable + prefix E-");
-
-        auto r = reg.materialize_and_validate("episode", {
-            {"metadata", {
-                {"topic_id", "T-0001"},
-                {"source_turns", {{"from_turn", 10}, {"to_turn", 22}}}
-            }},
-            {"llm_content", {
-                {"topic_label", "Proyek/LAM"},
-                {"time_label",  "2026-11-16"},
-                {"title",       "Desain Modul Memory"},
-                {"summary",     "Menetapkan H-CSR dan template JSON hierarkis."},
-                {"events",      {"Pilih H-CSR", "Pisah metadata pencarian"}}
-            }}
-        });
-        require(r.ok(), "materialize episode gagal: " + r.error_message);
-        require(r.value.resolved_epistemic == EpistemicLevel::None, "episode non-epistemic");
-
-        // Render opsional untuk episode
-        MemoryRecord rec;
-        rec.system.memory_id        = "E-000001";
-        rec.system.template_id      = "episode";
-        rec.system.storage_group    = "episode";
-        rec.system.layer            = MemoryLayer::Deep;
-        rec.system.lifecycle_status = "active_deep";
-        rec.metadata                = r.value.metadata;
-        rec.llm_content             = r.value.llm_content;
-
-        const std::string rendered = reg.render_record(rec);
-        require(rendered.find("Desain Modul Memory") != std::string::npos, "render judul episode");
-        require(rendered.find("  * Pilih H-CSR") != std::string::npos, "render bullet events");
-    }
-}
-
-void test_custom_hierarchy_and_guards() {
-    TemplateRegistry reg;
-    require(reg.add_definitions_from_json(TemplateRegistry::builtin_lam_v2_json()).ok(), "add builtin");
-
-    // Tambah template custom child yang mewarisi atomic.decision dan menambah member + search_index_field
-    const char* custom_json = R"JSON({
-      "version": 1,
-      "templates": {
-        "atomic.code_decision": {
-          "extends": "atomic.decision",
-          "memory_system": {
-            "search_index_fields": ["+metadata.repo"]
-          },
-          "fields": {
-            "metadata": {
-              "domain": { "default": "Teknis" },
-              "repo":   { "type": "string", "default": "simulacrum", "required": true }
-            }
-          }
-        }
-      }
-    })JSON";
-    require(reg.add_definitions_from_json(custom_json).ok(), "add custom");
-    require(reg.compile().ok(), "compile hierarchy");
-
-    auto mat = reg.materialize_and_validate("atomic.code_decision", {
-        {"metadata",    {{"topic_id", "T-0009"}}},
-        {"llm_content", {{"text", "Gunakan chunk max 256 edge di H-CSR."}}}
-    });
-    require(mat.ok(), "materialize custom child gagal: " + mat.error_message);
-    require(mat.value.metadata["domain"] == "Teknis", "domain ditimpa child");
-    require(mat.value.metadata["repo"] == "simulacrum", "member baru repo terisi default");
-
-    MemoryRecord rec;
-    rec.system.memory_id        = "M-000010";
-    rec.system.template_id      = "atomic.code_decision";
-    rec.system.storage_group    = "decision";
-    rec.system.lifecycle_status = "active";
-    rec.system.epistemic        = mat.value.resolved_epistemic;
-    rec.metadata                = mat.value.metadata;
-    rec.llm_content             = mat.value.llm_content;
-
-    auto smeta = reg.extract_search_metadata("atomic.code_decision", rec);
-    require(smeta["metadata.repo"] == "simulacrum", "incremental +metadata.repo ikut search metadata");
-    require(smeta["metadata.scope"] == "topic", "search metadata warisan tetap ada");
-    require(reg.extract_embed_text("atomic.code_decision", rec) ==
-            "Gunakan chunk max 256 edge di H-CSR.", "embed text");
-
-    // Tolak injeksi zona 'system'
-    auto sys_inj = reg.materialize_and_validate("atomic.code_decision", {
-        {"system",      {{"memory_id", "FAKE"}}},
-        {"metadata",    {{"topic_id", "T-0009"}}},
-        {"llm_content", {{"text", "Halo"}}}
-    });
-    require(!sys_inj.ok() && sys_inj.status == MemoryStatus::ErrorValidationFailed,
-            "injeksi zona system harus ditolak");
-
-    // Tolak instansiasi template abstract
-    auto abs_res = reg.materialize_and_validate("atomic", {
-        {"llm_content", {{"text", "Tidak boleh"}}}
-    });
-    require(!abs_res.ok() && abs_res.status == MemoryStatus::ErrorTemplateAbstract,
-            "template abstract harus ditolak");
-
-    // Tolak siklus pewarisan
-    TemplateRegistry cyc;
-    require(cyc.add_definitions_from_json(R"JSON({
-      "version": 1,
-      "templates": {
-        "a": { "extends": "b", "fields": {} },
-        "b": { "extends": "a", "fields": {} }
-      }
-    })JSON").ok(), "add cycle");
-    require(!cyc.compile().ok(), "siklus pewarisan harus ditolak saat compile()");
-
-    // Tolak konflik tipe field antara Parent dan Child
-    TemplateRegistry bad_type;
-    require(bad_type.add_definitions_from_json(R"JSON({
-      "version": 1,
-      "templates": {
-        "p": { "abstract": true, "fields": { "metadata": { "x": { "type": "string" } } } },
-        "c": { "extends": "p", "fields": { "metadata": { "x": { "type": "int" } } } }
-      }
-    })JSON").ok(), "add bad_type");
-    require(!bad_type.compile().ok(), "perubahan tipe field di child harus ditolak");
-}
-
-void test_fingerprint_guard_security_and_two_phase_rebuild() {
-    TempDir tmp;
-    FingerprintGuard guard(tmp.path.string());
-
-    MemoryConfig cfg;
-    cfg.storage_dir      = tmp.path.string();
-    cfg.vector_precision = VectorPrecisionMode::Float16;
-    cfg.distance_metric  = DistanceMetricMode::Cosine;
-
-    EmbeddingIdentityInfo id1;
-    id1.model_id              = "embeddinggemma-300m";
-    id1.model_version         = "v1;size=1000";
-    id1.dimension             = 768;
-    id1.pooling               = "mean";
-    id1.normalize             = true;
-    id1.preprocessing_version = "p1";
-
-    const std::vector<std::string> groups = {"decision", "fact", "preference"};
-    auto expected1 = FingerprintGuard::build_expected(id1, cfg, groups, 1, "ready");
-
-    // 1. Folder baru -> FreshDirectory
-    require(guard.verify(expected1).state == FingerprintCheckState::FreshDirectory, "fresh dir");
-
-    // 2. Tulis manifest atomik -> Matched
-    require(guard.write_atomic(expected1).ok(), "write_atomic gagal");
-    require(guard.verify(expected1).state == FingerprintCheckState::Matched, "matched");
-
-    // 3. Model / dimensi berubah -> Mismatch
-    EmbeddingIdentityInfo id2 = id1;
-    id2.dimension = 1024;
-    auto expected2 = FingerprintGuard::build_expected(id2, cfg, groups, 1, "ready");
-    auto chk_mis = guard.verify(expected2);
-    require(chk_mis.state == FingerprintCheckState::Mismatch, "dimensi berubah harus Mismatch");
-    require(chk_mis.detail.find("768 != 1024") != std::string::npos, "detail mismatch dimensi");
-
-    // 4. Two-phase rebuild: begin_rebuild -> status InterruptedRebuild bila crash
-    require(guard.begin_rebuild(expected2, 2).ok(), "begin_rebuild");
-    require(guard.verify(expected2).state == FingerprintCheckState::InterruptedRebuild,
-            "status rebuilding harus terdeteksi sebagai InterruptedRebuild");
-    require(guard.finish_rebuild(expected2, 2).ok(), "finish_rebuild");
-    require(guard.verify(expected2).state == FingerprintCheckState::Matched,
-            "setelah finish_rebuild harus Matched");
-
-    // 5. Tampering file -> MissingOrCorrupted (checksum gagal)
-    {
-        std::ifstream in(guard.manifest_path());
-        std::string txt((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        auto pos = txt.find("1024");
-        require(pos != std::string::npos, "cari 1024");
-        txt.replace(pos, 4, "2048");
-        std::ofstream out(guard.manifest_path(), std::ios::binary | std::ios::trunc);
-        out << txt;
-    }
-    require(guard.verify(expected2).state == FingerprintCheckState::MissingOrCorrupted,
-            "modifikasi ilegal pada manifest harus ditolak checksum");
-
-    // 6. Manifest dihapus padahal search_index/ ada isi -> MissingOrCorrupted
-    std::filesystem::remove(guard.manifest_path());
-    std::filesystem::create_directories(guard.search_index_dir());
-    {
-        std::ofstream dummy(std::filesystem::path(guard.search_index_dir()) / "fact_search.sqlite");
-        dummy << "dummy";
-    }
-    require(guard.verify(expected2).state == FingerprintCheckState::MissingOrCorrupted,
-            "manifest hilang saat search_index/ berisi data harus ditolak");
-}
-
-void test_config_and_full_json_outputs() {
-    auto cfg = parse_memory_config(R"JSON({
-      "memory": {
-        "storage_dir": "/tmp/lam-mem",
-        "fingerprint_policy": "auto_rebuild",
-        "search_index": { "vector_precision": "float16", "distance_metric": "cosine" },
-        "graph_csr": { "partition_nodes": 128, "max_chunk_edges": 256, "merge_threshold_edges": 96 },
-        "lifecycle": { "supersede_archive_depth": 3 }
-      }
-    })JSON");
-    require(cfg.storage_dir == "/tmp/lam-mem", "storage_dir");
-    require(cfg.fingerprint_policy == FingerprintMismatchPolicy::AutoRebuild, "fingerprint_policy");
-
-    MemorySearchResult sres;
-    sres.total_scanned        = 5;
-    sres.searched_groups      = {"decision"};
-    sres.anchor_scope_applied = true;
-    sres.anchor_ids           = {"M-000104"};
-    SearchHit hit;
-    hit.score         = 0.91f;
-    hit.storage_group = "decision";
-    hit.anchor_trace  = AnchorTrace{"M-000104", 1, RelationType::Contradicts, "M-000104"};
-    hit.record.system.memory_id   = "M-000119";
-    hit.record.system.template_id = "atomic.state";
-    sres.hits.push_back(std::move(hit));
-
-    const Json j = sres.to_json();
-    require(j["anchor_scope_applied"] == true, "full json anchor_scope_applied");
-    require(j["hits"][0]["anchor_trace"]["via_relation"] == "contradicts", "full json anchor_trace");
-    require(j["hits"][0]["record"]["system"]["memory_id"] == "M-000119", "full json record.system");
-    require(!can_supersede_epistemic(EpistemicLevel::Hypothesis, EpistemicLevel::UserFact),
-            "hypothesis dilarang supersede user_fact");
-    require(can_supersede_epistemic(EpistemicLevel::UserFact, EpistemicLevel::Hypothesis),
-            "user_fact boleh supersede hypothesis");
-}
-
-} // namespace
-
-int main() {
-    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
-        {"builtin LAM v2 templates (atomic & episode)", test_builtin_lam_v2_templates_atomic_and_episode},
-        {"custom hierarchy, guards, cycle & type check", test_custom_hierarchy_and_guards},
-        {"fingerprint guard security & 2-phase rebuild", test_fingerprint_guard_security_and_two_phase_rebuild},
-        {"memory_config & full JSON output formats",     test_config_and_full_json_outputs},
+struct RenderSpec {
+    std::string item_template;
+    std::map<std::string, std::string> epistemic_labels = {
+        {"user_fact",   "Fakta User"},
+        {"observation", "Observasi"},
+        {"hypothesis",  "Hipotesis"}
     };
-
-    int failed = 0;
-    std::cout << "=== MEMORY MODULE STAGE 1 TESTS ===\n";
-    for (const auto& [name, fn] : suite) {
-        try {
-            fn();
-            std::cout << "[PASS] " << name << "\n";
-        } catch (const std::exception& e) {
-            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
-            ++failed;
-        }
-    }
-    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
-    return failed == 0 ? 0 : 1;
-}
-
-```
-
-## File: modules/memory/tests/test_stage2.cpp
-```
-#include "memory/template_registry.hpp"
-#include "storage/main_coordinator_db.hpp"
-#include "storage/search_index_manager.hpp"
-#include "storage/shard_store_manager.hpp"
-
-#include <chrono>
-#include <filesystem>
-#include <functional>
-#include <iostream>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
-using namespace simulacrum::memory;
-
-namespace {
-
-void require(bool cond, const std::string& msg) {
-    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
-}
-
-struct TempDir {
-    std::filesystem::path path;
-    TempDir() {
-        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
-        path = std::filesystem::absolute(std::filesystem::temp_directory_path()) /
-               ("memory-stage2-" + std::to_string(tick));
-        std::filesystem::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+    std::string conflict_badge = " | !KONFLIK";
 };
 
-void test_coordinator_ids_and_locations() {
-    TempDir tmp;
-    MemoryConfig cfg;
-    cfg.storage_dir = tmp.path.string();
-
-    MainCoordinatorDB db;
-    require(db.open((tmp.path / "memory_main.sqlite").string(), cfg).ok(), "open coordinator");
-
-    std::string m1, m2, e1;
-    uint32_t n1 = 0, n2 = 0, n3 = 0;
-    require(db.allocate_ids("M-", m1, n1).ok(), "alloc M- 1");
-    require(db.allocate_ids("M-", m2, n2).ok(), "alloc M- 2");
-    require(db.allocate_ids("E-", e1, n3).ok(), "alloc E- 1");
-
-    require(m1 == "M-000001" && m2 == "M-000002" && e1 == "E-000001", "prefix ID monotonik");
-    require(n1 == 1 && n2 == 2 && n3 == 3, "node_id global padat & berurutan");
-
-    MemoryLocation loc;
-    loc.memory_id        = m1;
-    loc.node_id          = n1;
-    loc.template_id      = "atomic.decision";
-    loc.storage_group    = "decision";
-    loc.layer            = MemoryLayer::Surface;
-    loc.searchable       = true;
-    loc.lifecycle_status = "active";
-    loc.epistemic        = EpistemicLevel::UserFact;
-    loc.updated_at       = 1000;
-    require(db.upsert_location(loc).ok(), "upsert location");
-
-    auto found = db.find_location(m1);
-    require(found.ok() && found.value.storage_group == "decision" && found.value.node_id == 1,
-            "find_location O(1)");
-    auto by_node = db.find_location_by_node_id(1);
-    require(by_node.ok() && by_node.value.memory_id == m1, "find_location_by_node_id");
-
-    require(db.update_status(m1, "superseded", 1, 2000).ok(), "update_status");
-    require(db.set_has_conflict(m1, true, 2001).ok(), "set_has_conflict");
-    auto updated = db.find_location(m1);
-    require(updated.ok() && updated.value.lifecycle_status == "superseded" &&
-            updated.value.supersede_depth == 1 && updated.value.has_conflict,
-            "status & conflict terupdate");
-
-    MemoryStats st;
-    require(db.fill_stats(st).ok(), "fill_stats");
-    require(st.total_records == 1 && st.superseded_count == 1 && st.count_by_group["decision"] == 1,
-            "stats lokasi akurat");
-}
-
-void test_shard_store_multi_db_and_move() {
-    TempDir tmp;
-    MemoryConfig cfg;
-    cfg.storage_dir = tmp.path.string();
-
-    ShardStoreManager shards;
-    require(shards.open((tmp.path / "shards").string(), cfg).ok(), "open shards");
-
-    MemoryRecord r1;
-    r1.system.memory_id        = "M-000001";
-    r1.system.node_id          = 1;
-    r1.system.template_id      = "atomic.decision";
-    r1.system.storage_group    = "decision";
-    r1.system.lifecycle_status = "active";
-    r1.system.epistemic        = EpistemicLevel::UserFact;
-    r1.metadata                = {{"scope", "topic"}, {"topic_id", "T-0001"}};
-    r1.llm_content             = {{"kind_label", "Keputusan"}, {"text", "Pakai H-CSR."}};
-
-    MemoryRecord ep;
-    ep.system.memory_id        = "E-000001";
-    ep.system.node_id          = 2;
-    ep.system.template_id      = "episode";
-    ep.system.storage_group    = "episode";
-    ep.system.layer            = MemoryLayer::Deep;
-    ep.system.lifecycle_status = "active_deep";
-    ep.metadata                = {{"topic_id", "T-0001"}, {"source_turns", {{"from_turn", 1}, {"to_turn", 8}}}};
-    ep.llm_content             = {{"title", "Kickoff"}, {"summary", "Bahasan awal"}, {"events", {"A", "B"}}};
-
-    require(shards.put_record("decision", r1).ok(), "put decision");
-    require(shards.put_record("episode", ep).ok(), "put episode");
-
-    // Pastikan file terpisah benar-benar terbentuk per kelompok jenis
-    require(std::filesystem::is_regular_file(shards.shard_file_path("decision")), "decision.sqlite ada");
-    require(std::filesystem::is_regular_file(shards.shard_file_path("episode")), "episode.sqlite ada");
-
-    auto g1 = shards.get_record("decision", "M-000001");
-    require(g1.ok() && g1.value.llm_content["text"] == "Pakai H-CSR.", "get decision");
-
-    auto gep = shards.get_record("episode", "E-000001");
-    require(gep.ok() && gep.value.metadata["source_turns"]["to_turn"] == 8, "get episode object");
-
-    // Pindahkan M-000001 dari decision -> fact (mis. overwrite mengubah template)
-    r1.system.template_id   = "atomic.fact";
-    r1.system.storage_group = "fact";
-    require(shards.move_record("decision", "fact", r1).ok(), "move_record");
-    require(!shards.get_record("decision", "M-000001").ok(), "hilang dari shard lama");
-    require(shards.get_record("fact", "M-000001").ok(), "tersimpan di shard baru");
-}
-
-void test_search_index_separation_and_scoped_scoring() {
-    TempDir tmp;
-    MemoryConfig cfg;
-    cfg.storage_dir                = tmp.path.string();
-    cfg.vector_precision           = VectorPrecisionMode::Float16;
-    cfg.distance_metric            = DistanceMetricMode::Cosine;
-    cfg.search_total_ram_bytes     = 16 * 1024 * 1024;
-    cfg.search_per_group_ram_bytes = 4 * 1024 * 1024;
-
-    SearchIndexManager sim;
-    require(sim.open((tmp.path / "search_index").string(), cfg, 4).ok(), "open search_index");
-
-    require(sim.upsert_active("decision", "M-000001", {1.0f, 0.0f, 0.0f, 0.0f},
-                              {{"template_id", "atomic.decision"}, {"metadata.topic_id", "T-0001"}}).ok(),
-            "upsert decision vec");
-    require(sim.upsert_active("fact", "M-000002", {0.8f, 0.6f, 0.0f, 0.0f},
-                              {{"template_id", "atomic.fact"}, {"metadata.topic_id", "T-0001"}}).ok(),
-            "upsert fact vec");
-    require(sim.upsert_active("fact", "M-000003", {0.95f, 0.05f, 0.0f, 0.0f},
-                              {{"template_id", "atomic.fact"}, {"metadata.topic_id", "T-0002"}}).ok(),
-            "upsert fact vec T-0002");
-
-    // 1. Pencarian lintas grup dengan filter metadata terpisah
-    MetadataCondition cond;
-    cond.key    = "metadata.topic_id";
-    cond.op     = MetadataCondition::Op::Equals;
-    cond.values = {"T-0001"};
-
-    auto res = sim.search_groups({1.0f, 0.0f, 0.0f, 0.0f}, {"decision", "fact"}, 5, -1.0f, {}, {cond});
-    require(res.ok() && res.value.candidates.size() == 2, "search_groups topic T-0001 dapat 2 hasil");
-    require(res.value.candidates[0].memory_id == "M-000001", "urutan ranking teratas M-000001");
-
-    // 2. Scoped scoring (untuk AnchorScope) hanya menilai kandidat tertentu (M-000002 saja)
-    auto scoped = sim.score_scoped_candidates(
-        {1.0f, 0.0f, 0.0f, 0.0f},
-        {{"M-000002", "fact"}},
-        5, -1.0f, {}, {});
-    require(scoped.ok() && scoped.value.total_scanned == 1 &&
-            scoped.value.candidates.size() == 1 &&
-            scoped.value.candidates[0].memory_id == "M-000002",
-            "score_scoped_candidates hanya memindai kandidat anchor");
-
-    // 3. Clear & reset all files (simulasi AutoRebuild)
-    require(sim.clear_and_reset_all_files().ok(), "clear_and_reset_all_files");
-    auto after_clear = sim.search_groups({1.0f, 0.0f, 0.0f, 0.0f}, {"decision", "fact"}, 5, -1.0f, {}, {});
-    require(after_clear.ok() && after_clear.value.candidates.empty(), "kosong setelah clear_and_reset");
-}
-
-} // namespace
-
-int main() {
-    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
-        {"MainCoordinatorDB IDs, locations, & stats",     test_coordinator_ids_and_locations},
-        {"ShardStoreManager multi-DB shards & move",      test_shard_store_multi_db_and_move},
-        {"SearchIndexManager RagStore & scoped scoring",  test_search_index_separation_and_scoped_scoring},
-    };
-
-    int failed = 0;
-    std::cout << "=== MEMORY MODULE STAGE 2 TESTS ===\n";
-    for (const auto& [name, fn] : suite) {
-        try {
-            fn();
-            std::cout << "[PASS] " << name << "\n";
-        } catch (const std::exception& e) {
-            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
-            ++failed;
-        }
-    }
-    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
-    return failed == 0 ? 0 : 1;
-}
-
-```
-
-## File: modules/memory/tests/test_stage3.cpp
-```
-#include "graph/hcsr_graph_index.hpp"
-#include "storage/main_coordinator_db.hpp"
-
-#include <chrono>
-#include <filesystem>
-#include <functional>
-#include <iostream>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
-using namespace simulacrum::memory;
-
-namespace {
-
-void require(bool cond, const std::string& msg) {
-    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
-}
-
-struct TempDir {
-    std::filesystem::path path;
-    TempDir() {
-        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
-        path = std::filesystem::absolute(std::filesystem::temp_directory_path()) /
-               ("memory-stage3-" + std::to_string(tick));
-        std::filesystem::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+struct CompiledTemplate {
+    std::string                      template_id;
+    std::string                      parent_id;
+    bool                             is_abstract = false;
+    MemorySystemPolicy               policy;
+    std::map<std::string, FieldSpec> metadata_fields;
+    std::map<std::string, FieldSpec> llm_content_fields;
+    RenderSpec                       render;
 };
 
-void test_basic_edges_idempotency_and_bitmask() {
-    TempDir tmp;
-    MemoryConfig cfg;
-    cfg.storage_dir = tmp.path.string();
-
-    MainCoordinatorDB db;
-    require(db.open((tmp.path / "memory_main.sqlite").string(), cfg).ok(), "open db");
-
-    HcsrGraphIndex graph;
-    require(graph.initialize(&db, cfg).ok(), "init hcsr");
-
-    // Self-loop ditolak
-    require(!graph.add_edge(1, 1, RelationType::RelatedTo).ok(), "self-loop harus ditolak");
-
-    auto a1 = graph.add_edge(1, 2, RelationType::Supersedes, 99, 1000);
-    auto a2 = graph.add_edge(1, 3, RelationType::Contradicts, 99, 1001);
-    auto a3 = graph.add_edge(1, 2, RelationType::Supersedes, 100, 1002); // duplikat -> update idempoten
-    require(a1.ok() && a1.value == true, "insert 1->2");
-    require(a2.ok() && a2.value == true, "insert 1->3");
-    require(a3.ok() && a3.value == false, "duplikat mengembalikan false");
-    require(graph.stats().total_directed_edges == 2, "total directed edges harus 2");
-
-    // Filter bitmask hanya Contradicts
-    auto contra = graph.get_neighbors(1, TraverseDirection::Outgoing, relation_bit(RelationType::Contradicts));
-    require(contra.ok() && contra.value.size() == 1 && contra.value[0].neighbor_node_id == 3,
-            "bitmask filter Contradicts");
-
-    // Arah IN pada node 2 harus menemukan node 1 dengan metadata terbaru (origin_ep=100)
-    auto in2 = graph.get_neighbors(2, TraverseDirection::Incoming, relation_bit(RelationType::Supersedes));
-    require(in2.ok() && in2.value.size() == 1 &&
-            in2.value[0].neighbor_node_id == 1 &&
-            in2.value[0].origin_ep_node_id == 100,
-            "incoming edge & metadata update");
-
-    // Hapus 1 edge
-    auto rm = graph.remove_edge(1, 3, RelationType::Contradicts);
-    require(rm.ok() && rm.value == true, "remove edge");
-    require(!graph.has_any_edge(1, TraverseDirection::Outgoing, relation_bit(RelationType::Contradicts)).value,
-            "has_any_edge false pasca remove");
-    require(graph.stats().total_directed_edges == 1, "sisa 1 edge");
-}
-
-void test_hub_node_auto_split_auto_merge_and_persistence() {
-    TempDir tmp;
-    MemoryConfig cfg;
-    cfg.storage_dir               = tmp.path.string();
-    cfg.csr_partition_nodes       = 16;
-    cfg.csr_max_chunk_edges       = 16; // kecil agar auto-split & auto-merge terpicu agresif
-    cfg.csr_merge_threshold_edges = 8;
-
-    const std::string db_path = (tmp.path / "memory_main.sqlite").string();
-
-    {
-        MainCoordinatorDB db;
-        require(db.open(db_path, cfg).ok(), "open db");
-        HcsrGraphIndex graph;
-        require(graph.initialize(&db, cfg).ok(), "init hcsr");
-
-        // Hub node 5 terhubung ke 100 tetangga berbeda -> wajib dipecah ke banyak chunk (tidak menumpuk 1 baris!)
-        for (uint32_t dst = 10; dst < 110; ++dst) {
-            auto rel = (dst % 2 == 0) ? RelationType::RelatedTo : RelationType::Supports;
-            auto r = graph.add_edge(5, dst, rel, 0, static_cast<int64_t>(dst));
-            require(r.ok() && r.value, "insert hub edge ke-" + std::to_string(dst));
-        }
-
-        const auto st = graph.stats();
-        require(st.total_directed_edges == 100, "100 edge hub tersimpan");
-        require(st.total_chunks > 10, "hub 100 edge dengan max=16 harus terpecah ke banyak chunk");
-
-        auto all_out = graph.get_neighbors(5, TraverseDirection::Outgoing);
-        require(all_out.ok() && all_out.value.size() == 100, "semua 100 tetangga hub terbaca utuh lintas chunk");
-
-        auto only_supports = graph.get_neighbors(5, TraverseDirection::Outgoing, relation_bit(RelationType::Supports));
-        require(only_supports.ok() && only_supports.value.size() == 50, "filter relasi pada hub lintas chunk");
-
-        // Hapus 90 edge -> memicu auto-merge chunk bertetangga
-        for (uint32_t dst = 20; dst < 110; ++dst) {
-            auto rel = (dst % 2 == 0) ? RelationType::RelatedTo : RelationType::Supports;
-            auto r = graph.remove_edge(5, dst, rel);
-            require(r.ok() && r.value, "remove hub edge ke-" + std::to_string(dst));
-        }
-
-        const auto st_after = graph.stats();
-        require(st_after.total_directed_edges == 10, "sisa tepat 10 edge");
-        require(st_after.total_chunks < st.total_chunks, "auto-merge harus mengurangi jumlah chunk");
-    }
-
-    // Reopen dari disk untuk verifikasi persistensi biner H-CSR
-    {
-        MainCoordinatorDB db;
-        require(db.open(db_path, cfg).ok(), "reopen db");
-        HcsrGraphIndex graph;
-        require(graph.initialize(&db, cfg).ok(), "re-init hcsr");
-
-        require(graph.stats().total_directed_edges == 10, "10 edge bertahan setelah reopen");
-        auto outs = graph.get_neighbors(5, TraverseDirection::Outgoing);
-        require(outs.ok() && outs.value.size() == 10, "10 tetangga terbaca setelah reopen");
-    }
-}
-
-void test_bfs_traversal_cycles_anchor_trace_and_remove_all() {
-    TempDir tmp;
-    MemoryConfig cfg;
-    cfg.storage_dir = tmp.path.string();
-
-    MainCoordinatorDB db;
-    require(db.open((tmp.path / "memory_main.sqlite").string(), cfg).ok(), "open db");
-    HcsrGraphIndex graph;
-    require(graph.initialize(&db, cfg).ok(), "init hcsr");
-
-    // Buat graf bersiklus: 1 -> 2 -> 3 -> 1, dan 2 -> 4 (OriginEpisode)
-    require(graph.add_edge(1, 2, RelationType::RelatedTo).ok(), "1->2");
-    require(graph.add_edge(2, 3, RelationType::DependsOn).ok(), "2->3");
-    require(graph.add_edge(3, 1, RelationType::Supports).ok(),  "3->1 (siklus)");
-    require(graph.add_edge(2, 4, RelationType::OriginEpisode).ok(), "2->4");
-
-    // BFS depth 2 dari anchor 1 (Outgoing) -> harus menemukan 2 (depth 1), 3 & 4 (depth 2) tanpa infinite loop
-    auto trav = graph.traverse_nodes({1}, TraverseDirection::Outgoing, 0xFFFFu, 2, 16, false);
-    require(trav.ok() && trav.value.nodes.size() == 3, "BFS depth 2 dapat tepat 3 node tanpa duplikasi siklus");
-    require(trav.value.nodes[0].node_id == 2 && trav.value.nodes[0].depth == 1 &&
-            trav.value.nodes[0].origin_anchor_node_id == 1,
-            "node 2 pada depth 1 ber-anchor 1");
-
-    // Hapus seluruh edge milik node 2 (simulasi hard delete memory 2)
-    auto rm_all = graph.remove_all_for_node(2);
-    require(rm_all.ok() && rm_all.value == 3, "remove_all_for_node(2) harus menghapus 3 edge terkait");
-    require(graph.stats().total_directed_edges == 1, "hanya edge 3->1 yang tersisa");
-    require(graph.get_neighbors(1, TraverseDirection::Outgoing).value.empty(), "edge 1->2 ikut bersih");
-    require(graph.get_neighbors(4, TraverseDirection::Incoming).value.empty(), "edge 2->4 ikut bersih");
-}
-
-} // namespace
-
-int main() {
-    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
-        {"H-CSR basic edges, idempotency, & bitmask",      test_basic_edges_idempotency_and_bitmask},
-        {"H-CSR hub auto-split, auto-merge, & persistence", test_hub_node_auto_split_auto_merge_and_persistence},
-        {"H-CSR BFS cycle guard, anchor trace, & rm_all",  test_bfs_traversal_cycles_anchor_trace_and_remove_all},
-    };
-
-    int failed = 0;
-    std::cout << "=== MEMORY MODULE STAGE 3 TESTS ===\n";
-    for (const auto& [name, fn] : suite) {
-        try {
-            fn();
-            std::cout << "[PASS] " << name << "\n";
-        } catch (const std::exception& e) {
-            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
-            ++failed;
-        }
-    }
-    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
-    return failed == 0 ? 0 : 1;
-}
-
-```
-
-## File: modules/memory/tests/test_stage4.cpp
-```
-#include "memory/memory_store.hpp"
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <filesystem>
-#include <functional>
-#include <iostream>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
-using namespace simulacrum::memory;
-
-namespace {
-
-void require(bool cond, const std::string& msg) {
-    if (!cond) throw std::runtime_error("TEST GAGAL: " + msg);
-}
-
-struct TempDir {
-    std::filesystem::path path;
-    TempDir() {
-        const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
-        path = std::filesystem::absolute(std::filesystem::temp_directory_path()) /
-               ("memory-stage4-" + std::to_string(tick));
-        std::filesystem::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+struct MaterializedInput {
+    Json           metadata;
+    Json           llm_content;
+    EpistemicLevel resolved_epistemic = EpistemicLevel::None;
 };
 
-// MockEmbedder deterministik 6 dimensi untuk menguji seluruh alur MemoryStore tanpa GGUF
-class MockMemoryEmbedder : public MemoryEmbeddingAdapter {
+// =============================================================================
+// HIERARCHICAL TEMPLATE REGISTRY
+// Memuat, mengompilasi pewarisan (`extends`), memvalidasi, mengisi default,
+// mengekstrak teks embedding & metadata pencarian, serta helper render opsional.
+// =============================================================================
+class TemplateRegistry {
 public:
-    std::string model_id = "mock-embed-v1";
-    int32_t     dim      = 6;
+    TemplateRegistry() = default;
 
-    bool initialize(const std::string&) override { ready_ = true; return true; }
-    bool ready() const override { return ready_; }
-    int32_t dimension() const override { return dim; }
+    // Muat definisi mentah dari teks JSON / file / direktori (bisa dipanggil berkali-kali
+    // sebelum compile(), lalu panggil compile() untuk menyelesaikan hierarki extends).
+    Result<void> add_definitions_from_json(const std::string& json_text);
+    Result<void> add_definitions_from_file(const std::string& path);
+    Result<void> add_definitions_from_directory(const std::string& dir_path);
 
-    EmbeddingIdentityInfo identity() const override {
-        EmbeddingIdentityInfo info;
-        info.model_id              = model_id;
-        info.model_version         = "v1";
-        info.dimension             = dim;
-        info.pooling               = "mean";
-        info.normalize             = true;
-        info.preprocessing_version = "mock-pre-v1";
-        return info;
-    }
+    // Muat template bawaan LAM v2 (memory.root, atomic.*, episode)
+    Result<void> load_builtin_lam_v2();
 
-    std::vector<float> embed(const std::string& text) override {
-        if (!ready_) return {};
-        std::string t = text;
-        for (char& c : t) {
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
-        }
-        static const std::vector<std::vector<std::string>> kw = {
-            {"konteks", "8192", "4096", "jendela"},       // dim 0: LAM context
-            {"h-csr", "graf", "chunk", "asosiasi"},       // dim 1: graph H-CSR
-            {"rag", "sqlite", "mlock", "ram"},            // dim 2: rag-store
-            {"bahasa", "indonesia", "ringkas", "suka"},   // dim 3: preference
-            {"konflik", "batas", "optimal", "giliran"},   // dim 4: conflict / state
-            {"dokumen", "sumber", "lazy"}                 // dim 5: doc_anchor
-        };
-        std::vector<float> v(static_cast<size_t>(dim), 0.05f);
-        for (size_t d = 0; d < std::min<size_t>(kw.size(), v.size()); ++d) {
-            for (const auto& k : kw[d]) {
-                if (t.find(k) != std::string::npos) v[d] += 1.0f;
-            }
-        }
-        float norm = 0.0f;
-        for (float x : v) norm += x * x;
-        norm = std::sqrt(norm);
-        for (float& x : v) x /= norm;
-        return v;
-    }
+    // Resolusi pewarisan topologis + deteksi siklus + validasi referensi field
+    Result<void> compile();
+
+    void clear();
+    bool is_compiled() const noexcept { return compiled_; }
+
+    const CompiledTemplate* find(const std::string& template_id) const;
+    std::vector<std::string> template_ids() const;
+    std::vector<std::string> searchable_storage_groups() const;
+    std::vector<std::string> all_storage_groups() const;
+
+    // Validasi input user & materialisasi nilai default dari hierarki template.
+    // Input boleh berbentuk {"metadata": {...}, "llm_content": {...}} (+ opsional "epistemic").
+    // Input yang menyertakan blok "system" akan DITOLAK untuk melindungi zona sistem.
+    Result<MaterializedInput> materialize_and_validate(const std::string& template_id,
+                                                       const Json& input_payload) const;
+
+    // Terapkan nilai default baru secara non-destruktif saat membaca record lama dari DB.
+    void apply_missing_defaults(const std::string& template_id, MemoryRecord& record) const;
+
+    // Ekstraksi teks input embedding berdasarkan policy.embed_fields
+    std::string extract_embed_text(const std::string& template_id,
+                                   const MemoryRecord& record) const;
+
+    // Ekstraksi metadata pencarian minimal berdasarkan policy.search_index_fields + system core
+    std::unordered_map<std::string, std::string> extract_search_metadata(
+        const std::string& template_id,
+        const MemoryRecord& record) const;
+
+    // Helper opsional: render 1 record ke teks LLM (menggunakan blok "render" template)
+    std::string render_record(const MemoryRecord& record) const;
+
+    static std::string builtin_lam_v2_json();
 
 private:
-    bool ready_ = true;
-};
-
-void test_full_crud_overwrite_supersede_epistemic_and_episode_retention() {
-    TempDir tmp;
-    auto embedder = std::make_shared<MockMemoryEmbedder>();
-
-    MemoryConfig cfg;
-    cfg.storage_dir               = tmp.path.string();
-    cfg.supersede_archive_depth   = 2; // depth > 2 otomatis jadi archived
-    cfg.enforce_epistemic_guard   = true;
-    cfg.auto_archive_orphan_episodes = true;
-
-    MemoryStore store;
-    require(store.open(cfg, embedder).ok(), "open MemoryStore");
-
-    // 1. Tambah Episode (Lapisan Dalam, non-searchable, prefix E-)
-    auto ep_res = store.add("episode", {
-        {"metadata", {
-            {"topic_id", "T-0001"},
-            {"source_turns", {{"from_turn", 1}, {"to_turn", 12}}}
-        }},
-        {"llm_content", {
-            {"topic_label", "Proyek/LAM"},
-            {"time_label",  "2026-11-16"},
-            {"title",       "Penetapan Desain LAM v2"},
-            {"summary",     "Pindah ke satu konteks dan graf H-CSR."},
-            {"events",      {"Tetapkan satu konteks", "Tetapkan H-CSR"}}
-        }}
-    });
-    require(ep_res.ok() && ep_res.value.system.memory_id == "E-000001", "add episode");
-    require(ep_res.value.system.layer == MemoryLayer::Deep, "episode layer deep");
-
-    // 2. Tambah Atomic Decision yang merujuk Episode asal (auto-link OriginEpisode ke H-CSR!)
-    auto d1_res = store.add("atomic.decision", {
-        {"metadata", {
-            {"topic_id", "T-0001"},
-            {"domain", "Proyek"},
-            {"origin_episode_id", "E-000001"}
-        }},
-        {"llm_content", {
-            {"topic_label", "Proyek/LAM"},
-            {"text", "LAM v2 memakai konteks 8192 dengan soft budget 4096."}
-        }}
-    });
-    require(d1_res.ok() && d1_res.value.system.memory_id == "M-000001", "add atomic.decision");
-    require(d1_res.value.system.epistemic == EpistemicLevel::UserFact, "default user_fact");
-
-    // 3. Proteksi Epistemik: hypothesis dilarang meng-supersede user_fact!
-    auto bad_sup = store.supersede("M-000001", {
-        {"epistemic", "hypothesis"},
-        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Mungkin konteks cukup 2048."}}}
-    });
-    require(!bad_sup.ok() && bad_sup.status == MemoryStatus::ErrorEpistemicViolation,
-            "hypothesis tidak boleh supersede user_fact");
-
-    // 4. Supersede sah (user_fact -> user_fact) sebanyak 3 generasi -> generasi 1 auto-archived (> depth 2)
-    auto s1 = store.supersede("M-000001", {
-        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM v2 revisi 1: konteks 8192."}}}
-    });
-    require(s1.ok() && s1.value.superseded_record.system.lifecycle_status == "superseded" &&
-            s1.value.superseded_record.system.supersede_depth == 1,
-            "supersede gen 1");
-    // Episode E-000001 kehilangan satu-satunya Atomic aktif yang merujuknya -> otomatis archived_cold!
-    require(s1.value.archived_episode_ids.size() == 1 && s1.value.archived_episode_ids[0] == "E-000001",
-            "episode yatim harus otomatis turun ke archived_cold");
-
-    auto s2 = store.supersede(s1.value.new_record.system.memory_id, {
-        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM v2 revisi 2: konteks 8192."}}}
-    });
-    require(s2.ok(), "supersede gen 2");
-
-    auto s3 = store.supersede(s2.value.new_record.system.memory_id, {
-        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM v2 revisi 3: konteks 8192."}}}
-    });
-    require(s3.ok(), "supersede gen 3");
-    require(!s3.value.auto_archived_ids.empty() && s3.value.auto_archived_ids[0] == "M-000001",
-            "M-000001 (depth=3 > 2) harus otomatis menjadi archived");
-
-    // Cek rantai supersede penuh
-    auto chain = store.get_supersede_chain(s3.value.new_record.system.memory_id, 5);
-    require(chain.ok() && chain.value.nodes.size() == 3, "rantai supersede berisi 3 generasi lama");
-
-    // 5. Overwrite in-place pindah shard (decision -> fact)
-    const std::string latest_id = s3.value.new_record.system.memory_id;
-    auto ov = store.overwrite(latest_id, {
-        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Fakta konteks 8192 final."}}}
-    }, "atomic.fact");
-    require(ov.ok() && ov.value.system.storage_group == "fact", "overwrite pindah shard ke fact");
-    require(store.locate(latest_id).value.storage_group == "fact", "locator terupdate ke fact");
-}
-
-void test_anchor_scoped_search_and_conflicts() {
-    TempDir tmp;
-    auto embedder = std::make_shared<MockMemoryEmbedder>();
-
-    MemoryConfig cfg;
-    cfg.storage_dir = tmp.path.string();
-    MemoryStore store;
-    require(store.open(cfg, embedder).ok(), "open store");
-
-    // Anchor utama: Keputusan LAM
-    auto m_anchor = store.add("atomic.decision", {
-        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "LAM memakai konteks 8192 dan graf H-CSR."}}}
-    }).value;
-
-    // Memori terasosiasi #1 (Contradicts)
-    auto m_conflict = store.add("atomic.state", {
-        {"epistemic", "hypothesis"},
-        {"metadata", {{"topic_id", "T-0001"}, {"domain", "Proyek"}}},
-        {"llm_content", {{"topic_label", "Proyek/LAM"}, {"text", "Batas optimal jendela kerja mungkin 6 giliran."}}}
-    }).value;
-
-    // Memori terasosiasi #2 (DependsOn)
-    auto m_dep = store.add("atomic.doc_anchor", {
-        {"metadata", {
-            {"topic_id", "T-0001"},
-            {"domain", "Proyek"},
-            {"doc_ref", {{"document_id", "D-001"}, {"section_id", "S-02"}}}
-        }},
-        {"llm_content", {
-            {"topic_label", "Proyek/rag-store"},
-            {"source_hint", "Dokumen rag-store — Lazy Persistence"},
-            {"text", "Menjelaskan batas RAM dan mlock SQLite rag-store."}
-        }}
-    }).value;
-
-    // Memori TIDAK terasosiasi (meski secara vektor sangat mirip dengan query "konteks 8192"!)
-    auto m_unrelated = store.add("atomic.fact", {
-        {"metadata", {{"topic_id", "T-9999"}, {"domain", "Lain"}}},
-        {"llm_content", {{"topic_label", "Lain/X"}, {"text", "Proyek lain juga memakai konteks 8192 dan jendela 4096."}}}
-    }).value;
-    (void)m_unrelated;
-
-    // Tautkan graf H-CSR
-    require(store.link(m_anchor.system.memory_id, m_conflict.system.memory_id, RelationType::Contradicts).ok(), "link conflict");
-    require(store.link(m_anchor.system.memory_id, m_dep.system.memory_id, RelationType::DependsOn).ok(), "link dep");
-
-    // Pastikan has_conflict otomatis aktif di kedua sisi!
-    require(store.get(m_anchor.system.memory_id).value.system.has_conflict, "anchor has_conflict=true");
-    require(store.get(m_conflict.system.memory_id).value.system.has_conflict, "conflict peer has_conflict=true");
-
-    // 1. Anchor-Scoped Semantic Search: cari "rag-store mlock" HANYA di asosiasi m_anchor
-    MemorySearchQuery q;
-    q.top_k = 5;
-    q.anchor_scope.anchor_ids = {m_anchor.system.memory_id};
-    q.anchor_scope.max_hops   = 1;
-
-    auto res = store.search("rag-store mlock SQLite", q);
-    require(res.ok() && res.value.anchor_scope_applied, "anchor_scope_applied=true");
-    require(res.value.hits.size() == 2, "hanya 2 memori terasosiasi yang boleh muncul (m_unrelated terisolasi!)");
-    require(res.value.hits[0].record.system.memory_id == m_dep.system.memory_id,
-            "m_dep (doc_anchor rag-store) harus ranking #1");
-    require(res.value.hits[0].anchor_trace.has_value() &&
-            res.value.hits[0].anchor_trace->via_relation == RelationType::DependsOn &&
-            res.value.hits[0].anchor_trace->anchor_id == m_anchor.system.memory_id,
-            "anchor_trace lengkap di output penuh");
-
-    // 2. Anchor-Scoped dengan filter relasi hanya Contradicts
-    q.anchor_scope.relations = {RelationType::Contradicts};
-    auto res_c = store.search_by_anchor(q);
-    require(res_c.ok() && res_c.value.hits.size() == 1 &&
-            res_c.value.hits[0].record.system.memory_id == m_conflict.system.memory_id,
-            "search_by_anchor filter Contradicts hanya mengembalikan lawan konflik");
-
-    // 3. Hard remove lawan konflik -> flag has_conflict pada m_anchor otomatis kembali false!
-    auto rm = store.remove(m_conflict.system.memory_id);
-    require(rm.ok() && rm.value.removed_edges_count == 1, "remove membersihkan edge H-CSR");
-    require(!store.get(m_anchor.system.memory_id).value.system.has_conflict,
-            "has_conflict anchor otomatis kembali false setelah lawan dihapus");
-}
-
-void test_fingerprint_mismatch_reject_and_auto_rebuild() {
-    TempDir tmp;
-    MemoryConfig cfg;
-    cfg.storage_dir        = tmp.path.string();
-    cfg.fingerprint_policy = FingerprintMismatchPolicy::Reject;
-
-    auto emb_v1 = std::make_shared<MockMemoryEmbedder>();
-    emb_v1->model_id = "embed-model-v1";
-    emb_v1->dim      = 6;
-
-    std::string saved_id;
-    {
-        MemoryStore s;
-        require(s.open(cfg, emb_v1).ok(), "open v1");
-        auto r = s.add("atomic.preference", {
-            {"llm_content", {{"text", "User suka penjelasan ringkas bahasa Indonesia."}}}
-        });
-        require(r.ok(), "add preference");
-        saved_id = r.value.system.memory_id;
-        require(s.flush().ok(), "flush v1");
-    }
-
-    // Ganti model embedding (model_id & dimensi berubah!)
-    auto emb_v2 = std::make_shared<MockMemoryEmbedder>();
-    emb_v2->model_id = "embed-model-v2";
-    emb_v2->dim      = 8;
-
-    // 1. Policy Reject -> gagal cepat saat open()!
-    {
-        MemoryStore s;
-        auto r = s.open(cfg, emb_v2);
-        require(!r.ok() && r.status == MemoryStatus::ErrorEmbeddingMismatch,
-                "policy Reject harus menolak model embedding baru saat open()");
-    }
-
-    // 2. Policy AutoRebuild -> otomatis membersihkan search_index/ & re-embed semua memori aktif!
-    {
-        cfg.fingerprint_policy = FingerprintMismatchPolicy::AutoRebuild;
-        MemoryStore s;
-        auto r = s.open(cfg, emb_v2);
-        require(r.ok(), "policy AutoRebuild harus sukses: " + r.error_message);
-
-        auto sr = s.search("bahasa Indonesia ringkas");
-        require(sr.ok() && sr.value.hits.size() == 1 &&
-                sr.value.hits[0].record.system.memory_id == saved_id,
-                "memori tetap dapat dicari setelah AutoRebuild ke ruang embedding 8-dim baru");
-    }
-}
-
-} // namespace
-
-int main() {
-    const std::vector<std::pair<const char*, std::function<void()>>> suite = {
-        {"CRUD, overwrite, supersede depth N, epistemic guard, & episode retention",
-         test_full_crud_overwrite_supersede_epistemic_and_episode_retention},
-        {"Anchor-Scoped search (semantic & filter), H-CSR trace, & conflict sync",
-         test_anchor_scoped_search_and_conflicts},
-        {"Centralized fingerprint security: Reject & AutoRebuild across model switch",
-         test_fingerprint_mismatch_reject_and_auto_rebuild},
+    struct RawTemplate {
+        std::string id;
+        std::string extends_id;
+        bool        is_abstract = false;
+        Json        raw_json;
     };
 
-    int failed = 0;
-    std::cout << "=== MEMORY MODULE STAGE 4 END-TO-END TESTS ===\n";
-    for (const auto& [name, fn] : suite) {
-        try {
-            fn();
-            std::cout << "[PASS] " << name << "\n";
-        } catch (const std::exception& e) {
-            std::cout << "[FAIL] " << name << "\n       -> " << e.what() << "\n";
-            ++failed;
-        }
-    }
-    std::cout << "=== " << (suite.size() - failed) << " PASS, " << failed << " FAIL ===\n";
-    return failed == 0 ? 0 : 1;
+    std::map<std::string, RawTemplate>      raw_templates_;
+    std::map<std::string, CompiledTemplate> compiled_templates_;
+    bool                                    compiled_ = false;
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/include/memory/memory_types.hpp
+```
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace simulacrum::memory {
+
+using Json = nlohmann::json;
+
+// =============================================================================
+// ENUM INTI LAM v2
+// =============================================================================
+
+enum class MemoryLayer : uint8_t {
+    Surface = 0, // AtomicMemory (dipindai Proaktif Dangkal bila active)
+    Deep    = 1  // Episode / Dokumen / Rantai dalam (hanya via ID / asosiasi)
+};
+
+inline const char* layer_name(MemoryLayer l) {
+    return l == MemoryLayer::Deep ? "deep" : "surface";
 }
+
+inline bool parse_layer(const std::string& s, MemoryLayer& out) {
+    if (s == "surface") { out = MemoryLayer::Surface; return true; }
+    if (s == "deep")    { out = MemoryLayer::Deep;    return true; }
+    return false;
+}
+
+enum class EpistemicLevel : uint8_t {
+    None        = 0, // Untuk layer non-epistemik (mis. Episode)
+    Hypothesis  = 1,
+    Observation = 2,
+    UserFact    = 3
+};
+
+inline const char* epistemic_name(EpistemicLevel e) {
+    switch (e) {
+        case EpistemicLevel::UserFact:    return "user_fact";
+        case EpistemicLevel::Observation: return "observation";
+        case EpistemicLevel::Hypothesis:  return "hypothesis";
+        case EpistemicLevel::None:        return "none";
+    }
+    return "none";
+}
+
+inline bool parse_epistemic(const std::string& s, EpistemicLevel& out) {
+    if (s == "user_fact")   { out = EpistemicLevel::UserFact;    return true; }
+    if (s == "observation") { out = EpistemicLevel::Observation; return true; }
+    if (s == "hypothesis")  { out = EpistemicLevel::Hypothesis;  return true; }
+    if (s == "none" || s.empty()) { out = EpistemicLevel::None;  return true; }
+    return false;
+}
+
+// Aturan Pengaman Epistemik LAM v2 Bab 4:
+// hypothesis dilarang meng-supersede user_fact.
+inline bool can_supersede_epistemic(EpistemicLevel challenger, EpistemicLevel existing) {
+    if (challenger == EpistemicLevel::Hypothesis && existing == EpistemicLevel::UserFact) {
+        return false;
+    }
+    return true;
+}
+
+enum class RelationType : uint8_t {
+    Supersedes         = 1,
+    Contradicts        = 2,
+    RelatedTo          = 3,
+    DependsOn          = 4,
+    Supports           = 5,
+    OriginEpisode      = 6,
+    SupportedByEpisode = 7,
+    PrevEpisode        = 8
+};
+
+inline uint16_t relation_bit(RelationType r) noexcept {
+    return static_cast<uint16_t>(1u << static_cast<uint8_t>(r));
+}
+
+inline const char* relation_name(RelationType r) {
+    switch (r) {
+        case RelationType::Supersedes:         return "supersedes";
+        case RelationType::Contradicts:        return "contradicts";
+        case RelationType::RelatedTo:          return "related_to";
+        case RelationType::DependsOn:          return "depends_on";
+        case RelationType::Supports:           return "supports";
+        case RelationType::OriginEpisode:      return "origin_episode";
+        case RelationType::SupportedByEpisode: return "supported_by_episode";
+        case RelationType::PrevEpisode:        return "prev_episode";
+    }
+    return "unknown";
+}
+
+inline bool parse_relation(const std::string& s, RelationType& out) {
+    if (s == "supersedes")           { out = RelationType::Supersedes;         return true; }
+    if (s == "contradicts")          { out = RelationType::Contradicts;        return true; }
+    if (s == "related_to")           { out = RelationType::RelatedTo;          return true; }
+    if (s == "depends_on")           { out = RelationType::DependsOn;          return true; }
+    if (s == "supports")             { out = RelationType::Supports;           return true; }
+    if (s == "origin_episode")       { out = RelationType::OriginEpisode;      return true; }
+    if (s == "supported_by_episode") { out = RelationType::SupportedByEpisode; return true; }
+    if (s == "prev_episode")         { out = RelationType::PrevEpisode;        return true; }
+    return false;
+}
+
+inline uint16_t relations_to_mask(const std::vector<RelationType>& rels) noexcept {
+    if (rels.empty()) return 0xFFFFu; // kosong = terima semua relasi
+    uint16_t mask = 0;
+    for (auto r : rels) mask |= relation_bit(r);
+    return mask;
+}
+
+enum class TraverseDirection : uint8_t {
+    Outgoing = 0,
+    Incoming = 1,
+    Both     = 2
+};
+
+inline const char* direction_name(TraverseDirection d) {
+    switch (d) {
+        case TraverseDirection::Outgoing: return "outgoing";
+        case TraverseDirection::Incoming: return "incoming";
+        case TraverseDirection::Both:     return "both";
+    }
+    return "both";
+}
+
+// =============================================================================
+// ZONA SYSTEM (100% TERKUNCI & DIKELOLA OLEH ENGINE)
+// =============================================================================
+
+struct SystemFields {
+    std::string    memory_id;
+    uint32_t       node_id            = 0;
+    std::string    template_id;
+    std::string    storage_group;
+    MemoryLayer    layer              = MemoryLayer::Surface;
+    std::string    lifecycle_status   = "active";
+    int32_t        supersede_depth    = 0;
+    bool           has_conflict       = false;
+    EpistemicLevel epistemic          = EpistemicLevel::None;
+    int64_t        created_at         = 0;
+    int64_t        updated_at         = 0;
+    int64_t        last_reinforced_at = 0;
+
+    Json to_json() const {
+        Json j = {
+            {"memory_id",          memory_id},
+            {"node_id",            node_id},
+            {"template_id",        template_id},
+            {"storage_group",      storage_group},
+            {"layer",              layer_name(layer)},
+            {"lifecycle_status",   lifecycle_status},
+            {"supersede_depth",    supersede_depth},
+            {"has_conflict",       has_conflict},
+            {"created_at",         created_at},
+            {"updated_at",         updated_at},
+            {"last_reinforced_at", last_reinforced_at}
+        };
+        if (epistemic == EpistemicLevel::None) j["epistemic"] = nullptr;
+        else j["epistemic"] = epistemic_name(epistemic);
+        return j;
+    }
+};
+
+// =============================================================================
+// MEMORY RECORD — FORMAT PENUH 3 ZONA (SYSTEM / METADATA / LLM_CONTENT)
+// =============================================================================
+
+struct MemoryRecord {
+    SystemFields system;
+    Json         metadata    = Json::object();
+    Json         llm_content = Json::object();
+
+    Json to_json() const {
+        return Json{
+            {"system",      system.to_json()},
+            {"metadata",    metadata.is_object() ? metadata : Json::object()},
+            {"llm_content", llm_content.is_object() ? llm_content : Json::object()}
+        };
+    }
+
+    // Input bersih saat caller ingin memisahkan konten khusus untuk LLM
+    Json llm_view() const {
+        return llm_content.is_object() ? llm_content : Json::object();
+    }
+};
+
+// =============================================================================
+// INDEKS LOKASI & RELASI GRAF
+// =============================================================================
+
+struct MemoryLocation {
+    std::string    memory_id;
+    uint32_t       node_id          = 0;
+    std::string    template_id;
+    std::string    storage_group;
+    MemoryLayer    layer            = MemoryLayer::Surface;
+    bool           searchable       = true;
+    std::string    lifecycle_status = "active";
+    int32_t        supersede_depth  = 0;
+    bool           has_conflict     = false;
+    EpistemicLevel epistemic        = EpistemicLevel::None;
+    int64_t        updated_at       = 0;
+
+    Json to_json() const {
+        Json j = {
+            {"memory_id",        memory_id},
+            {"node_id",          node_id},
+            {"template_id",      template_id},
+            {"storage_group",    storage_group},
+            {"layer",            layer_name(layer)},
+            {"searchable",       searchable},
+            {"lifecycle_status", lifecycle_status},
+            {"supersede_depth",  supersede_depth},
+            {"has_conflict",     has_conflict},
+            {"updated_at",       updated_at}
+        };
+        if (epistemic == EpistemicLevel::None) j["epistemic"] = nullptr;
+        else j["epistemic"] = epistemic_name(epistemic);
+        return j;
+    }
+};
+
+struct MemoryLink {
+    std::string  source_id;
+    std::string  target_id;
+    RelationType relation = RelationType::RelatedTo;
+    std::string  origin_episode_id;
+    int64_t      created_at = 0;
+
+    Json to_json() const {
+        return Json{
+            {"source_id",         source_id},
+            {"target_id",         target_id},
+            {"relation",          relation_name(relation)},
+            {"origin_episode_id", origin_episode_id},
+            {"created_at",        created_at}
+        };
+    }
+};
+
+// =============================================================================
+// PENCARIAN & ANCHOR-SCOPED SEARCH
+// =============================================================================
+
+struct MetadataCondition {
+    enum class Op : uint8_t { Equals, NotEquals, In };
+    std::string              key; // mis. "metadata.scope", "metadata.topic_id", atau "epistemic"
+    Op                       op = Op::Equals;
+    std::vector<std::string> values;
+};
+
+struct AnchorScope {
+    std::vector<std::string>  anchor_ids;
+    std::vector<RelationType> relations; // kosong = semua relasi
+    TraverseDirection         direction                = TraverseDirection::Both;
+    int                       max_hops                 = 1;
+    size_t                    max_candidates           = 64;
+    bool                      include_anchors          = false;
+    bool                      allow_non_active         = false;
+    bool                      fallback_embed_unindexed = false;
+
+    bool active() const noexcept { return !anchor_ids.empty(); }
+};
+
+struct AnchorTrace {
+    std::string  anchor_id;
+    int          hop_depth = 0;
+    RelationType via_relation = RelationType::RelatedTo;
+    std::string  from_memory_id;
+
+    Json to_json() const {
+        return Json{
+            {"anchor_id",      anchor_id},
+            {"hop_depth",      hop_depth},
+            {"via_relation",   relation_name(via_relation)},
+            {"from_memory_id", from_memory_id}
+        };
+    }
+};
+
+struct MemorySearchQuery {
+    size_t                         top_k           = 8;
+    float                          min_score       = -1e9f;
+    std::vector<std::string>       storage_groups; // kosong = semua grup searchable
+    std::vector<std::string>       template_ids;   // kosong = semua template
+    std::vector<MetadataCondition> filters;
+    AnchorScope                    anchor_scope;   // kosong = global; terisi = terbatas asosiasi anchor
+};
+
+struct SearchHit {
+    float                      score = 0.0f;
+    std::string                storage_group;
+    std::optional<AnchorTrace> anchor_trace;
+    MemoryRecord               record;
+
+    Json to_json() const {
+        Json j = {
+            {"score",         score},
+            {"storage_group", storage_group},
+            {"record",        record.to_json()}
+        };
+        if (anchor_trace.has_value()) {
+            j["anchor_trace"] = anchor_trace->to_json();
+        }
+        return j;
+    }
+};
+
+struct MemorySearchResult {
+    size_t                   total_scanned        = 0;
+    std::vector<std::string> searched_groups;
+    bool                     anchor_scope_applied = false;
+    std::vector<std::string> anchor_ids;
+    double                   elapsed_ms           = 0.0;
+    std::vector<SearchHit>   hits;
+
+    Json to_json() const {
+        Json hits_arr = Json::array();
+        for (const auto& h : hits) hits_arr.push_back(h.to_json());
+        return Json{
+            {"total_scanned",        total_scanned},
+            {"searched_groups",      searched_groups},
+            {"anchor_scope_applied", anchor_scope_applied},
+            {"anchor_ids",           anchor_ids},
+            {"elapsed_ms",           elapsed_ms},
+            {"hits",                 std::move(hits_arr)}
+        };
+    }
+};
+
+// =============================================================================
+// GRAF TRAVERSAL & MUTASI PENUH
+// =============================================================================
+
+struct GraphQuery {
+    std::vector<RelationType> relations; // kosong = semua relasi
+    TraverseDirection         direction       = TraverseDirection::Both;
+    int                       max_depth       = 2;
+    size_t                    max_nodes       = 32;
+    bool                      include_start   = false;
+    bool                      include_archived = false;
+};
+
+struct GraphNodeHit {
+    int          depth = 0;
+    RelationType via_relation = RelationType::RelatedTo;
+    std::string  from_memory_id;
+    MemoryRecord record;
+
+    Json to_json() const {
+        return Json{
+            {"depth",          depth},
+            {"via_relation",   relation_name(via_relation)},
+            {"from_memory_id", from_memory_id},
+            {"record",         record.to_json()}
+        };
+    }
+};
+
+struct GraphTraverseResult {
+    std::vector<std::string>  start_ids;
+    double                    elapsed_ms = 0.0;
+    std::vector<GraphNodeHit> nodes;
+    std::vector<MemoryLink>   edges;
+
+    Json to_json() const {
+        Json nodes_arr = Json::array();
+        for (const auto& n : nodes) nodes_arr.push_back(n.to_json());
+        Json edges_arr = Json::array();
+        for (const auto& e : edges) edges_arr.push_back(e.to_json());
+        return Json{
+            {"start_ids",  start_ids},
+            {"elapsed_ms", elapsed_ms},
+            {"nodes",      std::move(nodes_arr)},
+            {"edges",      std::move(edges_arr)}
+        };
+    }
+};
+
+struct SupersedeResult {
+    MemoryRecord             new_record;
+    MemoryRecord             superseded_record;
+    MemoryLink               created_edge;
+    std::vector<std::string> auto_archived_ids;
+    std::vector<std::string> archived_episode_ids;
+
+    Json to_json() const {
+        return Json{
+            {"new_record",           new_record.to_json()},
+            {"superseded_record",    superseded_record.to_json()},
+            {"created_edge",         created_edge.to_json()},
+            {"auto_archived_ids",    auto_archived_ids},
+            {"archived_episode_ids", archived_episode_ids}
+        };
+    }
+};
+
+struct DeleteResult {
+    std::string              memory_id;
+    std::string              storage_group;
+    std::string              previous_status;
+    std::string              new_status; // "archived" / "archived_cold" / "deleted"
+    size_t                   removed_edges_count = 0;
+    std::vector<std::string> archived_episode_ids;
+
+    Json to_json() const {
+        return Json{
+            {"memory_id",            memory_id},
+            {"storage_group",        storage_group},
+            {"previous_status",      previous_status},
+            {"new_status",           new_status},
+            {"removed_edges_count",  removed_edges_count},
+            {"archived_episode_ids", archived_episode_ids}
+        };
+    }
+};
+
+struct MemoryStats {
+    size_t total_records         = 0;
+    size_t active_surface_count  = 0;
+    size_t active_deep_count     = 0;
+    size_t superseded_count      = 0;
+    size_t archived_count        = 0;
+    size_t total_graph_edges     = 0;
+    size_t total_csr_chunks      = 0;
+    size_t search_index_ram_bytes = 0;
+    bool   read_only_mode        = false;
+    std::unordered_map<std::string, size_t> count_by_group;
+
+    Json to_json() const {
+        return Json{
+            {"total_records",          total_records},
+            {"active_surface_count",   active_surface_count},
+            {"active_deep_count",      active_deep_count},
+            {"superseded_count",       superseded_count},
+            {"archived_count",         archived_count},
+            {"total_graph_edges",      total_graph_edges},
+            {"total_csr_chunks",       total_csr_chunks},
+            {"search_index_ram_bytes", search_index_ram_bytes},
+            {"read_only_mode",         read_only_mode},
+            {"count_by_group",         count_by_group}
+        };
+    }
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/include/memory/runtime_embedding_adapter.hpp
+```
+#pragma once
+
+#include "memory/embedding_adapter.hpp"
+#include "runtime-engine/runtime.hpp"
+
+#include <atomic>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+
+namespace simulacrum::memory {
+
+// Adapter embedding bawaan yang meminjam simulacrum::engine::Runtime (non-owning).
+class RuntimeEmbeddingAdapter : public MemoryEmbeddingAdapter {
+public:
+    explicit RuntimeEmbeddingAdapter(engine::Runtime& runtime);
+
+    bool initialize(const std::string& embedding_config_path) override;
+    bool ready() const override;
+    int32_t dimension() const override;
+    EmbeddingIdentityInfo identity() const override;
+
+    std::vector<float> embed(const std::string& text) override;
+    std::vector<std::vector<float>> embed_batch(const std::vector<std::string>& texts) override;
+
+private:
+    engine::Runtime*          runtime_;
+    std::string               config_path_;
+    EmbeddingIdentityInfo     identity_;
+    std::atomic<bool>         ready_{false};
+    std::mutex                init_mutex_;
+    mutable std::shared_mutex rw_mutex_;
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/include/memory/embedding_adapter.hpp
+```
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace simulacrum::memory {
+
+struct EmbeddingIdentityInfo {
+    std::string model_id;
+    std::string model_version;
+    int32_t     dimension = 0;
+    std::string pooling   = "unspecified";
+    bool        normalize = true;
+    std::string preprocessing_version;
+
+    // Fingerprint deterministik yang dipakai FingerprintGuard
+    std::string canonical_string() const {
+        return model_id + "|" + model_version + "|" + std::to_string(dimension) +
+               "|" + pooling + "|" + (normalize ? "1" : "0") + "|" + preprocessing_version;
+    }
+};
+
+// Antarmuka abstrak embedding (mendukung RuntimeEmbeddingAdapter & mock test).
+class MemoryEmbeddingAdapter {
+public:
+    using Ptr = std::shared_ptr<MemoryEmbeddingAdapter>;
+    virtual ~MemoryEmbeddingAdapter() = default;
+
+    virtual bool initialize(const std::string& config_path) = 0;
+    virtual bool ready() const = 0;
+    virtual int32_t dimension() const = 0;
+    virtual EmbeddingIdentityInfo identity() const = 0;
+
+    // Mengembalikan {} bila gagal.
+    virtual std::vector<float> embed(const std::string& text) = 0;
+
+    virtual std::vector<std::vector<float>> embed_batch(const std::vector<std::string>& texts) {
+        std::vector<std::vector<float>> out;
+        out.reserve(texts.size());
+        for (const auto& t : texts) out.push_back(embed(t));
+        return out;
+    }
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/include/memory/memory_store.hpp
+```
+#pragma once
+
+#include "memory/embedding_adapter.hpp"
+#include "memory/memory_config.hpp"
+#include "memory/memory_status.hpp"
+#include "memory/memory_types.hpp"
+#include "memory/template_registry.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace simulacrum::memory {
+
+// =============================================================================
+// MEMORY STORE — FACADE PUBLIK UTAMA (Thread-Safe, PIMPL, Output Format Penuh)
+//
+// Fitur Utama : add, overwrite, supersede, archive, remove, get, locate, search
+// Fitur Lanjut:
+//   1. Storage berbasis folder path + multi-DB per kelompok jenis (shards/)
+//   2. Pemisahan metadata & indeks pencarian (search_index/ via RagStoreManager)
+//   3. Keamanan fingerprint embedding terpusat (<storage_dir>/embedding_fingerprint.json)
+//   4. Graf asosiasi 2-Level Hierarchical CSR di DB utama (memory_main.sqlite)
+//   5. Sistem Template JSON Hierarkis (Atomic Memory & Episode)
+//   6. Pencarian lanjutan terbatas asosiasi Anchor ID (AnchorScope)
+// =============================================================================
+class MemoryStore {
+public:
+    MemoryStore();
+    ~MemoryStore();
+
+    MemoryStore(const MemoryStore&) = delete;
+    MemoryStore& operator=(const MemoryStore&) = delete;
+
+    // Lifecycle (berbasis folder path di MemoryConfig::storage_dir)
+    Result<void> open(const MemoryConfig& config, MemoryEmbeddingAdapter::Ptr embedder);
+    Result<void> open(const std::string& config_json_path, MemoryEmbeddingAdapter::Ptr embedder);
+    Result<void> flush();
+    void         close();
+    bool         is_open() const;
+    bool         is_read_only() const;
+
+    // -------------------------------------------------------------------------
+    // 1. MENYIMPAN (Atomic Memory, Episode, atau template custom lainnya)
+    //    Payload input: {"metadata": {...}, "llm_content": {...}, "epistemic": "..."}
+    //    Mengembalikan MemoryRecord format penuh (3 zona: system, metadata, llm_content).
+    // -------------------------------------------------------------------------
+    Result<MemoryRecord> add(const std::string& template_id, const Json& input_payload);
+    Result<MemoryRecord> add(const std::string& template_id,
+                             const Json& input_payload,
+                             const std::vector<float>& embedding);
+
+    // -------------------------------------------------------------------------
+    // 2. MENIMPA
+    //    - overwrite: menimpa in-place pada memory_id yang sama (bisa ganti template/shard)
+    //    - supersede: menimpa berantai LAM v2 (buat record baru, depth+1 rantai lama,
+    //                 auto-archive bila > N, proteksi epistemik, edge 'supersedes')
+    // -------------------------------------------------------------------------
+    Result<MemoryRecord> overwrite(const std::string& memory_id,
+                                   const Json& updated_payload,
+                                   const std::string& new_template_id = "");
+    Result<MemoryRecord> overwrite(const std::string& memory_id,
+                                   const Json& updated_payload,
+                                   const std::vector<float>& embedding,
+                                   const std::string& new_template_id = "");
+
+    Result<SupersedeResult> supersede(const std::string& old_memory_id,
+                                      const Json& replacement_payload,
+                                      const std::string& new_template_id = "");
+    Result<SupersedeResult> supersede(const std::string& old_memory_id,
+                                      const Json& replacement_payload,
+                                      const std::vector<float>& embedding,
+                                      const std::string& new_template_id = "");
+
+    // -------------------------------------------------------------------------
+    // 3. MENGHAPUS
+    //    - archive: soft-delete (status -> archived/archived_cold, cabut dr search_index)
+    //    - remove : hard-delete (hapus permanen dr shard, locator, search_index, & graf H-CSR)
+    // -------------------------------------------------------------------------
+    Result<DeleteResult> archive(const std::string& memory_id);
+    Result<DeleteResult> remove(const std::string& memory_id);
+
+    // -------------------------------------------------------------------------
+    // 4. MENCARI (Normal & Anchor-Scoped) — Output Format Penuh
+    // -------------------------------------------------------------------------
+    Result<MemoryRecord>       get(const std::string& memory_id) const;
+    Result<MemoryLocation>     locate(const std::string& memory_id) const;
+
+    Result<MemorySearchResult> search(const std::string& query_text,
+                                      const MemorySearchQuery& query = {}) const;
+    Result<MemorySearchResult> search(const std::vector<float>& query_vector,
+                                      const MemorySearchQuery& query = {}) const;
+
+    // Pencarian murni berbasis asosiasi Anchor ID + filter metadata (tanpa query teks/vektor)
+    Result<MemorySearchResult> search_by_anchor(const MemorySearchQuery& query) const;
+
+    // -------------------------------------------------------------------------
+    // 5. GRAF ASOSIASI (2-Level Hierarchical CSR) — Output Format Penuh
+    // -------------------------------------------------------------------------
+    Result<MemoryLink>          link(const std::string& source_id,
+                                     const std::string& target_id,
+                                     RelationType relation,
+                                     const std::string& origin_episode_id = "");
+    Result<bool>                unlink(const std::string& source_id,
+                                       const std::string& target_id,
+                                       RelationType relation);
+
+    Result<GraphTraverseResult> traverse(const std::vector<std::string>& start_ids,
+                                         const GraphQuery& query = {}) const;
+
+    Result<GraphTraverseResult> get_supersede_chain(const std::string& memory_id,
+                                                    int max_depth = 5) const;
+    Result<GraphTraverseResult> get_conflicts(const std::string& memory_id) const;
+
+    // -------------------------------------------------------------------------
+    // 6. TEMPLATE, RENDER OPSIONAL, & MAINTENANCE
+    // -------------------------------------------------------------------------
+    const TemplateRegistry& templates() const;
+    std::string             render_record(const MemoryRecord& record) const;
+    std::string             render_records(const std::vector<MemoryRecord>& records,
+                                           const std::string& separator = "\n") const;
+
+    Result<void>            rebuild_search_index();
+    MemoryStats             stats() const;
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/include/memory/memory_config.hpp
+```
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace simulacrum::memory {
+
+enum class FingerprintMismatchPolicy : uint8_t {
+    Reject,           // Gagal cepat saat open() bila fingerprint berubah/korup
+    AutoRebuild,      // Hapus search_index/ lama & bangun ulang seluruh shard aktif
+    ReadOnlyNoSearch  // DB utama & graf tetap bisa dibaca, search/write dikunci
+};
+
+inline const char* fingerprint_policy_name(FingerprintMismatchPolicy p) {
+    switch (p) {
+        case FingerprintMismatchPolicy::Reject:           return "reject";
+        case FingerprintMismatchPolicy::AutoRebuild:      return "auto_rebuild";
+        case FingerprintMismatchPolicy::ReadOnlyNoSearch: return "read_only_no_search";
+    }
+    return "reject";
+}
+
+enum class VectorPrecisionMode : uint8_t {
+    Float32,
+    Float16,
+    Int8
+};
+
+inline const char* vector_precision_name(VectorPrecisionMode p) {
+    switch (p) {
+        case VectorPrecisionMode::Float32: return "float32";
+        case VectorPrecisionMode::Float16: return "float16";
+        case VectorPrecisionMode::Int8:    return "int8";
+    }
+    return "float16";
+}
+
+enum class DistanceMetricMode : uint8_t {
+    Cosine,
+    DotProduct,
+    Euclidean
+};
+
+inline const char* distance_metric_name(DistanceMetricMode m) {
+    switch (m) {
+        case DistanceMetricMode::Cosine:     return "cosine";
+        case DistanceMetricMode::DotProduct: return "dot";
+        case DistanceMetricMode::Euclidean:  return "euclidean";
+    }
+    return "cosine";
+}
+
+struct MemoryConfig {
+    // Lokasi folder penyimpanan utama (wajib absolute path atau dapat di-resolve)
+    std::string storage_dir;
+
+    // Daftar file atau folder JSON template hierarkis (kosong = pakai default LAM v2 built-in)
+    std::vector<std::string> template_paths;
+
+    // Kebijakan keamanan fingerprint embedding di level folder memory
+    FingerprintMismatchPolicy fingerprint_policy = FingerprintMismatchPolicy::Reject;
+
+    // Pengaturan indeks pencarian terpisah (RagStoreManager)
+    VectorPrecisionMode vector_precision          = VectorPrecisionMode::Float16;
+    DistanceMetricMode  distance_metric           = DistanceMetricMode::Cosine;
+    size_t              search_total_ram_bytes    = 40ull * 1024ull * 1024ull;
+    size_t              search_per_group_ram_bytes = 16ull * 1024ull * 1024ull;
+    size_t              flush_threshold_ops       = 64;
+    size_t              flush_threshold_bytes     = 1024ull * 1024ull;
+    bool                auto_flush_on_close       = true;
+
+    // Pengaturan SQLite (DB utama & shards)
+    int32_t             sqlite_cache_kb           = 1024;
+    int32_t             sqlite_busy_timeout_ms    = 3000;
+    std::string         journal_mode              = "truncate"; // "truncate" | "wal"
+
+    // Pengaturan Graf Asosiasi 2-Level Hierarchical CSR
+    uint32_t            csr_partition_nodes       = 128; // jumlah node per partisi Level 1
+    uint32_t            csr_max_chunk_edges       = 256; // batas maksimal edge per baris chunk Level 2
+    uint32_t            csr_merge_threshold_edges = 96;  // ambang merge chunk bertetangga
+    size_t              csr_chunk_cache_capacity  = 128; // jumlah chunk di-cache LRU di RAM
+
+    // Kebijakan siklus hidup & pelupaan LAM v2
+    int32_t             supersede_archive_depth   = 3;   // depth > N otomatis menjadi archived
+    bool                enforce_epistemic_guard   = true;
+    bool                auto_archive_orphan_episodes = true;
+};
+
+MemoryConfig load_memory_config(const std::string& json_path);
+MemoryConfig parse_memory_config(const std::string& json_text);
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/include/memory/memory_status.hpp
+```
+#pragma once
+
+#include <string>
+#include <utility>
+
+namespace simulacrum::memory {
+
+enum class MemoryStatus {
+    Success,
+    ErrorInvalidConfig,
+    ErrorNotOpen,
+    ErrorAlreadyExists,
+    ErrorNotFound,
+    ErrorTemplateNotFound,
+    ErrorTemplateAbstract,
+    ErrorTemplateInvalid,
+    ErrorValidationFailed,
+    ErrorEpistemicViolation,
+    ErrorEmbeddingNotReady,
+    ErrorEmbeddingFailed,
+    ErrorEmbeddingMismatch,
+    ErrorIndexCorrupted,
+    ErrorReadOnly,
+    ErrorGraphInvalid,
+    ErrorStorageIo,
+    ErrorInternal
+};
+
+inline const char* memory_status_name(MemoryStatus s) {
+    switch (s) {
+        case MemoryStatus::Success:                 return "success";
+        case MemoryStatus::ErrorInvalidConfig:      return "error_invalid_config";
+        case MemoryStatus::ErrorNotOpen:            return "error_not_open";
+        case MemoryStatus::ErrorAlreadyExists:      return "error_already_exists";
+        case MemoryStatus::ErrorNotFound:           return "error_not_found";
+        case MemoryStatus::ErrorTemplateNotFound:   return "error_template_not_found";
+        case MemoryStatus::ErrorTemplateAbstract:   return "error_template_abstract";
+        case MemoryStatus::ErrorTemplateInvalid:    return "error_template_invalid";
+        case MemoryStatus::ErrorValidationFailed:   return "error_validation_failed";
+        case MemoryStatus::ErrorEpistemicViolation: return "error_epistemic_violation";
+        case MemoryStatus::ErrorEmbeddingNotReady:  return "error_embedding_not_ready";
+        case MemoryStatus::ErrorEmbeddingFailed:    return "error_embedding_failed";
+        case MemoryStatus::ErrorEmbeddingMismatch:  return "error_embedding_mismatch";
+        case MemoryStatus::ErrorIndexCorrupted:     return "error_index_corrupted";
+        case MemoryStatus::ErrorReadOnly:           return "error_read_only";
+        case MemoryStatus::ErrorGraphInvalid:       return "error_graph_invalid";
+        case MemoryStatus::ErrorStorageIo:          return "error_storage_io";
+        case MemoryStatus::ErrorInternal:           return "error_internal";
+    }
+    return "unknown";
+}
+
+template <typename T>
+struct Result {
+    T            value{};
+    MemoryStatus status = MemoryStatus::Success;
+    std::string  error_message;
+
+    bool ok() const noexcept { return status == MemoryStatus::Success; }
+    explicit operator bool() const noexcept { return ok(); }
+
+    static Result success(T v) {
+        return {std::move(v), MemoryStatus::Success, ""};
+    }
+    static Result error(MemoryStatus s, std::string msg) {
+        return {T{}, s, std::move(msg)};
+    }
+};
+
+template <>
+struct Result<void> {
+    MemoryStatus status = MemoryStatus::Success;
+    std::string  error_message;
+
+    bool ok() const noexcept { return status == MemoryStatus::Success; }
+    explicit operator bool() const noexcept { return ok(); }
+
+    static Result success() {
+        return {MemoryStatus::Success, ""};
+    }
+    static Result error(MemoryStatus s, std::string msg) {
+        return {s, std::move(msg)};
+    }
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/include/memory/fingerprint_guard.hpp
+```
+#pragma once
+
+#include "memory/embedding_adapter.hpp"
+#include "memory/memory_config.hpp"
+#include "memory/memory_status.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace simulacrum::memory {
+
+struct FingerprintManifest {
+    int32_t                  schema_version   = 1;
+    std::string              status           = "ready"; // "ready" | "rebuilding"
+    uint64_t                 index_generation = 1;
+    EmbeddingIdentityInfo    embedding;
+    std::string              embedding_hash;
+    VectorPrecisionMode      precision        = VectorPrecisionMode::Float16;
+    DistanceMetricMode       metric           = DistanceMetricMode::Cosine;
+    std::vector<std::string> groups;
+    std::string              checksum;
+};
+
+enum class FingerprintCheckState : uint8_t {
+    FreshDirectory,      // Belum ada manifest & search_index/ kosong -> siap inisialisasi
+    Matched,             // Fingerprint & konfigurasi cocok 100% + status ready
+    Mismatch,            // Ada perbedaan model / dimensi / pooling / precision / metric / groups
+    InterruptedRebuild,  // Status "rebuilding" -> crash di tengah rebuild sebelumnya
+    MissingOrCorrupted   // Manifest hilang/korup padahal search_index/ berisi file
+};
+
+struct FingerprintCheckResult {
+    FingerprintCheckState state = FingerprintCheckState::FreshDirectory;
+    std::string           detail;
+    FingerprintManifest   existing;
+};
+
+// Pengelola keamanan fingerprint embedding terpusat di level folder <storage_dir>/.
+class FingerprintGuard {
+public:
+    explicit FingerprintGuard(std::string storage_dir);
+
+    std::string manifest_path() const;
+    std::string search_index_dir() const;
+
+    // Bangun manifest target dari embedder + config + daftar grup searchable
+    static FingerprintManifest build_expected(const EmbeddingIdentityInfo& identity,
+                                              const MemoryConfig& config,
+                                              std::vector<std::string> searchable_groups,
+                                              uint64_t generation = 1,
+                                              const std::string& status = "ready");
+
+    // Verifikasi folder sebelum RagStoreManager membuka satu pun file search_index/
+    FingerprintCheckResult verify(const FingerprintManifest& expected) const;
+
+    // Tulis manifest secara atomik (.tmp + rename)
+    Result<void> write_atomic(const FingerprintManifest& manifest) const;
+
+    // Helper 2-fase untuk rebuild aman terhadap crash
+    Result<void> begin_rebuild(const FingerprintManifest& target, uint64_t next_generation) const;
+    Result<void> finish_rebuild(const FingerprintManifest& target, uint64_t generation) const;
+
+    static std::string compute_fnv1a64_hex(const std::string& data);
+
+private:
+    static std::string compute_manifest_checksum(const FingerprintManifest& m);
+    bool has_any_search_index_files() const;
+
+    std::string storage_dir_;
+};
+
+} // namespace simulacrum::memory
 
 ```
 
@@ -3043,6 +4151,2874 @@ MemoryConfig load_memory_config(const std::string& json_path) {
     std::ostringstream ss;
     ss << f.rdbuf();
     return parse_memory_config(ss.str());
+}
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/storage/main_coordinator_db.hpp
+```
+#pragma once
+
+#include "memory/memory_config.hpp"
+#include "memory/memory_status.hpp"
+#include "memory/memory_types.hpp"
+
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+struct sqlite3;
+
+namespace simulacrum::memory {
+
+// Pengelola DB Utama (<storage_dir>/memory_main.sqlite):
+// - memory_meta      : versi skema & counter ID
+// - memory_locations : indeks lokasi O(1) memory_id <-> (node_id, storage_group, status)
+// - Koneksi & transaksi juga dipakai langsung oleh HcsrGraphIndex (Tahap 3).
+class MainCoordinatorDB {
+public:
+    MainCoordinatorDB() = default;
+    ~MainCoordinatorDB();
+
+    MainCoordinatorDB(const MainCoordinatorDB&) = delete;
+    MainCoordinatorDB& operator=(const MainCoordinatorDB&) = delete;
+
+    Result<void> open(const std::string& db_path, const MemoryConfig& cfg);
+    void         close();
+    bool         is_open() const noexcept { return db_ != nullptr; }
+
+    // Transaksi eksplisit (untuk menjaga atomisitas lokasi + graf H-CSR)
+    Result<void> begin_transaction();
+    Result<void> commit_transaction();
+    void         rollback_transaction() noexcept;
+
+    // Alokasi ID baru (mis. "M-000001" / "E-000001") + uint32_t node_id padat untuk CSR
+    Result<void> allocate_ids(const std::string& id_prefix,
+                              std::string& out_memory_id,
+                              uint32_t& out_node_id);
+
+    // CRUD Indeks Lokasi
+    Result<void>           upsert_location(const MemoryLocation& loc);
+    Result<void>           update_status(const std::string& memory_id,
+                                         const std::string& new_status,
+                                         int32_t supersede_depth,
+                                         int64_t updated_at);
+    Result<void>           set_has_conflict(const std::string& memory_id,
+                                            bool has_conflict,
+                                            int64_t updated_at);
+    Result<bool>           remove_location(const std::string& memory_id);
+
+    Result<MemoryLocation> find_location(const std::string& memory_id) const;
+    Result<MemoryLocation> find_location_by_node_id(uint32_t node_id) const;
+
+    Result<std::vector<MemoryLocation>> list_locations(const std::string& storage_group = "",
+                                                       const std::string& status_filter = "") const;
+
+    Result<void> fill_stats(MemoryStats& stats) const;
+
+    // Akses internal terkontrol untuk HcsrGraphIndex (Tahap 3)
+    sqlite3*    raw_handle() const noexcept { return db_; }
+    std::mutex& db_mutex() const noexcept { return mutex_; }
+
+private:
+    Result<void> exec_locked(const char* sql) const;
+    Result<void> init_pragmas_and_schema_locked(const MemoryConfig& cfg);
+    Result<uint64_t> next_sequence_locked(const std::string& meta_key);
+
+    mutable std::mutex mutex_;
+    sqlite3*           db_ = nullptr;
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/storage/search_index_manager.cpp
+```
+#include "storage/search_index_manager.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <filesystem>
+#include <unordered_map>
+
+namespace simulacrum::memory {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+rag::VectorPrecision to_rag_precision(VectorPrecisionMode p) {
+    switch (p) {
+        case VectorPrecisionMode::Float32: return rag::VectorPrecision::Float32;
+        case VectorPrecisionMode::Float16: return rag::VectorPrecision::Float16;
+        case VectorPrecisionMode::Int8:    return rag::VectorPrecision::Int8;
+    }
+    return rag::VectorPrecision::Float16;
+}
+
+rag::DistanceMetric to_rag_metric(DistanceMetricMode m) {
+    switch (m) {
+        case DistanceMetricMode::Cosine:     return rag::DistanceMetric::Cosine;
+        case DistanceMetricMode::DotProduct: return rag::DistanceMetric::DotProduct;
+        case DistanceMetricMode::Euclidean:  return rag::DistanceMetric::Euclidean;
+    }
+    return rag::DistanceMetric::Cosine;
+}
+
+} // namespace
+
+SearchIndexManager::~SearchIndexManager() {
+    close();
+}
+
+std::string SearchIndexManager::sanitize_group_name(const std::string& group) {
+    std::string out;
+    out.reserve(group.size());
+    for (char c : group) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (std::isalnum(uc) || c == '_' || c == '-') out.push_back(c);
+        else out.push_back('_');
+    }
+    return out.empty() ? "general" : out;
+}
+
+rag::StoreConfig SearchIndexManager::make_group_store_config(const std::string& storage_group) const {
+    const std::string key = sanitize_group_name(storage_group);
+    rag::StoreConfig sc;
+    sc.storage_mode          = rag::StorageMode::Disk;
+    sc.db_path               = fs::absolute(fs::path(search_dir_) / (key + "_search.sqlite")).string();
+    sc.dimension             = dimension_;
+    sc.precision             = to_rag_precision(cfg_.vector_precision);
+    sc.metric                = to_rag_metric(cfg_.distance_metric);
+    sc.space_id              = ""; // Keamanan fingerprint dipusatkan di FingerprintGuard
+    sc.max_ram_bytes         = cfg_.search_per_group_ram_bytes;
+    sc.full_policy           = rag::FullPolicy::Reject;
+    sc.sqlite_cache_kb       = cfg_.sqlite_cache_kb;
+    sc.sqlite_busy_timeout_ms = cfg_.sqlite_busy_timeout_ms;
+    sc.journal_mode          = (cfg_.journal_mode == "wal") ? rag::JournalMode::Wal : rag::JournalMode::Truncate;
+    sc.flush_threshold_ops   = cfg_.flush_threshold_ops;
+    sc.flush_threshold_bytes = cfg_.flush_threshold_bytes;
+    sc.auto_flush_on_close   = cfg_.auto_flush_on_close;
+    return sc;
+}
+
+Result<void> SearchIndexManager::open(const std::string& search_index_dir,
+                                      const MemoryConfig& cfg,
+                                      int32_t embedding_dimension) {
+    close();
+
+    std::error_code ec;
+    const fs::path abs_dir = fs::absolute(fs::path(search_index_dir), ec);
+    if (ec) {
+        return Result<void>::error(MemoryStatus::ErrorInvalidConfig,
+                                   "Path search_index tidak valid: " + ec.message());
+    }
+    fs::create_directories(abs_dir, ec);
+    if (ec) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal membuat folder search_index: " + ec.message());
+    }
+
+    search_dir_ = abs_dir.string();
+    cfg_        = cfg;
+    dimension_  = embedding_dimension;
+
+    rag::ManagerConfig mcfg;
+    mcfg.max_total_ram_bytes = cfg_.search_total_ram_bytes;
+    mcfg.flush_on_evict      = true;
+    auto r = manager_.configure(mcfg);
+    if (!r) {
+        return Result<void>::error(MemoryStatus::ErrorInvalidConfig,
+                                   "Gagal konfigurasi RagStoreManager: " + r.error_message);
+    }
+
+    open_ = true;
+    return Result<void>::success();
+}
+
+void SearchIndexManager::close() {
+    if (open_) {
+        manager_.shutdown();
+        open_ = false;
+    }
+}
+
+Result<void> SearchIndexManager::clear_and_reset_all_files() {
+    if (!open_) {
+        return Result<void>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
+    }
+    manager_.shutdown();
+
+    std::error_code ec;
+    if (fs::is_directory(search_dir_, ec)) {
+        for (const auto& entry : fs::directory_iterator(search_dir_, ec)) {
+            if (entry.is_regular_file()) {
+                fs::remove(entry.path(), ec);
+                if (ec) {
+                    return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                               "Gagal menghapus file search_index lama: " + ec.message());
+                }
+            }
+        }
+    }
+
+    rag::ManagerConfig mcfg;
+    mcfg.max_total_ram_bytes = cfg_.search_total_ram_bytes;
+    mcfg.flush_on_evict      = true;
+    auto r = manager_.configure(mcfg);
+    if (!r) {
+        open_ = false;
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal re-configure RagStoreManager: " + r.error_message);
+    }
+    return Result<void>::success();
+}
+
+Result<void> SearchIndexManager::upsert_active(
+        const std::string& storage_group,
+        const std::string& memory_id,
+        const std::vector<float>& embedding,
+        const std::unordered_map<std::string, std::string>& search_metadata) {
+    if (!open_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
+
+    const std::string key = sanitize_group_name(storage_group);
+    auto lease_res = manager_.acquire(key, make_group_store_config(key));
+    if (!lease_res) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
+    }
+
+    rag::UpsertRequest req;
+    req.id        = memory_id;
+    req.embedding = embedding;
+    req.text      = std::nullopt; // Teks tidak diduplikasi ke search_index/
+    req.metadata  = search_metadata;
+
+    auto ur = lease_res.value->upsert(req);
+    if (!ur) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal upsert vektor pencarian: " + ur.error_message);
+    }
+    return Result<void>::success();
+}
+
+Result<bool> SearchIndexManager::remove_entry(const std::string& storage_group,
+                                              const std::string& memory_id) {
+    if (!open_) return Result<bool>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
+
+    const std::string key = sanitize_group_name(storage_group);
+    const auto scfg = make_group_store_config(key);
+    std::error_code ec;
+    if (!manager_.is_active(key) && !fs::is_regular_file(scfg.db_path, ec)) {
+        return Result<bool>::success(false);
+    }
+
+    auto lease_res = manager_.acquire(key, scfg);
+    if (!lease_res) {
+        return Result<bool>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
+    }
+    auto rr = lease_res.value->remove(memory_id);
+    if (!rr) {
+        return Result<bool>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal remove vektor pencarian: " + rr.error_message);
+    }
+    return Result<bool>::success(rr.value);
+}
+
+Result<void> SearchIndexManager::flush_all() {
+    if (!open_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
+    auto r = manager_.flush_all();
+    if (!r) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal flush search_index: " + r.error_message);
+    }
+    return Result<void>::success();
+}
+
+rag::MetadataFilter SearchIndexManager::build_rag_filter(
+        const std::vector<std::string>& template_ids,
+        const std::vector<MetadataCondition>& filters) {
+    rag::MetadataFilter mf;
+    if (template_ids.size() == 1) {
+        mf.equals("template_id", template_ids[0]);
+    } else if (template_ids.size() > 1) {
+        mf.in("template_id", template_ids);
+    }
+    for (const auto& c : filters) {
+        if (c.op == MetadataCondition::Op::Equals && !c.values.empty()) {
+            mf.equals(c.key, c.values[0]);
+        } else if (c.op == MetadataCondition::Op::NotEquals && !c.values.empty()) {
+            mf.not_equals(c.key, c.values[0]);
+        } else if (c.op == MetadataCondition::Op::In) {
+            mf.in(c.key, c.values);
+        }
+    }
+    return mf;
+}
+
+bool SearchIndexManager::matches_conditions(
+        const rag::MetadataMap& meta,
+        const std::vector<std::string>& template_ids,
+        const std::vector<MetadataCondition>& filters) {
+    if (!template_ids.empty()) {
+        auto it = meta.find("template_id");
+        if (it == meta.end() ||
+            std::find(template_ids.begin(), template_ids.end(), it->second) == template_ids.end()) {
+            return false;
+        }
+    }
+    for (const auto& c : filters) {
+        auto it = meta.find(c.key);
+        if (c.op == MetadataCondition::Op::Equals) {
+            if (c.values.empty() || it == meta.end() || it->second != c.values[0]) return false;
+        } else if (c.op == MetadataCondition::Op::NotEquals) {
+            if (!c.values.empty() && it != meta.end() && it->second == c.values[0]) return false;
+        } else if (c.op == MetadataCondition::Op::In) {
+            if (it == meta.end()) return false;
+            if (std::find(c.values.begin(), c.values.end(), it->second) == c.values.end()) return false;
+        }
+    }
+    return true;
+}
+
+float SearchIndexManager::compute_similarity(const std::vector<float>& a,
+                                             const std::vector<float>& b,
+                                             DistanceMetricMode metric) {
+    if (a.empty() || a.size() != b.size()) return 0.0f;
+    if (metric == DistanceMetricMode::DotProduct) {
+        float dot = 0.0f;
+        for (size_t i = 0; i < a.size(); ++i) dot += a[i] * b[i];
+        return dot;
+    }
+    if (metric == DistanceMetricMode::Euclidean) {
+        float sq = 0.0f;
+        for (size_t i = 0; i < a.size(); ++i) {
+            const float d = a[i] - b[i];
+            sq += d * d;
+        }
+        return 1.0f / (1.0f + std::sqrt(sq));
+    }
+    float dot = 0.0f, na = 0.0f, nb = 0.0f;
+    for (size_t i = 0; i < a.size(); ++i) {
+        dot += a[i] * b[i];
+        na  += a[i] * a[i];
+        nb  += b[i] * b[i];
+    }
+    const float denom = std::sqrt(na) * std::sqrt(nb);
+    return denom > 1e-12f ? (dot / denom) : 0.0f;
+}
+
+Result<VectorSearchBatchResult> SearchIndexManager::search_groups(
+        const std::vector<float>& query_vector,
+        const std::vector<std::string>& target_groups,
+        size_t top_k,
+        float min_score,
+        const std::vector<std::string>& template_ids,
+        const std::vector<MetadataCondition>& filters) {
+    if (!open_) {
+        return Result<VectorSearchBatchResult>::error(MemoryStatus::ErrorNotOpen,
+                                                      "SearchIndexManager belum dibuka");
+    }
+
+    VectorSearchBatchResult out;
+    if (query_vector.empty() || top_k == 0 || target_groups.empty()) {
+        return Result<VectorSearchBatchResult>::success(std::move(out));
+    }
+
+    rag::SearchRequest sreq;
+    sreq.query_vector      = query_vector;
+    sreq.top_k             = top_k;
+    sreq.min_score         = min_score;
+    sreq.filter            = build_rag_filter(template_ids, filters);
+    sreq.include_text      = false;
+    sreq.include_metadata  = false;
+    sreq.include_embedding = false;
+
+    for (const auto& grp : target_groups) {
+        const std::string key = sanitize_group_name(grp);
+        const auto scfg = make_group_store_config(key);
+        std::error_code ec;
+        if (!manager_.is_active(key) && !fs::is_regular_file(scfg.db_path, ec)) {
+            continue; // Shard kosong belum punya entri aktif
+        }
+
+        auto lease_res = manager_.acquire(key, scfg);
+        if (!lease_res) {
+            return Result<VectorSearchBatchResult>::error(
+                MemoryStatus::ErrorStorageIo,
+                "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
+        }
+
+        auto sr = lease_res.value->search(sreq, false);
+        if (!sr) {
+            return Result<VectorSearchBatchResult>::error(
+                MemoryStatus::ErrorStorageIo,
+                "Gagal search pada shard '" + key + "': " + sr.error_message);
+        }
+
+        out.searched_groups.push_back(key);
+        out.total_scanned += sr.value.scanned_count;
+        for (const auto& hit : sr.value.hits) {
+            out.candidates.push_back({hit.id, key, hit.score});
+        }
+    }
+
+    std::sort(out.candidates.begin(), out.candidates.end(),
+              [](const VectorSearchCandidate& a, const VectorSearchCandidate& b) {
+                  if (a.score != b.score) return a.score > b.score;
+                  return a.memory_id < b.memory_id;
+              });
+    if (out.candidates.size() > top_k) out.candidates.resize(top_k);
+
+    return Result<VectorSearchBatchResult>::success(std::move(out));
+}
+
+Result<VectorSearchBatchResult> SearchIndexManager::score_scoped_candidates(
+        const std::vector<float>& query_vector,
+        const std::vector<ScopedCandidateRef>& candidates,
+        size_t top_k,
+        float min_score,
+        const std::vector<std::string>& template_ids,
+        const std::vector<MetadataCondition>& filters) {
+    if (!open_) {
+        return Result<VectorSearchBatchResult>::error(MemoryStatus::ErrorNotOpen,
+                                                      "SearchIndexManager belum dibuka");
+    }
+
+    VectorSearchBatchResult out;
+    if (query_vector.empty() || top_k == 0 || candidates.empty()) {
+        return Result<VectorSearchBatchResult>::success(std::move(out));
+    }
+
+    // Kelompokkan kandidat per shard agar tiap shard hanya di-acquire sekali
+    std::unordered_map<std::string, std::vector<std::string>> by_group;
+    for (const auto& c : candidates) {
+        by_group[sanitize_group_name(c.storage_group)].push_back(c.memory_id);
+    }
+
+    for (const auto& [key, ids] : by_group) {
+        const auto scfg = make_group_store_config(key);
+        std::error_code ec;
+        if (!manager_.is_active(key) && !fs::is_regular_file(scfg.db_path, ec)) {
+            continue;
+        }
+        auto lease_res = manager_.acquire(key, scfg);
+        if (!lease_res) {
+            return Result<VectorSearchBatchResult>::error(
+                MemoryStatus::ErrorStorageIo,
+                "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
+        }
+
+        out.searched_groups.push_back(key);
+        for (const auto& id : ids) {
+            auto gr = lease_res.value->get(id, /*include_embedding=*/true);
+            if (!gr) continue; // Tidak ada di indeks aktif (mis. sudah superseded/archived)
+            if (!matches_conditions(gr.value.metadata, template_ids, filters)) continue;
+
+            ++out.total_scanned;
+            const float score = compute_similarity(query_vector, gr.value.embedding, cfg_.distance_metric);
+            if (score >= min_score) {
+                out.candidates.push_back({id, key, score});
+            }
+        }
+    }
+
+    std::sort(out.candidates.begin(), out.candidates.end(),
+              [](const VectorSearchCandidate& a, const VectorSearchCandidate& b) {
+                  if (a.score != b.score) return a.score > b.score;
+                  return a.memory_id < b.memory_id;
+              });
+    if (out.candidates.size() > top_k) out.candidates.resize(top_k);
+
+    return Result<VectorSearchBatchResult>::success(std::move(out));
+}
+
+size_t SearchIndexManager::estimated_ram_bytes() const {
+    return open_ ? manager_.total_estimated_ram_bytes() : 0;
+}
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/storage/shard_store_manager.hpp
+```
+#pragma once
+
+#include "memory/memory_config.hpp"
+#include "memory/memory_status.hpp"
+#include "memory/memory_types.hpp"
+
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct sqlite3;
+
+namespace simulacrum::memory {
+
+// Pengelola DB Konten Utama per Kelompok Jenis (<storage_dir>/shards/<group>.sqlite).
+// Membuka koneksi shard secara lazy dan menyimpan record 3 zona penuh secara aman.
+class ShardStoreManager {
+public:
+    ShardStoreManager() = default;
+    ~ShardStoreManager();
+
+    ShardStoreManager(const ShardStoreManager&) = delete;
+    ShardStoreManager& operator=(const ShardStoreManager&) = delete;
+
+    Result<void> open(const std::string& shards_dir, const MemoryConfig& cfg);
+    void         close();
+    bool         is_open() const noexcept { return open_; }
+
+    Result<void>         put_record(const std::string& storage_group, const MemoryRecord& record);
+    Result<MemoryRecord> get_record(const std::string& storage_group, const std::string& memory_id);
+    Result<bool>         remove_record(const std::string& storage_group, const std::string& memory_id);
+
+    // Update cepat field zona system tanpa menulis ulang JSON payload bila tidak berubah
+    Result<void>         update_system_fields(const std::string& storage_group,
+                                              const SystemFields& sys);
+
+    // Pindahkan record lintas shard (mis. saat overwrite() mengubah template ke storage_group lain)
+    Result<void>         move_record(const std::string& old_group,
+                                     const std::string& new_group,
+                                     const MemoryRecord& updated_record);
+
+    // Untuk rebuild_search_index() atau inspeksi isi shard
+    Result<std::vector<MemoryRecord>> list_records(const std::string& storage_group,
+                                                   const std::string& status_filter = "");
+
+    std::string shard_file_path(const std::string& storage_group) const;
+
+private:
+    static std::string sanitize_group_name(const std::string& group);
+    Result<sqlite3*>   get_or_open_shard_locked(const std::string& storage_group);
+
+    mutable std::mutex                      mutex_;
+    bool                                    open_ = false;
+    std::string                             shards_dir_;
+    MemoryConfig                            cfg_;
+    std::unordered_map<std::string, sqlite3*> shards_;
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/storage/shard_store_manager.cpp
+```
+#include "storage/shard_store_manager.hpp"
+
+#include <sqlite3.h>
+
+#include <cctype>
+#include <filesystem>
+
+namespace simulacrum::memory {
+
+namespace {
+
+MemoryRecord read_record_row(sqlite3_stmt* stmt) {
+    auto col_str = [&](int idx) -> std::string {
+        const char* p = reinterpret_cast<const char*>(sqlite3_column_text(stmt, idx));
+        const int len = sqlite3_column_bytes(stmt, idx);
+        return (p && len > 0) ? std::string(p, static_cast<size_t>(len)) : std::string();
+    };
+
+    MemoryRecord rec;
+    rec.system.memory_id        = col_str(0);
+    rec.system.node_id          = static_cast<uint32_t>(sqlite3_column_int64(stmt, 1));
+    rec.system.template_id      = col_str(2);
+    rec.system.storage_group    = col_str(3);
+    MemoryLayer l               = MemoryLayer::Surface;
+    (void)parse_layer(col_str(4), l);
+    rec.system.layer            = l;
+    rec.system.lifecycle_status = col_str(5);
+    rec.system.supersede_depth  = sqlite3_column_int(stmt, 6);
+    rec.system.has_conflict     = sqlite3_column_int(stmt, 7) != 0;
+    EpistemicLevel ep           = EpistemicLevel::None;
+    (void)parse_epistemic(col_str(8), ep);
+    rec.system.epistemic        = ep;
+
+    const std::string meta_str = col_str(9);
+    const std::string llm_str  = col_str(10);
+    rec.metadata    = meta_str.empty() ? Json::object() : Json::parse(meta_str);
+    rec.llm_content = llm_str.empty()  ? Json::object() : Json::parse(llm_str);
+
+    rec.system.created_at         = sqlite3_column_int64(stmt, 11);
+    rec.system.updated_at         = sqlite3_column_int64(stmt, 12);
+    rec.system.last_reinforced_at = sqlite3_column_int64(stmt, 13);
+    return rec;
+}
+
+} // namespace
+
+ShardStoreManager::~ShardStoreManager() {
+    close();
+}
+
+std::string ShardStoreManager::sanitize_group_name(const std::string& group) {
+    std::string out;
+    out.reserve(group.size());
+    for (char c : group) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (std::isalnum(uc) || c == '_' || c == '-') out.push_back(c);
+        else out.push_back('_');
+    }
+    return out.empty() ? "general" : out;
+}
+
+std::string ShardStoreManager::shard_file_path(const std::string& storage_group) const {
+    return (std::filesystem::path(shards_dir_) / (sanitize_group_name(storage_group) + ".sqlite")).string();
+}
+
+Result<void> ShardStoreManager::open(const std::string& shards_dir, const MemoryConfig& cfg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& [_, db] : shards_) {
+        if (db) sqlite3_close_v2(db);
+    }
+    shards_.clear();
+
+    std::error_code ec;
+    std::filesystem::create_directories(shards_dir, ec);
+    if (ec) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal membuat folder shards: " + ec.message());
+    }
+
+    shards_dir_ = shards_dir;
+    cfg_        = cfg;
+    open_       = true;
+    return Result<void>::success();
+}
+
+void ShardStoreManager::close() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& [_, db] : shards_) {
+        if (db) sqlite3_close_v2(db);
+    }
+    shards_.clear();
+    open_ = false;
+}
+
+Result<sqlite3*> ShardStoreManager::get_or_open_shard_locked(const std::string& storage_group) {
+    if (!open_) {
+        return Result<sqlite3*>::error(MemoryStatus::ErrorNotOpen, "ShardStoreManager belum dibuka");
+    }
+    const std::string key = sanitize_group_name(storage_group);
+    auto it = shards_.find(key);
+    if (it != shards_.end() && it->second != nullptr) {
+        return Result<sqlite3*>::success(it->second);
+    }
+
+    const std::string path = shard_file_path(key);
+    sqlite3* raw = nullptr;
+    const int rc = sqlite3_open_v2(
+        path.c_str(), &raw,
+        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
+        nullptr);
+    if (rc != SQLITE_OK || !raw) {
+        std::string err = raw ? sqlite3_errmsg(raw) : "sqlite3_open_v2 shard gagal";
+        if (raw) sqlite3_close_v2(raw);
+        return Result<sqlite3*>::error(MemoryStatus::ErrorStorageIo, std::move(err));
+    }
+
+    sqlite3_busy_timeout(raw, cfg_.sqlite_busy_timeout_ms);
+
+    const std::string init_sql =
+        "PRAGMA foreign_keys = ON;"
+        "PRAGMA temp_store = FILE;"
+        "PRAGMA synchronous = NORMAL;"
+        "PRAGMA cache_size = -" + std::to_string(cfg_.sqlite_cache_kb) + ";"
+        "PRAGMA journal_mode = " + (cfg_.journal_mode == "wal" ? "WAL;" : "TRUNCATE;") +
+        "CREATE TABLE IF NOT EXISTS memory_records ("
+        "  memory_id          TEXT PRIMARY KEY,"
+        "  node_id            INTEGER NOT NULL,"
+        "  template_id        TEXT NOT NULL,"
+        "  storage_group      TEXT NOT NULL,"
+        "  layer              TEXT NOT NULL,"
+        "  lifecycle_status   TEXT NOT NULL,"
+        "  supersede_depth    INTEGER NOT NULL DEFAULT 0,"
+        "  has_conflict       INTEGER NOT NULL DEFAULT 0,"
+        "  epistemic          TEXT NOT NULL DEFAULT 'none',"
+        "  metadata_json      TEXT NOT NULL,"
+        "  llm_content_json   TEXT NOT NULL,"
+        "  created_at         INTEGER NOT NULL,"
+        "  updated_at         INTEGER NOT NULL,"
+        "  last_reinforced_at INTEGER NOT NULL"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_rec_status ON memory_records(lifecycle_status);"
+        "CREATE INDEX IF NOT EXISTS idx_rec_tpl ON memory_records(template_id, lifecycle_status);";
+
+    char* errmsg = nullptr;
+    if (sqlite3_exec(raw, init_sql.c_str(), nullptr, nullptr, &errmsg) != SQLITE_OK) {
+        std::string err = errmsg ? errmsg : "Gagal inisialisasi skema shard";
+        sqlite3_free(errmsg);
+        sqlite3_close_v2(raw);
+        return Result<sqlite3*>::error(MemoryStatus::ErrorStorageIo, std::move(err));
+    }
+
+    shards_[key] = raw;
+    return Result<sqlite3*>::success(raw);
+}
+
+Result<void> ShardStoreManager::put_record(const std::string& storage_group,
+                                           const MemoryRecord& record) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto db_res = get_or_open_shard_locked(storage_group);
+    if (!db_res) return Result<void>::error(db_res.status, db_res.error_message);
+    sqlite3* db = db_res.value;
+
+    const std::string meta_str = record.metadata.is_object() ? record.metadata.dump() : "{}";
+    const std::string llm_str  = record.llm_content.is_object() ? record.llm_content.dump() : "{}";
+    const char* lstr           = layer_name(record.system.layer);
+    const char* epstr          = epistemic_name(record.system.epistemic);
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "INSERT OR REPLACE INTO memory_records "
+        "(memory_id, node_id, template_id, storage_group, layer, lifecycle_status, "
+        " supersede_depth, has_conflict, epistemic, metadata_json, llm_content_json, "
+        " created_at, updated_at, last_reinforced_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+
+    const auto& s = record.system;
+    sqlite3_bind_text(stmt, 1, s.memory_id.c_str(), static_cast<int>(s.memory_id.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 2, static_cast<int64_t>(s.node_id));
+    sqlite3_bind_text(stmt, 3, s.template_id.c_str(), static_cast<int>(s.template_id.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, s.storage_group.c_str(), static_cast<int>(s.storage_group.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 5, lstr, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 6, s.lifecycle_status.c_str(), static_cast<int>(s.lifecycle_status.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 7, s.supersede_depth);
+    sqlite3_bind_int(stmt, 8, s.has_conflict ? 1 : 0);
+    sqlite3_bind_text(stmt, 9, epstr, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 10, meta_str.c_str(), static_cast<int>(meta_str.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 11, llm_str.c_str(), static_cast<int>(llm_str.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 12, s.created_at);
+    sqlite3_bind_int64(stmt, 13, s.updated_at);
+    sqlite3_bind_int64(stmt, 14, s.last_reinforced_at);
+
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    return Result<void>::success();
+}
+
+Result<MemoryRecord> ShardStoreManager::get_record(const std::string& storage_group,
+                                                   const std::string& memory_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto db_res = get_or_open_shard_locked(storage_group);
+    if (!db_res) return Result<MemoryRecord>::error(db_res.status, db_res.error_message);
+    sqlite3* db = db_res.value;
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "SELECT memory_id, node_id, template_id, storage_group, layer, lifecycle_status, "
+        "       supersede_depth, has_conflict, epistemic, metadata_json, llm_content_json, "
+        "       created_at, updated_at, last_reinforced_at "
+        "FROM memory_records WHERE memory_id = ?;";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<MemoryRecord>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
+
+    const int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        try {
+            MemoryRecord rec = read_record_row(stmt);
+            sqlite3_finalize(stmt);
+            return Result<MemoryRecord>::success(std::move(rec));
+        } catch (const std::exception& e) {
+            sqlite3_finalize(stmt);
+            return Result<MemoryRecord>::error(MemoryStatus::ErrorStorageIo,
+                                               std::string("JSON record korup di shard: ") + e.what());
+        }
+    }
+    sqlite3_finalize(stmt);
+    if (rc == SQLITE_DONE) {
+        return Result<MemoryRecord>::error(MemoryStatus::ErrorNotFound,
+                                           "Record tidak ditemukan di shard '" + storage_group + "': " + memory_id);
+    }
+    return Result<MemoryRecord>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+}
+
+Result<bool> ShardStoreManager::remove_record(const std::string& storage_group,
+                                              const std::string& memory_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto db_res = get_or_open_shard_locked(storage_group);
+    if (!db_res) return Result<bool>::error(db_res.status, db_res.error_message);
+    sqlite3* db = db_res.value;
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "DELETE FROM memory_records WHERE memory_id = ?;",
+                           -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
+    const int rc = sqlite3_step(stmt);
+    const int changed = sqlite3_changes(db);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    return Result<bool>::success(changed > 0);
+}
+
+Result<void> ShardStoreManager::update_system_fields(const std::string& storage_group,
+                                                     const SystemFields& sys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto db_res = get_or_open_shard_locked(storage_group);
+    if (!db_res) return Result<void>::error(db_res.status, db_res.error_message);
+    sqlite3* db = db_res.value;
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "UPDATE memory_records SET lifecycle_status = ?, supersede_depth = ?, has_conflict = ?, "
+        "       epistemic = ?, updated_at = ?, last_reinforced_at = ? "
+        "WHERE memory_id = ?;";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    const char* epstr = epistemic_name(sys.epistemic);
+    sqlite3_bind_text(stmt, 1, sys.lifecycle_status.c_str(), static_cast<int>(sys.lifecycle_status.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 2, sys.supersede_depth);
+    sqlite3_bind_int(stmt, 3, sys.has_conflict ? 1 : 0);
+    sqlite3_bind_text(stmt, 4, epstr, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 5, sys.updated_at);
+    sqlite3_bind_int64(stmt, 6, sys.last_reinforced_at);
+    sqlite3_bind_text(stmt, 7, sys.memory_id.c_str(), static_cast<int>(sys.memory_id.size()), SQLITE_TRANSIENT);
+
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    return Result<void>::success();
+}
+
+Result<void> ShardStoreManager::move_record(const std::string& old_group,
+                                            const std::string& new_group,
+                                            const MemoryRecord& updated_record) {
+    if (sanitize_group_name(old_group) == sanitize_group_name(new_group)) {
+        return put_record(new_group, updated_record);
+    }
+    if (auto r = put_record(new_group, updated_record); !r) return r;
+    auto rm = remove_record(old_group, updated_record.system.memory_id);
+    if (!rm) return Result<void>::error(rm.status, rm.error_message);
+    return Result<void>::success();
+}
+
+Result<std::vector<MemoryRecord>> ShardStoreManager::list_records(const std::string& storage_group,
+                                                                  const std::string& status_filter) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Jika file shard belum pernah dibuat, kembalikan list kosong tanpa membuat file kosong
+    const std::string fpath = shard_file_path(storage_group);
+    std::error_code ec;
+    if (!shards_.count(sanitize_group_name(storage_group)) && !std::filesystem::is_regular_file(fpath, ec)) {
+        return Result<std::vector<MemoryRecord>>::success({});
+    }
+
+    auto db_res = get_or_open_shard_locked(storage_group);
+    if (!db_res) return Result<std::vector<MemoryRecord>>::error(db_res.status, db_res.error_message);
+    sqlite3* db = db_res.value;
+
+    std::string sql =
+        "SELECT memory_id, node_id, template_id, storage_group, layer, lifecycle_status, "
+        "       supersede_depth, has_conflict, epistemic, metadata_json, llm_content_json, "
+        "       created_at, updated_at, last_reinforced_at "
+        "FROM memory_records";
+    if (!status_filter.empty()) sql += " WHERE lifecycle_status = ?";
+    sql += " ORDER BY node_id ASC;";
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<std::vector<MemoryRecord>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    if (!status_filter.empty()) {
+        sqlite3_bind_text(stmt, 1, status_filter.c_str(), static_cast<int>(status_filter.size()), SQLITE_TRANSIENT);
+    }
+
+    std::vector<MemoryRecord> out;
+    int rc = SQLITE_OK;
+    try {
+        while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+            out.push_back(read_record_row(stmt));
+        }
+    } catch (const std::exception& e) {
+        sqlite3_finalize(stmt);
+        return Result<std::vector<MemoryRecord>>::error(MemoryStatus::ErrorStorageIo,
+                                                        std::string("JSON korup saat list_records: ") + e.what());
+    }
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<std::vector<MemoryRecord>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
+    }
+    return Result<std::vector<MemoryRecord>>::success(std::move(out));
+}
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/storage/main_coordinator_db.cpp
+```
+#include "storage/main_coordinator_db.hpp"
+
+#include <sqlite3.h>
+
+#include <filesystem>
+#include <iomanip>
+#include <locale>
+#include <sstream>
+
+namespace simulacrum::memory {
+
+namespace {
+
+MemoryLocation read_location_row(sqlite3_stmt* stmt) {
+    auto col_str = [&](int idx) -> std::string {
+        const char* p = reinterpret_cast<const char*>(sqlite3_column_text(stmt, idx));
+        const int len = sqlite3_column_bytes(stmt, idx);
+        return (p && len > 0) ? std::string(p, static_cast<size_t>(len)) : std::string();
+    };
+
+    MemoryLocation loc;
+    loc.memory_id        = col_str(0);
+    loc.node_id          = static_cast<uint32_t>(sqlite3_column_int64(stmt, 1));
+    loc.template_id      = col_str(2);
+    loc.storage_group    = col_str(3);
+    MemoryLayer l        = MemoryLayer::Surface;
+    (void)parse_layer(col_str(4), l);
+    loc.layer            = l;
+    loc.searchable       = sqlite3_column_int(stmt, 5) != 0;
+    loc.lifecycle_status = col_str(6);
+    loc.supersede_depth  = sqlite3_column_int(stmt, 7);
+    loc.has_conflict     = sqlite3_column_int(stmt, 8) != 0;
+    EpistemicLevel ep    = EpistemicLevel::None;
+    (void)parse_epistemic(col_str(9), ep);
+    loc.epistemic        = ep;
+    loc.updated_at       = sqlite3_column_int64(stmt, 10);
+    return loc;
+}
+
+std::string format_prefixed_id(const std::string& prefix, uint64_t seq) {
+    std::ostringstream oss;
+    oss.imbue(std::locale::classic());
+    oss << prefix << std::setw(6) << std::setfill('0') << seq;
+    return oss.str();
+}
+
+} // namespace
+
+MainCoordinatorDB::~MainCoordinatorDB() {
+    close();
+}
+
+Result<void> MainCoordinatorDB::open(const std::string& db_path, const MemoryConfig& cfg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (db_) {
+        sqlite3_close_v2(db_);
+        db_ = nullptr;
+    }
+
+    std::filesystem::path p(db_path);
+    std::error_code ec;
+    if (!p.parent_path().empty()) {
+        std::filesystem::create_directories(p.parent_path(), ec);
+        if (ec) {
+            return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                       "Gagal membuat direktori DB utama: " + ec.message());
+        }
+    }
+
+    sqlite3* raw = nullptr;
+    const int rc = sqlite3_open_v2(
+        db_path.c_str(), &raw,
+        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
+        nullptr);
+    if (rc != SQLITE_OK || !raw) {
+        std::string err = raw ? sqlite3_errmsg(raw) : "sqlite3_open_v2 gagal";
+        if (raw) sqlite3_close_v2(raw);
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, std::move(err));
+    }
+
+    db_ = raw;
+    sqlite3_busy_timeout(db_, cfg.sqlite_busy_timeout_ms);
+
+    if (auto r = init_pragmas_and_schema_locked(cfg); !r) {
+        sqlite3_close_v2(db_);
+        db_ = nullptr;
+        return r;
+    }
+    return Result<void>::success();
+}
+
+void MainCoordinatorDB::close() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (db_) {
+        sqlite3_close_v2(db_);
+        db_ = nullptr;
+    }
+}
+
+Result<void> MainCoordinatorDB::exec_locked(const char* sql) const {
+    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+    char* errmsg = nullptr;
+    if (sqlite3_exec(db_, sql, nullptr, nullptr, &errmsg) != SQLITE_OK) {
+        std::string msg = errmsg ? errmsg : "SQLite exec gagal";
+        sqlite3_free(errmsg);
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, std::move(msg));
+    }
+    return Result<void>::success();
+}
+
+Result<void> MainCoordinatorDB::init_pragmas_and_schema_locked(const MemoryConfig& cfg) {
+    const std::string pragmas =
+        "PRAGMA foreign_keys = ON;"
+        "PRAGMA temp_store = FILE;"
+        "PRAGMA synchronous = NORMAL;"
+        "PRAGMA cache_size = -" + std::to_string(cfg.sqlite_cache_kb) + ";"
+        "PRAGMA journal_mode = " + (cfg.journal_mode == "wal" ? "WAL;" : "TRUNCATE;");
+    if (auto r = exec_locked(pragmas.c_str()); !r) return r;
+
+    const char* schema =
+        "CREATE TABLE IF NOT EXISTS memory_meta ("
+        "  key   TEXT PRIMARY KEY,"
+        "  value TEXT NOT NULL"
+        ");"
+        "INSERT OR IGNORE INTO memory_meta(key, value) VALUES ('schema_version', '1');"
+        "INSERT OR IGNORE INTO memory_meta(key, value) VALUES ('node_id_seq', '0');"
+        "CREATE TABLE IF NOT EXISTS memory_locations ("
+        "  memory_id        TEXT PRIMARY KEY,"
+        "  node_id          INTEGER NOT NULL UNIQUE,"
+        "  template_id      TEXT NOT NULL,"
+        "  storage_group    TEXT NOT NULL,"
+        "  layer            TEXT NOT NULL,"
+        "  searchable       INTEGER NOT NULL DEFAULT 1,"
+        "  lifecycle_status TEXT NOT NULL,"
+        "  supersede_depth  INTEGER NOT NULL DEFAULT 0,"
+        "  has_conflict     INTEGER NOT NULL DEFAULT 0,"
+        "  epistemic        TEXT NOT NULL DEFAULT 'none',"
+        "  updated_at       INTEGER NOT NULL"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_loc_group_status "
+        "  ON memory_locations(storage_group, lifecycle_status);"
+        "CREATE INDEX IF NOT EXISTS idx_loc_tpl_status "
+        "  ON memory_locations(template_id, lifecycle_status);"
+        "CREATE INDEX IF NOT EXISTS idx_loc_node_id "
+        "  ON memory_locations(node_id);";
+
+    return exec_locked(schema);
+}
+
+Result<void> MainCoordinatorDB::begin_transaction() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return exec_locked("BEGIN IMMEDIATE TRANSACTION;");
+}
+
+Result<void> MainCoordinatorDB::commit_transaction() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return exec_locked("COMMIT;");
+}
+
+void MainCoordinatorDB::rollback_transaction() noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (db_) {
+        sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+    }
+}
+
+Result<uint64_t> MainCoordinatorDB::next_sequence_locked(const std::string& meta_key) {
+    sqlite3_stmt* sel = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT value FROM memory_meta WHERE key = ?;", -1, &sel, nullptr) != SQLITE_OK) {
+        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    sqlite3_bind_text(sel, 1, meta_key.c_str(), static_cast<int>(meta_key.size()), SQLITE_TRANSIENT);
+    uint64_t current = 0;
+    const int rc = sqlite3_step(sel);
+    if (rc == SQLITE_ROW) {
+        const char* v = reinterpret_cast<const char*>(sqlite3_column_text(sel, 0));
+        if (v) current = std::stoull(v);
+    } else if (rc != SQLITE_DONE) {
+        std::string err = sqlite3_errmsg(db_);
+        sqlite3_finalize(sel);
+        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, std::move(err));
+    }
+    sqlite3_finalize(sel);
+
+    const uint64_t next = current + 1;
+    const std::string next_str = std::to_string(next);
+
+    sqlite3_stmt* upd = nullptr;
+    if (sqlite3_prepare_v2(db_, "INSERT OR REPLACE INTO memory_meta(key, value) VALUES (?, ?);",
+                           -1, &upd, nullptr) != SQLITE_OK) {
+        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    sqlite3_bind_text(upd, 1, meta_key.c_str(), static_cast<int>(meta_key.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(upd, 2, next_str.c_str(), static_cast<int>(next_str.size()), SQLITE_TRANSIENT);
+    const int urc = sqlite3_step(upd);
+    sqlite3_finalize(upd);
+    if (urc != SQLITE_DONE) {
+        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    return Result<uint64_t>::success(next);
+}
+
+Result<void> MainCoordinatorDB::allocate_ids(const std::string& id_prefix,
+                                             std::string& out_memory_id,
+                                             uint32_t& out_node_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    auto node_seq = next_sequence_locked("node_id_seq");
+    if (!node_seq) return Result<void>::error(node_seq.status, node_seq.error_message);
+
+    auto id_seq = next_sequence_locked("id_seq:" + id_prefix);
+    if (!id_seq) return Result<void>::error(id_seq.status, id_seq.error_message);
+
+    out_node_id   = static_cast<uint32_t>(node_seq.value);
+    out_memory_id = format_prefixed_id(id_prefix, id_seq.value);
+    return Result<void>::success();
+}
+
+Result<void> MainCoordinatorDB::upsert_location(const MemoryLocation& loc) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "INSERT OR REPLACE INTO memory_locations "
+        "(memory_id, node_id, template_id, storage_group, layer, searchable, "
+        " lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+
+    const char* lstr  = layer_name(loc.layer);
+    const char* epstr = epistemic_name(loc.epistemic);
+
+    sqlite3_bind_text(stmt, 1, loc.memory_id.c_str(), static_cast<int>(loc.memory_id.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 2, static_cast<int64_t>(loc.node_id));
+    sqlite3_bind_text(stmt, 3, loc.template_id.c_str(), static_cast<int>(loc.template_id.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, loc.storage_group.c_str(), static_cast<int>(loc.storage_group.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 5, lstr, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 6, loc.searchable ? 1 : 0);
+    sqlite3_bind_text(stmt, 7, loc.lifecycle_status.c_str(), static_cast<int>(loc.lifecycle_status.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 8, loc.supersede_depth);
+    sqlite3_bind_int(stmt, 9, loc.has_conflict ? 1 : 0);
+    sqlite3_bind_text(stmt, 10, epstr, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 11, loc.updated_at);
+
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    return Result<void>::success();
+}
+
+Result<void> MainCoordinatorDB::update_status(const std::string& memory_id,
+                                              const std::string& new_status,
+                                              int32_t supersede_depth,
+                                              int64_t updated_at) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "UPDATE memory_locations SET lifecycle_status = ?, supersede_depth = ?, updated_at = ? "
+        "WHERE memory_id = ?;";
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    sqlite3_bind_text(stmt, 1, new_status.c_str(), static_cast<int>(new_status.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 2, supersede_depth);
+    sqlite3_bind_int64(stmt, 3, updated_at);
+    sqlite3_bind_text(stmt, 4, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
+
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    return Result<void>::success();
+}
+
+Result<void> MainCoordinatorDB::set_has_conflict(const std::string& memory_id,
+                                                 bool has_conflict,
+                                                 int64_t updated_at) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "UPDATE memory_locations SET has_conflict = ?, updated_at = ? WHERE memory_id = ?;";
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    sqlite3_bind_int(stmt, 1, has_conflict ? 1 : 0);
+    sqlite3_bind_int64(stmt, 2, updated_at);
+    sqlite3_bind_text(stmt, 3, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
+
+    const int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    return Result<void>::success();
+}
+
+Result<bool> MainCoordinatorDB::remove_location(const std::string& memory_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<bool>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, "DELETE FROM memory_locations WHERE memory_id = ?;",
+                           -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
+    const int rc = sqlite3_step(stmt);
+    const int changed = sqlite3_changes(db_);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    return Result<bool>::success(changed > 0);
+}
+
+Result<MemoryLocation> MainCoordinatorDB::find_location(const std::string& memory_id) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<MemoryLocation>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "SELECT memory_id, node_id, template_id, storage_group, layer, searchable, "
+        "       lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at "
+        "FROM memory_locations WHERE memory_id = ?;";
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
+    const int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        MemoryLocation loc = read_location_row(stmt);
+        sqlite3_finalize(stmt);
+        return Result<MemoryLocation>::success(std::move(loc));
+    }
+    sqlite3_finalize(stmt);
+    if (rc == SQLITE_DONE) {
+        return Result<MemoryLocation>::error(MemoryStatus::ErrorNotFound,
+                                             "Memory tidak ditemukan: " + memory_id);
+    }
+    return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+}
+
+Result<MemoryLocation> MainCoordinatorDB::find_location_by_node_id(uint32_t node_id) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<MemoryLocation>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "SELECT memory_id, node_id, template_id, storage_group, layer, searchable, "
+        "       lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at "
+        "FROM memory_locations WHERE node_id = ?;";
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    sqlite3_bind_int64(stmt, 1, static_cast<int64_t>(node_id));
+    const int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        MemoryLocation loc = read_location_row(stmt);
+        sqlite3_finalize(stmt);
+        return Result<MemoryLocation>::success(std::move(loc));
+    }
+    sqlite3_finalize(stmt);
+    if (rc == SQLITE_DONE) {
+        return Result<MemoryLocation>::error(MemoryStatus::ErrorNotFound,
+                                             "Node tidak ditemukan: " + std::to_string(node_id));
+    }
+    return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+}
+
+Result<std::vector<MemoryLocation>> MainCoordinatorDB::list_locations(
+        const std::string& storage_group,
+        const std::string& status_filter) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) {
+        return Result<std::vector<MemoryLocation>>::error(
+            MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+    }
+
+    std::string sql =
+        "SELECT memory_id, node_id, template_id, storage_group, layer, searchable, "
+        "       lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at "
+        "FROM memory_locations WHERE 1=1";
+    std::vector<std::string> binds;
+    if (!storage_group.empty()) {
+        sql += " AND storage_group = ?";
+        binds.push_back(storage_group);
+    }
+    if (!status_filter.empty()) {
+        sql += " AND lifecycle_status = ?";
+        binds.push_back(status_filter);
+    }
+    sql += " ORDER BY node_id ASC;";
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<std::vector<MemoryLocation>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    for (size_t i = 0; i < binds.size(); ++i) {
+        sqlite3_bind_text(stmt, static_cast<int>(i + 1), binds[i].c_str(),
+                          static_cast<int>(binds[i].size()), SQLITE_TRANSIENT);
+    }
+
+    std::vector<MemoryLocation> out;
+    int rc = SQLITE_OK;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        out.push_back(read_location_row(stmt));
+    }
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<std::vector<MemoryLocation>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    return Result<std::vector<MemoryLocation>>::success(std::move(out));
+}
+
+Result<void> MainCoordinatorDB::fill_stats(MemoryStats& stats) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql =
+        "SELECT storage_group, layer, lifecycle_status, COUNT(*) "
+        "FROM memory_locations GROUP BY storage_group, layer, lifecycle_status;";
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+
+    int rc = SQLITE_OK;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        const char* grp = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
+        const char* lyr = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
+        const char* st  = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 2));
+        const size_t cnt = static_cast<size_t>(sqlite3_column_int64(stmt, 3));
+
+        const std::string g = grp ? grp : "";
+        const std::string l = lyr ? lyr : "";
+        const std::string s = st  ? st  : "";
+
+        stats.total_records += cnt;
+        stats.count_by_group[g] += cnt;
+
+        if (s == "active" && l == "surface")       stats.active_surface_count += cnt;
+        else if (s == "active_deep")               stats.active_deep_count += cnt;
+        else if (s == "superseded")                stats.superseded_count += cnt;
+        else if (s == "archived" || s == "archived_cold") stats.archived_count += cnt;
+    }
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
+    }
+    return Result<void>::success();
+}
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/storage/search_index_manager.hpp
+```
+#pragma once
+
+#include "memory/memory_config.hpp"
+#include "memory/memory_status.hpp"
+#include "memory/memory_types.hpp"
+#include "rag-store/store_manager.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace simulacrum::memory {
+
+struct VectorSearchCandidate {
+    std::string memory_id;
+    std::string storage_group;
+    float       score = 0.0f;
+};
+
+struct VectorSearchBatchResult {
+    size_t                             total_scanned = 0;
+    std::vector<std::string>           searched_groups;
+    std::vector<VectorSearchCandidate> candidates;
+};
+
+struct ScopedCandidateRef {
+    std::string memory_id;
+    std::string storage_group;
+};
+
+// Pengelola Indeks & Metadata Pencarian Terpisah (<storage_dir>/search_index/<group>_search.sqlite).
+// Membungkus Simulacrum::RagStore (RagStoreManager) dengan prinsip:
+// - text = std::nullopt (tidak menduplikasi teks dari shards/)
+// - space_id = "" (keamanan fingerprint dikelola terpusat oleh FingerprintGuard)
+// - Hanya menyimpan memori aktif yang searchable
+class SearchIndexManager {
+public:
+    SearchIndexManager() = default;
+    ~SearchIndexManager();
+
+    SearchIndexManager(const SearchIndexManager&) = delete;
+    SearchIndexManager& operator=(const SearchIndexManager&) = delete;
+
+    Result<void> open(const std::string& search_index_dir,
+                      const MemoryConfig& cfg,
+                      int32_t embedding_dimension);
+    void         close();
+    bool         is_open() const noexcept { return open_; }
+
+    // Tutup seluruh store, hapus seluruh file *.sqlite lama di search_index/,
+    // dan konfigurasi ulang manager (dipakai oleh AutoRebuild / rebuild_search_index).
+    Result<void> clear_and_reset_all_files();
+
+    Result<void> upsert_active(const std::string& storage_group,
+                               const std::string& memory_id,
+                               const std::vector<float>& embedding,
+                               const std::unordered_map<std::string, std::string>& search_metadata);
+
+    Result<bool> remove_entry(const std::string& storage_group,
+                              const std::string& memory_id);
+
+    Result<void> flush_all();
+
+    // Pencarian vektor normal lintas grup yang dipilih (dengan pre-filter metadata pencarian)
+    Result<VectorSearchBatchResult> search_groups(
+        const std::vector<float>& query_vector,
+        const std::vector<std::string>& target_groups,
+        size_t top_k,
+        float min_score,
+        const std::vector<std::string>& template_ids,
+        const std::vector<MetadataCondition>& filters);
+
+    // Scoring vektor cepat O(|C| * d) khusus himpunan kandidat terbatas dari AnchorScope (tanpa full scan!)
+    Result<VectorSearchBatchResult> score_scoped_candidates(
+        const std::vector<float>& query_vector,
+        const std::vector<ScopedCandidateRef>& candidates,
+        size_t top_k,
+        float min_score,
+        const std::vector<std::string>& template_ids,
+        const std::vector<MetadataCondition>& filters);
+
+    // Hitung skor kesamaan sesuai DistanceMetricMode (juga berguna untuk fallback unindexed)
+    static float compute_similarity(const std::vector<float>& a,
+                                    const std::vector<float>& b,
+                                    DistanceMetricMode metric);
+
+    size_t estimated_ram_bytes() const;
+
+private:
+    static std::string      sanitize_group_name(const std::string& group);
+    rag::StoreConfig        make_group_store_config(const std::string& storage_group) const;
+    static rag::MetadataFilter build_rag_filter(const std::vector<std::string>& template_ids,
+                                                const std::vector<MetadataCondition>& filters);
+    static bool             matches_conditions(const rag::MetadataMap& meta,
+                                               const std::vector<std::string>& template_ids,
+                                               const std::vector<MetadataCondition>& filters);
+
+    bool                 open_ = false;
+    std::string          search_dir_;
+    MemoryConfig         cfg_;
+    int32_t              dimension_ = 0;
+    rag::RagStoreManager manager_;
+};
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/template/template_registry.cpp
+```
+#include "memory/template_registry.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+namespace simulacrum::memory {
+
+const char* field_type_name(FieldType t) {
+    switch (t) {
+        case FieldType::String:      return "string";
+        case FieldType::Int:         return "int";
+        case FieldType::Float:       return "float";
+        case FieldType::Bool:        return "bool";
+        case FieldType::Enum:        return "enum";
+        case FieldType::StringArray: return "string_array";
+        case FieldType::IntArray:    return "int_array";
+        case FieldType::Object:      return "object";
+    }
+    return "string";
+}
+
+bool parse_field_type(const std::string& s, FieldType& out) {
+    if (s == "string")       { out = FieldType::String;      return true; }
+    if (s == "int")          { out = FieldType::Int;         return true; }
+    if (s == "float")        { out = FieldType::Float;       return true; }
+    if (s == "bool")         { out = FieldType::Bool;        return true; }
+    if (s == "enum")         { out = FieldType::Enum;        return true; }
+    if (s == "string_array") { out = FieldType::StringArray; return true; }
+    if (s == "int_array")    { out = FieldType::IntArray;    return true; }
+    if (s == "object")       { out = FieldType::Object;      return true; }
+    return false;
+}
+
+namespace {
+
+bool is_valid_json_int(const Json& v) {
+    return (v.is_number_integer() || v.is_number_unsigned()) && !v.is_boolean();
+}
+
+bool is_valid_json_number(const Json& v) {
+    return v.is_number() && !v.is_boolean();
+}
+
+bool validate_value_against_spec(const FieldSpec& spec, const Json& val,
+                                 const std::string& path, std::string& err_out);
+
+FieldSpec parse_or_merge_field_spec(const FieldSpec* base, const Json& j,
+                                    const std::string& path) {
+    if (!j.is_object()) {
+        throw std::runtime_error("Field spec '" + path + "' harus JSON object");
+    }
+
+    FieldSpec spec = base ? *base : FieldSpec{};
+
+    if (j.contains("type")) {
+        FieldType parsed = FieldType::String;
+        if (!j["type"].is_string() || !parse_field_type(j["type"].get<std::string>(), parsed)) {
+            throw std::runtime_error("Field '" + path + "': type tidak dikenal");
+        }
+        if (base && parsed != base->type) {
+            throw std::runtime_error("Field '" + path + "': child tidak boleh mengubah type '" +
+                                     field_type_name(base->type) + "' menjadi '" +
+                                     field_type_name(parsed) + "'");
+        }
+        spec.type = parsed;
+    } else if (!base) {
+        throw std::runtime_error("Field baru '" + path + "' wajib menyertakan 'type'");
+    }
+
+    if (j.contains("required")) {
+        spec.required = j["required"].get<bool>();
+        // An explicit required=true overrides an inherited default: the caller must
+        // supply the field. Otherwise a parent default silently satisfies it.
+        if (spec.required && base && base->has_default && !j.contains("default")) {
+            spec.has_default   = false;
+            spec.default_value = nullptr;
+        }
+    }
+    if (j.contains("nullable")) spec.nullable = j["nullable"].get<bool>();
+
+    if (j.contains("values")) {
+        if (!j["values"].is_array() || j["values"].empty()) {
+            throw std::runtime_error("Field '" + path + "': 'values' harus array string non-empty");
+        }
+        spec.enum_values.clear();
+        for (const auto& ev : j["values"]) {
+            spec.enum_values.push_back(ev.get<std::string>());
+        }
+    }
+    if (spec.type == FieldType::Enum && spec.enum_values.empty()) {
+        throw std::runtime_error("Field enum '" + path + "' wajib memiliki 'values'");
+    }
+
+    if (j.contains("min_length")) spec.min_length = j["min_length"].get<size_t>();
+    if (j.contains("max_length")) spec.max_length = j["max_length"].get<size_t>();
+    if (j.contains("min"))        spec.min_number = j["min"].get<double>();
+    if (j.contains("max"))        spec.max_number = j["max"].get<double>();
+
+    if (j.contains("properties")) {
+        if (spec.type != FieldType::Object) {
+            throw std::runtime_error("Field '" + path + "': 'properties' hanya valid untuk type='object'");
+        }
+        if (!j["properties"].is_object()) {
+            throw std::runtime_error("Field '" + path + "': 'properties' harus JSON object");
+        }
+        for (auto it = j["properties"].begin(); it != j["properties"].end(); ++it) {
+            auto base_it = spec.properties.find(it.key());
+            const FieldSpec* sub_base = (base_it != spec.properties.end()) ? &base_it->second : nullptr;
+            spec.properties[it.key()] =
+                parse_or_merge_field_spec(sub_base, it.value(), path + "." + it.key());
+        }
+    }
+
+    if (j.contains("default")) {
+        spec.has_default   = true;
+        spec.default_value = j["default"];
+    }
+
+    if (spec.has_default) {
+        std::string verr;
+        if (!validate_value_against_spec(spec, spec.default_value, path + ".default", verr)) {
+            throw std::runtime_error("Nilai default tidak valid pada '" + path + "': " + verr);
+        }
+    }
+
+    return spec;
+}
+
+bool validate_value_against_spec(const FieldSpec& spec, const Json& val,
+                                 const std::string& path, std::string& err_out) {
+    if (val.is_null()) {
+        if (spec.nullable) return true;
+        err_out = path + " tidak boleh null";
+        return false;
+    }
+
+    switch (spec.type) {
+        case FieldType::String:
+            if (!val.is_string()) { err_out = path + " harus string"; return false; }
+            {
+                const auto& s = val.get_ref<const std::string&>();
+                if (spec.min_length && s.size() < *spec.min_length) {
+                    err_out = path + " panjang kurang dari min_length";
+                    return false;
+                }
+                if (spec.max_length && s.size() > *spec.max_length) {
+                    err_out = path + " panjang melebihi max_length";
+                    return false;
+                }
+            }
+            return true;
+
+        case FieldType::Int:
+            if (!is_valid_json_int(val)) { err_out = path + " harus integer"; return false; }
+            {
+                const double n = val.get<double>();
+                if (spec.min_number && n < *spec.min_number) { err_out = path + " < min"; return false; }
+                if (spec.max_number && n > *spec.max_number) { err_out = path + " > max"; return false; }
+            }
+            return true;
+
+        case FieldType::Float:
+            if (!is_valid_json_number(val)) { err_out = path + " harus number"; return false; }
+            {
+                const double n = val.get<double>();
+                if (!std::isfinite(n)) { err_out = path + " harus finite"; return false; }
+                if (spec.min_number && n < *spec.min_number) { err_out = path + " < min"; return false; }
+                if (spec.max_number && n > *spec.max_number) { err_out = path + " > max"; return false; }
+            }
+            return true;
+
+        case FieldType::Bool:
+            if (!val.is_boolean()) { err_out = path + " harus boolean"; return false; }
+            return true;
+
+        case FieldType::Enum:
+            if (!val.is_string()) { err_out = path + " harus string enum"; return false; }
+            {
+                const auto& s = val.get_ref<const std::string&>();
+                if (std::find(spec.enum_values.begin(), spec.enum_values.end(), s) ==
+                    spec.enum_values.end()) {
+                    err_out = path + " nilai '" + s + "' bukan anggota enum yang valid";
+                    return false;
+                }
+            }
+            return true;
+
+        case FieldType::StringArray:
+            if (!val.is_array()) { err_out = path + " harus array string"; return false; }
+            if (spec.min_length && val.size() < *spec.min_length) {
+                err_out = path + " jumlah elemen < min_length";
+                return false;
+            }
+            if (spec.max_length && val.size() > *spec.max_length) {
+                err_out = path + " jumlah elemen > max_length";
+                return false;
+            }
+            for (const auto& item : val) {
+                if (!item.is_string()) { err_out = path + " semua elemen harus string"; return false; }
+            }
+            return true;
+
+        case FieldType::IntArray:
+            if (!val.is_array()) { err_out = path + " harus array integer"; return false; }
+            for (const auto& item : val) {
+                if (!is_valid_json_int(item)) { err_out = path + " semua elemen harus integer"; return false; }
+            }
+            return true;
+
+        case FieldType::Object:
+            if (!val.is_object()) { err_out = path + " harus object"; return false; }
+            for (const auto& [pk, pspec] : spec.properties) {
+                auto it = val.find(pk);
+                if (it == val.end()) {
+                    if (pspec.required && !pspec.has_default) {
+                        err_out = path + "." + pk + " wajib diisi";
+                        return false;
+                    }
+                    continue;
+                }
+                if (!validate_value_against_spec(pspec, *it, path + "." + pk, err_out)) {
+                    return false;
+                }
+            }
+            return true;
+    }
+    return false;
+}
+
+bool materialize_object(const std::map<std::string, FieldSpec>& specs,
+                        const Json& input_obj,
+                        bool allow_extra,
+                        const std::string& prefix,
+                        Json& out_obj,
+                        std::string& err_out) {
+    if (!input_obj.is_object()) {
+        err_out = prefix + " harus berupa JSON object";
+        return false;
+    }
+
+    out_obj = Json::object();
+
+    // Cek extra fields
+    if (!allow_extra) {
+        for (auto it = input_obj.begin(); it != input_obj.end(); ++it) {
+            if (specs.find(it.key()) == specs.end()) {
+                err_out = "Field tidak dikenal '" + prefix + "." + it.key() +
+                          "' (allow_extra_fields=false)";
+                return false;
+            }
+        }
+    } else {
+        for (auto it = input_obj.begin(); it != input_obj.end(); ++it) {
+            if (specs.find(it.key()) == specs.end()) {
+                out_obj[it.key()] = it.value();
+            }
+        }
+    }
+
+    for (const auto& [key, spec] : specs) {
+        const std::string fpath = prefix + "." + key;
+        auto it = input_obj.find(key);
+        Json val;
+        if (it != input_obj.end()) {
+            val = *it;
+        } else if (spec.has_default) {
+            val = spec.default_value;
+        } else if (spec.required) {
+            err_out = "Field wajib '" + fpath + "' tidak diisi dan tidak memiliki default";
+            return false;
+        } else {
+            continue;
+        }
+
+        // Rekursif materialisasi default untuk object bersarang
+        if (spec.type == FieldType::Object && val.is_object() && !spec.properties.empty()) {
+            Json sub_out;
+            if (!materialize_object(spec.properties, val, allow_extra, fpath, sub_out, err_out)) {
+                return false;
+            }
+            val = std::move(sub_out);
+        }
+
+        if (!validate_value_against_spec(spec, val, fpath, err_out)) {
+            return false;
+        }
+        out_obj[key] = std::move(val);
+    }
+    return true;
+}
+
+void fill_missing_defaults_recursive(const std::map<std::string, FieldSpec>& specs, Json& target) {
+    if (!target.is_object()) target = Json::object();
+    for (const auto& [key, spec] : specs) {
+        auto it = target.find(key);
+        if (it == target.end()) {
+            if (spec.has_default) target[key] = spec.default_value;
+        } else if (spec.type == FieldType::Object && it->is_object() && !spec.properties.empty()) {
+            fill_missing_defaults_recursive(spec.properties, *it);
+        }
+    }
+}
+
+std::vector<std::string> split_dot_path(const std::string& path) {
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (start <= path.size()) {
+        size_t dot = path.find('.', start);
+        if (dot == std::string::npos) {
+            parts.push_back(path.substr(start));
+            break;
+        }
+        parts.push_back(path.substr(start, dot - start));
+        start = dot + 1;
+    }
+    return parts;
+}
+
+bool field_path_exists(const CompiledTemplate& tpl, const std::string& dot_path) {
+    auto parts = split_dot_path(dot_path);
+    if (parts.size() < 2) return false;
+
+    const std::map<std::string, FieldSpec>* cur = nullptr;
+    if (parts[0] == "metadata")         cur = &tpl.metadata_fields;
+    else if (parts[0] == "llm_content") cur = &tpl.llm_content_fields;
+    else return false;
+
+    for (size_t i = 1; i < parts.size(); ++i) {
+        auto it = cur->find(parts[i]);
+        if (it == cur->end()) return false;
+        if (i + 1 < parts.size()) {
+            if (it->second.type != FieldType::Object) return false;
+            cur = &it->second.properties;
+        }
+    }
+    return true;
+}
+
+const Json* resolve_record_path(const MemoryRecord& rec, const std::string& dot_path) {
+    auto parts = split_dot_path(dot_path);
+    if (parts.size() < 2) return nullptr;
+
+    const Json* cur = nullptr;
+    if (parts[0] == "metadata")         cur = &rec.metadata;
+    else if (parts[0] == "llm_content") cur = &rec.llm_content;
+    else return nullptr;
+
+    for (size_t i = 1; i < parts.size(); ++i) {
+        if (!cur || !cur->is_object()) return nullptr;
+        auto it = cur->find(parts[i]);
+        if (it == cur->end()) return nullptr;
+        cur = &(*it);
+    }
+    return cur;
+}
+
+std::string json_scalar_to_string(const Json& v) {
+    if (v.is_null())    return "";
+    if (v.is_string())  return v.get<std::string>();
+    if (v.is_boolean()) return v.get<bool>() ? "true" : "false";
+    if (v.is_number())  return v.dump();
+    if (v.is_array()) {
+        std::string out;
+        for (size_t i = 0; i < v.size(); ++i) {
+            if (i > 0) out += " ";
+            out += json_scalar_to_string(v[i]);
+        }
+        return out;
+    }
+    return v.dump();
+}
+
+void merge_policy(MemorySystemPolicy& dst, const Json& jp, const std::string& tid) {
+    if (!jp.is_object()) {
+        throw std::runtime_error("Template '" + tid + "': memory_system harus object");
+    }
+    if (jp.contains("layer")) {
+        MemoryLayer l = MemoryLayer::Surface;
+        if (!jp["layer"].is_string() || !parse_layer(jp["layer"].get<std::string>(), l)) {
+            throw std::runtime_error("Template '" + tid + "': memory_system.layer tidak valid");
+        }
+        dst.layer = l;
+    }
+    if (jp.contains("searchable"))         dst.searchable = jp["searchable"].get<bool>();
+    if (jp.contains("id_prefix"))          dst.id_prefix = jp["id_prefix"].get<std::string>();
+    if (jp.contains("storage_group"))      dst.storage_group = jp["storage_group"].get<std::string>();
+    if (jp.contains("epistemic_enabled"))  dst.epistemic_enabled = jp["epistemic_enabled"].get<bool>();
+    if (jp.contains("allow_extra_fields")) dst.allow_extra_fields = jp["allow_extra_fields"].get<bool>();
+
+    if (jp.contains("default_epistemic")) {
+        EpistemicLevel ep = EpistemicLevel::None;
+        if (!jp["default_epistemic"].is_string() ||
+            !parse_epistemic(jp["default_epistemic"].get<std::string>(), ep)) {
+            throw std::runtime_error("Template '" + tid + "': default_epistemic tidak valid");
+        }
+        dst.default_epistemic = ep;
+    }
+    if (jp.contains("allowed_statuses")) {
+        if (!jp["allowed_statuses"].is_array() || jp["allowed_statuses"].empty()) {
+            throw std::runtime_error("Template '" + tid + "': allowed_statuses harus array non-empty");
+        }
+        dst.allowed_statuses.clear();
+        for (const auto& s : jp["allowed_statuses"]) {
+            dst.allowed_statuses.push_back(s.get<std::string>());
+        }
+    }
+    if (jp.contains("default_status")) {
+        dst.default_status = jp["default_status"].get<std::string>();
+    }
+    if (jp.contains("embed_fields")) {
+        if (!jp["embed_fields"].is_array()) {
+            throw std::runtime_error("Template '" + tid + "': embed_fields harus array");
+        }
+        dst.embed_fields.clear();
+        for (const auto& f : jp["embed_fields"]) {
+            dst.embed_fields.push_back(f.get<std::string>());
+        }
+    }
+    if (jp.contains("search_index_fields")) {
+        if (!jp["search_index_fields"].is_array()) {
+            throw std::runtime_error("Template '" + tid + "': search_index_fields harus array");
+        }
+        bool incremental = false;
+        std::vector<std::string> items;
+        for (const auto& f : jp["search_index_fields"]) {
+            std::string s = f.get<std::string>();
+            if (!s.empty() && s[0] == '+') incremental = true;
+            items.push_back(std::move(s));
+        }
+        if (incremental) {
+            for (const auto& s : items) {
+                std::string clean = (!s.empty() && s[0] == '+') ? s.substr(1) : s;
+                if (std::find(dst.search_index_fields.begin(), dst.search_index_fields.end(), clean) ==
+                    dst.search_index_fields.end()) {
+                    dst.search_index_fields.push_back(std::move(clean));
+                }
+            }
+        } else {
+            dst.search_index_fields = std::move(items);
+        }
+    }
+}
+
+void merge_render(RenderSpec& dst, const Json& jr, const std::string& tid) {
+    if (!jr.is_object()) {
+        throw std::runtime_error("Template '" + tid + "': render harus object");
+    }
+    if (jr.contains("item"))           dst.item_template = jr["item"].get<std::string>();
+    if (jr.contains("conflict_badge")) dst.conflict_badge = jr["conflict_badge"].get<std::string>();
+    if (jr.contains("epistemic_labels") && jr["epistemic_labels"].is_object()) {
+        for (auto it = jr["epistemic_labels"].begin(); it != jr["epistemic_labels"].end(); ++it) {
+            dst.epistemic_labels[it.key()] = it.value().get<std::string>();
+        }
+    }
+}
+
+} // namespace
+
+void TemplateRegistry::clear() {
+    raw_templates_.clear();
+    compiled_templates_.clear();
+    compiled_ = false;
+}
+
+Result<void> TemplateRegistry::add_definitions_from_json(const std::string& json_text) {
+    try {
+        Json j = Json::parse(json_text);
+        if (!j.is_object() || !j.contains("templates") || !j["templates"].is_object()) {
+            return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                       "File template JSON wajib berisi object 'templates'");
+        }
+        const int version = j.value("version", 1);
+        if (version != 1) {
+            return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                       "Versi skema template tidak didukung: " + std::to_string(version));
+        }
+
+        const auto& tmap = j["templates"];
+        for (auto it = tmap.begin(); it != tmap.end(); ++it) {
+            const std::string tid = it.key();
+            if (tid.empty() || !it.value().is_object()) {
+                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                           "Definisi template tidak valid untuk key '" + tid + "'");
+            }
+            if (raw_templates_.count(tid)) {
+                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                           "Template duplikat: '" + tid + "'");
+            }
+            // Tolak percobaan mendefinisikan blok 'system' di dalam 'fields'
+            if (it.value().contains("fields") && it.value()["fields"].is_object() &&
+                it.value()["fields"].contains("system")) {
+                return Result<void>::error(
+                    MemoryStatus::ErrorTemplateInvalid,
+                    "Template '" + tid + "': zona 'system' terkunci oleh engine dan tidak boleh didefinisikan di 'fields'");
+            }
+
+            RawTemplate rt;
+            rt.id          = tid;
+            rt.extends_id  = it.value().value("extends", "");
+            rt.is_abstract = it.value().value("abstract", false);
+            rt.raw_json    = it.value();
+            raw_templates_.emplace(tid, std::move(rt));
+        }
+
+        compiled_ = false;
+        return Result<void>::success();
+    } catch (const std::exception& e) {
+        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid, e.what());
+    }
+}
+
+Result<void> TemplateRegistry::add_definitions_from_file(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                   "Tidak dapat membuka file template: " + path);
+    }
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return add_definitions_from_json(ss.str());
+}
+
+Result<void> TemplateRegistry::add_definitions_from_directory(const std::string& dir_path) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir_path, ec)) {
+        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                   "Direktori template tidak ditemukan: " + dir_path);
+    }
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(dir_path, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".json") {
+            files.push_back(entry.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    for (const auto& file : files) {
+        if (auto r = add_definitions_from_file(file.string()); !r) return r;
+    }
+    return Result<void>::success();
+}
+
+Result<void> TemplateRegistry::load_builtin_lam_v2() {
+    clear();
+    if (auto r = add_definitions_from_json(builtin_lam_v2_json()); !r) return r;
+    return compile();
+}
+
+Result<void> TemplateRegistry::compile() {
+    if (raw_templates_.empty()) {
+        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                   "Tidak ada definisi template yang dimuat");
+    }
+
+    try {
+        // 1. Validasi referensi parent & topological sort (anti-siklus)
+        std::map<std::string, int> indeg;
+        std::map<std::string, std::vector<std::string>> children;
+        for (const auto& [id, rt] : raw_templates_) {
+            indeg[id] = 0;
+        }
+        for (const auto& [id, rt] : raw_templates_) {
+            if (rt.extends_id.empty()) continue;
+            if (rt.extends_id == id) {
+                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                           "Template '" + id + "' tidak boleh mewarisi dirinya sendiri");
+            }
+            if (!raw_templates_.count(rt.extends_id)) {
+                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                           "Template '" + id + "' mereferensikan parent tidak dikenal: '" +
+                                           rt.extends_id + "'");
+            }
+            children[rt.extends_id].push_back(id);
+            ++indeg[id];
+        }
+
+        std::set<std::string> ready;
+        for (const auto& [id, d] : indeg) {
+            if (d == 0) ready.insert(id);
+        }
+
+        std::vector<std::string> order;
+        order.reserve(raw_templates_.size());
+        while (!ready.empty()) {
+            std::string cur = *ready.begin();
+            ready.erase(ready.begin());
+            order.push_back(cur);
+            for (const auto& ch : children[cur]) {
+                if (--indeg[ch] == 0) ready.insert(ch);
+            }
+        }
+
+        if (order.size() != raw_templates_.size()) {
+            return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
+                                       "Terdeteksi siklus pewarisan (extends) pada definisi template");
+        }
+
+        // 2. Kompilasi berurutan dari Parent ke Child
+        std::map<std::string, CompiledTemplate> next_compiled;
+        for (const auto& id : order) {
+            const auto& rt = raw_templates_.at(id);
+            CompiledTemplate ct;
+            if (!rt.extends_id.empty()) {
+                ct = next_compiled.at(rt.extends_id);
+            }
+            ct.template_id = id;
+            ct.parent_id   = rt.extends_id;
+            ct.is_abstract = rt.is_abstract;
+
+            if (rt.raw_json.contains("memory_system")) {
+                merge_policy(ct.policy, rt.raw_json["memory_system"], id);
+            }
+
+            if (rt.raw_json.contains("fields")) {
+                const auto& jf = rt.raw_json["fields"];
+                if (!jf.is_object()) {
+                    throw std::runtime_error("Template '" + id + "': fields harus object");
+                }
+                for (auto it = jf.begin(); it != jf.end(); ++it) {
+                    if (it.key() != "metadata" && it.key() != "llm_content") {
+                        throw std::runtime_error("Template '" + id + "': zona field tidak diizinkan '" +
+                                                 it.key() + "' (hanya 'metadata' dan 'llm_content')");
+                    }
+                }
+                if (jf.contains("metadata") && jf["metadata"].is_object()) {
+                    for (auto it = jf["metadata"].begin(); it != jf["metadata"].end(); ++it) {
+                        auto base_it = ct.metadata_fields.find(it.key());
+                        const FieldSpec* base = (base_it != ct.metadata_fields.end()) ? &base_it->second : nullptr;
+                        ct.metadata_fields[it.key()] =
+                            parse_or_merge_field_spec(base, it.value(), id + ".metadata." + it.key());
+                    }
+                }
+                if (jf.contains("llm_content") && jf["llm_content"].is_object()) {
+                    for (auto it = jf["llm_content"].begin(); it != jf["llm_content"].end(); ++it) {
+                        auto base_it = ct.llm_content_fields.find(it.key());
+                        const FieldSpec* base = (base_it != ct.llm_content_fields.end()) ? &base_it->second : nullptr;
+                        ct.llm_content_fields[it.key()] =
+                            parse_or_merge_field_spec(base, it.value(), id + ".llm_content." + it.key());
+                    }
+                }
+            }
+
+            if (rt.raw_json.contains("render")) {
+                merge_render(ct.render, rt.raw_json["render"], id);
+            }
+
+            // Validasi final untuk template konkret (non-abstract)
+            if (!ct.is_abstract) {
+                if (ct.policy.storage_group.empty()) {
+                    throw std::runtime_error("Template '" + id + "': storage_group wajib diisi");
+                }
+                if (ct.policy.id_prefix.empty()) {
+                    throw std::runtime_error("Template '" + id + "': id_prefix wajib diisi");
+                }
+                if (std::find(ct.policy.allowed_statuses.begin(), ct.policy.allowed_statuses.end(),
+                              ct.policy.default_status) == ct.policy.allowed_statuses.end()) {
+                    throw std::runtime_error("Template '" + id + "': default_status '" +
+                                             ct.policy.default_status + "' tidak ada di allowed_statuses");
+                }
+                if (ct.policy.searchable && ct.policy.embed_fields.empty()) {
+                    throw std::runtime_error("Template '" + id + "': searchable=true wajib memiliki embed_fields");
+                }
+                for (const auto& ef : ct.policy.embed_fields) {
+                    if (!field_path_exists(ct, ef)) {
+                        throw std::runtime_error("Template '" + id + "': embed_field tidak ditemukan: '" + ef + "'");
+                    }
+                }
+                for (const auto& sf : ct.policy.search_index_fields) {
+                    if (!field_path_exists(ct, sf)) {
+                        throw std::runtime_error("Template '" + id + "': search_index_field tidak ditemukan: '" + sf + "'");
+                    }
+                }
+            }
+
+            next_compiled.emplace(id, std::move(ct));
+        }
+
+        compiled_templates_ = std::move(next_compiled);
+        compiled_           = true;
+        return Result<void>::success();
+    } catch (const std::exception& e) {
+        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid, e.what());
+    }
+}
+
+const CompiledTemplate* TemplateRegistry::find(const std::string& template_id) const {
+    auto it = compiled_templates_.find(template_id);
+    return it != compiled_templates_.end() ? &it->second : nullptr;
+}
+
+std::vector<std::string> TemplateRegistry::template_ids() const {
+    std::vector<std::string> out;
+    out.reserve(compiled_templates_.size());
+    for (const auto& [k, _] : compiled_templates_) out.push_back(k);
+    return out;
+}
+
+std::vector<std::string> TemplateRegistry::searchable_storage_groups() const {
+    std::set<std::string> groups;
+    for (const auto& [_, ct] : compiled_templates_) {
+        if (!ct.is_abstract && ct.policy.searchable) {
+            groups.insert(ct.policy.storage_group);
+        }
+    }
+    return {groups.begin(), groups.end()};
+}
+
+std::vector<std::string> TemplateRegistry::all_storage_groups() const {
+    std::set<std::string> groups;
+    for (const auto& [_, ct] : compiled_templates_) {
+        if (!ct.is_abstract) groups.insert(ct.policy.storage_group);
+    }
+    return {groups.begin(), groups.end()};
+}
+
+Result<MaterializedInput> TemplateRegistry::materialize_and_validate(
+        const std::string& template_id,
+        const Json& input_payload) const {
+    if (!compiled_) {
+        return Result<MaterializedInput>::error(MemoryStatus::ErrorTemplateInvalid,
+                                                "TemplateRegistry belum di-compile()");
+    }
+    const auto* tpl = find(template_id);
+    if (!tpl) {
+        return Result<MaterializedInput>::error(MemoryStatus::ErrorTemplateNotFound,
+                                                "Template tidak ditemukan: '" + template_id + "'");
+    }
+    if (tpl->is_abstract) {
+        return Result<MaterializedInput>::error(MemoryStatus::ErrorTemplateAbstract,
+                                                "Template abstract '" + template_id + "' tidak dapat diinstansiasi");
+    }
+    if (!input_payload.is_object()) {
+        return Result<MaterializedInput>::error(MemoryStatus::ErrorValidationFailed,
+                                                "Payload input harus JSON object");
+    }
+    if (input_payload.contains("system")) {
+        return Result<MaterializedInput>::error(
+            MemoryStatus::ErrorValidationFailed,
+            "Input dilarang menyertakan zona 'system' (zona 'system' dikelola eksklusif oleh engine)");
+    }
+
+    const Json meta_in = input_payload.contains("metadata") ? input_payload["metadata"] : Json::object();
+    const Json llm_in  = input_payload.contains("llm_content") ? input_payload["llm_content"] : Json::object();
+
+    MaterializedInput out;
+    std::string err;
+    if (!materialize_object(tpl->metadata_fields, meta_in, tpl->policy.allow_extra_fields,
+                            "metadata", out.metadata, err)) {
+        return Result<MaterializedInput>::error(MemoryStatus::ErrorValidationFailed, std::move(err));
+    }
+    if (!materialize_object(tpl->llm_content_fields, llm_in, tpl->policy.allow_extra_fields,
+                            "llm_content", out.llm_content, err)) {
+        return Result<MaterializedInput>::error(MemoryStatus::ErrorValidationFailed, std::move(err));
+    }
+
+    if (tpl->policy.epistemic_enabled) {
+        out.resolved_epistemic = tpl->policy.default_epistemic;
+        if (input_payload.contains("epistemic") && !input_payload["epistemic"].is_null()) {
+            if (!input_payload["epistemic"].is_string() ||
+                !parse_epistemic(input_payload["epistemic"].get<std::string>(), out.resolved_epistemic) ||
+                out.resolved_epistemic == EpistemicLevel::None) {
+                return Result<MaterializedInput>::error(
+                    MemoryStatus::ErrorValidationFailed,
+                    "epistemic harus 'user_fact', 'observation', atau 'hypothesis'");
+            }
+        }
+    } else {
+        out.resolved_epistemic = EpistemicLevel::None;
+    }
+
+    return Result<MaterializedInput>::success(std::move(out));
+}
+
+void TemplateRegistry::apply_missing_defaults(const std::string& template_id,
+                                              MemoryRecord& record) const {
+    const auto* tpl = find(template_id);
+    if (!tpl) return;
+    fill_missing_defaults_recursive(tpl->metadata_fields, record.metadata);
+    fill_missing_defaults_recursive(tpl->llm_content_fields, record.llm_content);
+}
+
+std::string TemplateRegistry::extract_embed_text(const std::string& template_id,
+                                                 const MemoryRecord& record) const {
+    const auto* tpl = find(template_id);
+    if (!tpl) return {};
+    std::string combined;
+    for (const auto& path : tpl->policy.embed_fields) {
+        const Json* val = resolve_record_path(record, path);
+        if (!val || val->is_null()) continue;
+        std::string part = json_scalar_to_string(*val);
+        if (part.empty()) continue;
+        if (!combined.empty()) combined += "\n";
+        combined += part;
+    }
+    return combined;
+}
+
+std::unordered_map<std::string, std::string> TemplateRegistry::extract_search_metadata(
+        const std::string& template_id,
+        const MemoryRecord& record) const {
+    std::unordered_map<std::string, std::string> out;
+    out["template_id"]      = record.system.template_id;
+    out["storage_group"]    = record.system.storage_group;
+    out["lifecycle_status"] = record.system.lifecycle_status;
+    out["has_conflict"]     = record.system.has_conflict ? "1" : "0";
+    if (record.system.epistemic != EpistemicLevel::None) {
+        out["epistemic"] = epistemic_name(record.system.epistemic);
+    }
+
+    const auto* tpl = find(template_id);
+    if (!tpl) return out;
+    for (const auto& path : tpl->policy.search_index_fields) {
+        const Json* val = resolve_record_path(record, path);
+        if (!val || val->is_null()) continue;
+        out[path] = json_scalar_to_string(*val);
+    }
+    return out;
+}
+
+std::string TemplateRegistry::render_record(const MemoryRecord& record) const {
+    const auto* tpl = find(record.system.template_id);
+    if (!tpl || tpl->render.item_template.empty()) {
+        return record.llm_content.dump();
+    }
+
+    const std::string& fmt = tpl->render.item_template;
+    std::string out;
+    out.reserve(fmt.size() + 128);
+
+    size_t i = 0;
+    while (i < fmt.size()) {
+        if (fmt[i] == '{') {
+            size_t close = fmt.find('}', i + 1);
+            if (close != std::string::npos) {
+                const std::string expr = fmt.substr(i + 1, close - i - 1);
+                const size_t bar = expr.find('|');
+                const std::string path = (bar == std::string::npos) ? expr : expr.substr(0, bar);
+                const std::string mod  = (bar == std::string::npos) ? ""   : expr.substr(bar + 1);
+
+                std::string replacement;
+                if (path == "system.epistemic_label") {
+                    const std::string ename = epistemic_name(record.system.epistemic);
+                    auto lit = tpl->render.epistemic_labels.find(ename);
+                    replacement = (lit != tpl->render.epistemic_labels.end()) ? lit->second : ename;
+                } else if (path == "system.conflict_badge") {
+                    replacement = record.system.has_conflict ? tpl->render.conflict_badge : "";
+                } else if (path == "system.memory_id") {
+                    replacement = record.system.memory_id;
+                } else if (path == "system.lifecycle_status") {
+                    replacement = record.system.lifecycle_status;
+                } else if (const Json* v = resolve_record_path(record, path)) {
+                    if (!v->is_null()) {
+                        if (v->is_array() && mod.rfind("bullet:", 0) == 0) {
+                            const std::string prefix = mod.substr(7);
+                            for (size_t idx = 0; idx < v->size(); ++idx) {
+                                if (idx > 0) replacement += "\n";
+                                replacement += prefix + json_scalar_to_string((*v)[idx]);
+                            }
+                        } else if (v->is_array() && mod.rfind("join:", 0) == 0) {
+                            const std::string sep = mod.substr(5);
+                            for (size_t idx = 0; idx < v->size(); ++idx) {
+                                if (idx > 0) replacement += sep;
+                                replacement += json_scalar_to_string((*v)[idx]);
+                            }
+                        } else {
+                            replacement = json_scalar_to_string(*v);
+                        }
+                    }
+                }
+                out += replacement;
+                i = close + 1;
+                continue;
+            }
+        }
+        out.push_back(fmt[i]);
+        ++i;
+    }
+    return out;
+}
+
+std::string TemplateRegistry::builtin_lam_v2_json() {
+    return R"JSON({
+  "version": 1,
+  "templates": {
+    "memory.root": {
+      "abstract": true,
+      "memory_system": {
+        "layer": "surface",
+        "searchable": true,
+        "id_prefix": "M-",
+        "storage_group": "general",
+        "allowed_statuses": ["active", "superseded", "archived"],
+        "default_status": "active",
+        "epistemic_enabled": true,
+        "default_epistemic": "observation",
+        "allow_extra_fields": false,
+        "embed_fields": [],
+        "search_index_fields": ["metadata.topic_id"]
+      },
+      "fields": {
+        "metadata": {
+          "topic_id": { "type": "string", "default": "" }
+        },
+        "llm_content": {
+          "topic_label": { "type": "string", "default": "Global" }
+        }
+      }
+    },
+
+    "atomic": {
+      "extends": "memory.root",
+      "abstract": true,
+      "memory_system": {
+        "layer": "surface",
+        "searchable": true,
+        "id_prefix": "M-",
+        "embed_fields": ["llm_content.text"],
+        "search_index_fields": ["+metadata.scope", "+metadata.domain"]
+      },
+      "fields": {
+        "metadata": {
+          "scope":                  { "type": "enum", "values": ["global", "topic"], "default": "topic", "required": true },
+          "domain":                 { "type": "string", "default": "Umum" },
+          "entities":               { "type": "string_array", "default": [] },
+          "priority_marked":        { "type": "bool", "default": false },
+          "origin_episode_id":      { "type": "string", "default": "" },
+          "supporting_episode_ids": { "type": "string_array", "default": [] },
+          "doc_ref": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "document_id": { "type": "string", "required": true },
+              "section_id":  { "type": "string", "required": true }
+            }
+          }
+        },
+        "llm_content": {
+          "kind_label":  { "type": "string", "default": "Memori" },
+          "source_hint": { "type": "string", "nullable": true },
+          "text":        { "type": "string", "required": true, "min_length": 1 }
+        }
+      },
+      "render": {
+        "item": "- [{llm_content.kind_label} | {llm_content.topic_label} | {system.epistemic_label}{system.conflict_badge}] {llm_content.text}"
+      }
+    },
+
+    "atomic.decision": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "decision", "default_epistemic": "user_fact" },
+      "fields": {
+        "metadata":    { "topic_id":   { "required": true } },
+        "llm_content": { "kind_label": { "default": "Keputusan" } }
+      }
+    },
+
+    "atomic.preference": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "preference", "default_epistemic": "user_fact" },
+      "fields": {
+        "metadata":    { "scope":      { "default": "global" } },
+        "llm_content": { "kind_label": { "default": "Preferensi" } }
+      }
+    },
+
+    "atomic.fact": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "fact", "default_epistemic": "user_fact" },
+      "fields": {
+        "llm_content": { "kind_label": { "default": "Fakta" } }
+      }
+    },
+
+    "atomic.state": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "state", "default_epistemic": "observation" },
+      "fields": {
+        "llm_content": { "kind_label": { "default": "Status" } }
+      }
+    },
+
+    "atomic.procedure": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "procedure", "default_epistemic": "observation" },
+      "fields": {
+        "llm_content": { "kind_label": { "default": "Prosedur" } }
+      }
+    },
+
+    "atomic.doc_anchor": {
+      "extends": "atomic",
+      "memory_system": {
+        "storage_group": "doc_anchor",
+        "default_epistemic": "observation",
+        "embed_fields": ["llm_content.text", "llm_content.source_hint"]
+      },
+      "fields": {
+        "metadata":    { "doc_ref":     { "nullable": false, "required": true } },
+        "llm_content": {
+          "kind_label":  { "default": "Jangkar Dokumen" },
+          "source_hint": { "nullable": false, "required": true }
+        }
+      },
+      "render": {
+        "item": "- [{llm_content.kind_label} | {llm_content.topic_label} | {system.epistemic_label}] {llm_content.text} (Sumber: {llm_content.source_hint})"
+      }
+    },
+
+    "episode": {
+      "extends": "memory.root",
+      "abstract": false,
+      "memory_system": {
+        "layer": "deep",
+        "searchable": false,
+        "id_prefix": "E-",
+        "storage_group": "episode",
+        "allowed_statuses": ["active_deep", "archived_cold"],
+        "default_status": "active_deep",
+        "epistemic_enabled": false,
+        "embed_fields": [],
+        "search_index_fields": []
+      },
+      "fields": {
+        "metadata": {
+          "topic_id":            { "required": true },
+          "secondary_topic_ids": { "type": "string_array", "default": [] },
+          "prev_episode_id":     { "type": "string", "nullable": true, "default": null },
+          "source_turns": {
+            "type": "object",
+            "required": true,
+            "properties": {
+              "from_turn": { "type": "int", "required": true },
+              "to_turn":   { "type": "int", "required": true }
+            }
+          },
+          "started_at":          { "type": "int", "default": 0 },
+          "ended_at":            { "type": "int", "default": 0 }
+        },
+        "llm_content": {
+          "time_label": { "type": "string", "required": true },
+          "title":      { "type": "string", "required": true, "min_length": 1 },
+          "summary":    { "type": "string", "required": true, "min_length": 1 },
+          "events":     { "type": "string_array", "default": [] }
+        }
+      },
+      "render": {
+        "item": "- [Episode | {llm_content.topic_label} | {llm_content.time_label}] {llm_content.title}\n  Ringkasan: {llm_content.summary}\n{llm_content.events|bullet:  * }"
+      }
+    }
+  }
+})JSON";
+}
+
+} // namespace simulacrum::memory
+
+```
+
+## File: modules/memory/src/security/fingerprint_guard.cpp
+```
+#include "memory/fingerprint_guard.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <locale>
+#include <sstream>
+
+namespace simulacrum::memory {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+bool parse_prec(const std::string& s, VectorPrecisionMode& out) {
+    if (s == "float32") { out = VectorPrecisionMode::Float32; return true; }
+    if (s == "float16") { out = VectorPrecisionMode::Float16; return true; }
+    if (s == "int8")    { out = VectorPrecisionMode::Int8;    return true; }
+    return false;
+}
+
+bool parse_met(const std::string& s, DistanceMetricMode& out) {
+    if (s == "cosine")    { out = DistanceMetricMode::Cosine;     return true; }
+    if (s == "dot")       { out = DistanceMetricMode::DotProduct; return true; }
+    if (s == "euclidean") { out = DistanceMetricMode::Euclidean;  return true; }
+    return false;
+}
+
+} // namespace
+
+FingerprintGuard::FingerprintGuard(std::string storage_dir)
+    : storage_dir_(std::move(storage_dir)) {}
+
+std::string FingerprintGuard::manifest_path() const {
+    return (fs::path(storage_dir_) / "embedding_fingerprint.json").string();
+}
+
+std::string FingerprintGuard::search_index_dir() const {
+    return (fs::path(storage_dir_) / "search_index").string();
+}
+
+std::string FingerprintGuard::compute_fnv1a64_hex(const std::string& data) {
+    uint64_t hash = 14695981039346656037ull;
+    for (unsigned char c : data) {
+        hash ^= c;
+        hash *= 1099511628211ull;
+    }
+    std::ostringstream oss;
+    oss.imbue(std::locale::classic());
+    oss << "fnv1a64:" << std::hex << std::setw(16) << std::setfill('0') << hash;
+    return oss.str();
+}
+
+std::string FingerprintGuard::compute_manifest_checksum(const FingerprintManifest& m) {
+    std::ostringstream canonical;
+    canonical.imbue(std::locale::classic());
+    canonical << m.schema_version << "|"
+              << m.status << "|"
+              << m.index_generation << "|"
+              << m.embedding.canonical_string() << "|"
+              << m.embedding_hash << "|"
+              << vector_precision_name(m.precision) << "|"
+              << distance_metric_name(m.metric) << "|";
+    for (const auto& g : m.groups) canonical << g << ",";
+    return compute_fnv1a64_hex(canonical.str());
+}
+
+FingerprintManifest FingerprintGuard::build_expected(const EmbeddingIdentityInfo& identity,
+                                                     const MemoryConfig& config,
+                                                     std::vector<std::string> searchable_groups,
+                                                     uint64_t generation,
+                                                     const std::string& status) {
+    std::sort(searchable_groups.begin(), searchable_groups.end());
+    searchable_groups.erase(std::unique(searchable_groups.begin(), searchable_groups.end()),
+                            searchable_groups.end());
+
+    FingerprintManifest m;
+    m.schema_version   = 1;
+    m.status           = status;
+    m.index_generation = generation;
+    m.embedding        = identity;
+    m.embedding_hash   = compute_fnv1a64_hex(identity.canonical_string());
+    m.precision        = config.vector_precision;
+    m.metric           = config.distance_metric;
+    m.groups           = std::move(searchable_groups);
+    m.checksum         = compute_manifest_checksum(m);
+    return m;
+}
+
+bool FingerprintGuard::has_any_search_index_files() const {
+    std::error_code ec;
+    const fs::path dir(search_index_dir());
+    if (!fs::is_directory(dir, ec)) return false;
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        if (entry.is_regular_file()) return true;
+    }
+    return false;
+}
+
+FingerprintCheckResult FingerprintGuard::verify(const FingerprintManifest& expected) const {
+    FingerprintCheckResult res;
+    std::error_code ec;
+    const fs::path mpath(manifest_path());
+
+    if (!fs::is_regular_file(mpath, ec)) {
+        if (has_any_search_index_files()) {
+            res.state  = FingerprintCheckState::MissingOrCorrupted;
+            res.detail = "File embedding_fingerprint.json hilang padahal folder search_index/ berisi data";
+            return res;
+        }
+        res.state  = FingerprintCheckState::FreshDirectory;
+        res.detail = "Folder memory baru; siap menulis embedding_fingerprint.json";
+        return res;
+    }
+
+    try {
+        std::ifstream f(mpath, std::ios::binary);
+        if (!f) {
+            res.state  = FingerprintCheckState::MissingOrCorrupted;
+            res.detail = "Gagal membaca embedding_fingerprint.json";
+            return res;
+        }
+        nlohmann::json j = nlohmann::json::parse(f);
+        if (!j.is_object()) throw std::runtime_error("root bukan object");
+
+        FingerprintManifest loaded;
+        loaded.schema_version   = j.at("schema_version").get<int32_t>();
+        loaded.status           = j.at("status").get<std::string>();
+        loaded.index_generation = j.at("index_generation").get<uint64_t>();
+        loaded.checksum         = j.at("checksum").get<std::string>();
+
+        const auto& je = j.at("embedding");
+        loaded.embedding.model_id              = je.at("model_id").get<std::string>();
+        loaded.embedding.model_version         = je.at("model_version").get<std::string>();
+        loaded.embedding.dimension             = je.at("dimension").get<int32_t>();
+        loaded.embedding.pooling               = je.at("pooling").get<std::string>();
+        loaded.embedding.normalize             = je.at("normalize").get<bool>();
+        loaded.embedding.preprocessing_version = je.at("preprocessing_version").get<std::string>();
+        loaded.embedding_hash                  = je.at("fingerprint").get<std::string>();
+
+        const auto& ji = j.at("index_config");
+        if (!parse_prec(ji.at("precision").get<std::string>(), loaded.precision) ||
+            !parse_met(ji.at("metric").get<std::string>(), loaded.metric)) {
+            throw std::runtime_error("precision/metric tidak dikenal");
+        }
+        loaded.groups = ji.at("groups").get<std::vector<std::string>>();
+        std::sort(loaded.groups.begin(), loaded.groups.end());
+
+        // 1. Cek integritas checksum manifest
+        if (loaded.checksum != compute_manifest_checksum(loaded) ||
+            loaded.embedding_hash != compute_fnv1a64_hex(loaded.embedding.canonical_string())) {
+            res.state    = FingerprintCheckState::MissingOrCorrupted;
+            res.detail   = "Checksum embedding_fingerprint.json tidak cocok (file korup/dimodifikasi)";
+            res.existing = std::move(loaded);
+            return res;
+        }
+
+        res.existing = loaded;
+
+        // 2. Cek apakah rebuild sebelumnya terputus crash
+        if (loaded.status != "ready") {
+            res.state  = FingerprintCheckState::InterruptedRebuild;
+            res.detail = "Status manifest '" + loaded.status + "' menandakan rebuild sebelumnya terputus";
+            return res;
+        }
+
+        // 3. Bandingkan detail ruang embedding & konfigurasi indeks
+        std::vector<std::string> diffs;
+        if (loaded.embedding.model_id != expected.embedding.model_id) {
+            diffs.push_back("model_id: '" + loaded.embedding.model_id + "' != '" + expected.embedding.model_id + "'");
+        }
+        if (loaded.embedding.model_version != expected.embedding.model_version) {
+            diffs.push_back("model_version berubah");
+        }
+        if (loaded.embedding.dimension != expected.embedding.dimension) {
+            diffs.push_back("dimension: " + std::to_string(loaded.embedding.dimension) +
+                            " != " + std::to_string(expected.embedding.dimension));
+        }
+        if (loaded.embedding.pooling != expected.embedding.pooling) {
+            diffs.push_back("pooling: '" + loaded.embedding.pooling + "' != '" + expected.embedding.pooling + "'");
+        }
+        if (loaded.embedding.normalize != expected.embedding.normalize) {
+            diffs.push_back("normalize berbeda");
+        }
+        if (loaded.embedding.preprocessing_version != expected.embedding.preprocessing_version) {
+            diffs.push_back("preprocessing_version berbeda");
+        }
+        if (loaded.precision != expected.precision) {
+            diffs.push_back("precision: '" + std::string(vector_precision_name(loaded.precision)) +
+                            "' != '" + vector_precision_name(expected.precision) + "'");
+        }
+        if (loaded.metric != expected.metric) {
+            diffs.push_back("metric: '" + std::string(distance_metric_name(loaded.metric)) +
+                            "' != '" + distance_metric_name(expected.metric) + "'");
+        }
+        if (loaded.groups != expected.groups) {
+            diffs.push_back("daftar storage_groups searchable berubah");
+        }
+
+        if (!diffs.empty()) {
+            std::string msg = "Embedding fingerprint mismatch: ";
+            for (size_t i = 0; i < diffs.size(); ++i) {
+                if (i > 0) msg += "; ";
+                msg += diffs[i];
+            }
+            res.state  = FingerprintCheckState::Mismatch;
+            res.detail = std::move(msg);
+            return res;
+        }
+
+        res.state  = FingerprintCheckState::Matched;
+        res.detail = "OK";
+        return res;
+    } catch (const std::exception& e) {
+        res.state  = FingerprintCheckState::MissingOrCorrupted;
+        res.detail = std::string("Gagal mem-parse embedding_fingerprint.json: ") + e.what();
+        return res;
+    }
+}
+
+Result<void> FingerprintGuard::write_atomic(const FingerprintManifest& input_manifest) const {
+    FingerprintManifest m = input_manifest;
+    std::sort(m.groups.begin(), m.groups.end());
+    m.embedding_hash = compute_fnv1a64_hex(m.embedding.canonical_string());
+    m.checksum       = compute_manifest_checksum(m);
+
+    std::error_code ec;
+    fs::create_directories(storage_dir_, ec);
+    if (ec) {
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal membuat folder penyimpanan: " + ec.message());
+    }
+
+    nlohmann::json j = {
+        {"schema_version",   m.schema_version},
+        {"status",           m.status},
+        {"index_generation", m.index_generation},
+        {"embedding", {
+            {"model_id",              m.embedding.model_id},
+            {"model_version",         m.embedding.model_version},
+            {"dimension",             m.embedding.dimension},
+            {"pooling",               m.embedding.pooling},
+            {"normalize",             m.embedding.normalize},
+            {"preprocessing_version", m.embedding.preprocessing_version},
+            {"fingerprint",           m.embedding_hash}
+        }},
+        {"index_config", {
+            {"precision", vector_precision_name(m.precision)},
+            {"metric",    distance_metric_name(m.metric)},
+            {"groups",    m.groups}
+        }},
+        {"checksum", m.checksum}
+    };
+
+    const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path target(manifest_path());
+    const fs::path tmp(manifest_path() + ".tmp." + std::to_string(tick));
+
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                       "Gagal membuat file sementara: " + tmp.string());
+        }
+        out << j.dump(2) << "\n";
+        out.flush();
+        if (!out) {
+            out.close();
+            fs::remove(tmp, ec);
+            return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                       "Gagal menulis embedding_fingerprint.json");
+        }
+    }
+
+    fs::rename(tmp, target, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        return Result<void>::error(MemoryStatus::ErrorStorageIo,
+                                   "Gagal rename atomik embedding_fingerprint.json: " + ec.message());
+    }
+    return Result<void>::success();
+}
+
+Result<void> FingerprintGuard::begin_rebuild(const FingerprintManifest& target,
+                                             uint64_t next_generation) const {
+    FingerprintManifest m = target;
+    m.status           = "rebuilding";
+    m.index_generation = next_generation;
+    return write_atomic(m);
+}
+
+Result<void> FingerprintGuard::finish_rebuild(const FingerprintManifest& target,
+                                              uint64_t generation) const {
+    FingerprintManifest m = target;
+    m.status           = "ready";
+    m.index_generation = generation;
+    return write_atomic(m);
 }
 
 } // namespace simulacrum::memory
@@ -4369,3982 +8345,6 @@ private:
     // LRU cache chunk Level 2 di RAM
     mutable std::list<int64_t>                                                           cache_lru_;
     mutable std::unordered_map<int64_t, std::pair<DecodedCsrChunk, std::list<int64_t>::iterator>> chunk_cache_;
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/security/fingerprint_guard.cpp
-```
-#include "memory/fingerprint_guard.hpp"
-
-#include <nlohmann/json.hpp>
-
-#include <algorithm>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <iomanip>
-#include <locale>
-#include <sstream>
-
-namespace simulacrum::memory {
-
-namespace fs = std::filesystem;
-
-namespace {
-
-bool parse_prec(const std::string& s, VectorPrecisionMode& out) {
-    if (s == "float32") { out = VectorPrecisionMode::Float32; return true; }
-    if (s == "float16") { out = VectorPrecisionMode::Float16; return true; }
-    if (s == "int8")    { out = VectorPrecisionMode::Int8;    return true; }
-    return false;
-}
-
-bool parse_met(const std::string& s, DistanceMetricMode& out) {
-    if (s == "cosine")    { out = DistanceMetricMode::Cosine;     return true; }
-    if (s == "dot")       { out = DistanceMetricMode::DotProduct; return true; }
-    if (s == "euclidean") { out = DistanceMetricMode::Euclidean;  return true; }
-    return false;
-}
-
-} // namespace
-
-FingerprintGuard::FingerprintGuard(std::string storage_dir)
-    : storage_dir_(std::move(storage_dir)) {}
-
-std::string FingerprintGuard::manifest_path() const {
-    return (fs::path(storage_dir_) / "embedding_fingerprint.json").string();
-}
-
-std::string FingerprintGuard::search_index_dir() const {
-    return (fs::path(storage_dir_) / "search_index").string();
-}
-
-std::string FingerprintGuard::compute_fnv1a64_hex(const std::string& data) {
-    uint64_t hash = 14695981039346656037ull;
-    for (unsigned char c : data) {
-        hash ^= c;
-        hash *= 1099511628211ull;
-    }
-    std::ostringstream oss;
-    oss.imbue(std::locale::classic());
-    oss << "fnv1a64:" << std::hex << std::setw(16) << std::setfill('0') << hash;
-    return oss.str();
-}
-
-std::string FingerprintGuard::compute_manifest_checksum(const FingerprintManifest& m) {
-    std::ostringstream canonical;
-    canonical.imbue(std::locale::classic());
-    canonical << m.schema_version << "|"
-              << m.status << "|"
-              << m.index_generation << "|"
-              << m.embedding.canonical_string() << "|"
-              << m.embedding_hash << "|"
-              << vector_precision_name(m.precision) << "|"
-              << distance_metric_name(m.metric) << "|";
-    for (const auto& g : m.groups) canonical << g << ",";
-    return compute_fnv1a64_hex(canonical.str());
-}
-
-FingerprintManifest FingerprintGuard::build_expected(const EmbeddingIdentityInfo& identity,
-                                                     const MemoryConfig& config,
-                                                     std::vector<std::string> searchable_groups,
-                                                     uint64_t generation,
-                                                     const std::string& status) {
-    std::sort(searchable_groups.begin(), searchable_groups.end());
-    searchable_groups.erase(std::unique(searchable_groups.begin(), searchable_groups.end()),
-                            searchable_groups.end());
-
-    FingerprintManifest m;
-    m.schema_version   = 1;
-    m.status           = status;
-    m.index_generation = generation;
-    m.embedding        = identity;
-    m.embedding_hash   = compute_fnv1a64_hex(identity.canonical_string());
-    m.precision        = config.vector_precision;
-    m.metric           = config.distance_metric;
-    m.groups           = std::move(searchable_groups);
-    m.checksum         = compute_manifest_checksum(m);
-    return m;
-}
-
-bool FingerprintGuard::has_any_search_index_files() const {
-    std::error_code ec;
-    const fs::path dir(search_index_dir());
-    if (!fs::is_directory(dir, ec)) return false;
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file()) return true;
-    }
-    return false;
-}
-
-FingerprintCheckResult FingerprintGuard::verify(const FingerprintManifest& expected) const {
-    FingerprintCheckResult res;
-    std::error_code ec;
-    const fs::path mpath(manifest_path());
-
-    if (!fs::is_regular_file(mpath, ec)) {
-        if (has_any_search_index_files()) {
-            res.state  = FingerprintCheckState::MissingOrCorrupted;
-            res.detail = "File embedding_fingerprint.json hilang padahal folder search_index/ berisi data";
-            return res;
-        }
-        res.state  = FingerprintCheckState::FreshDirectory;
-        res.detail = "Folder memory baru; siap menulis embedding_fingerprint.json";
-        return res;
-    }
-
-    try {
-        std::ifstream f(mpath, std::ios::binary);
-        if (!f) {
-            res.state  = FingerprintCheckState::MissingOrCorrupted;
-            res.detail = "Gagal membaca embedding_fingerprint.json";
-            return res;
-        }
-        nlohmann::json j = nlohmann::json::parse(f);
-        if (!j.is_object()) throw std::runtime_error("root bukan object");
-
-        FingerprintManifest loaded;
-        loaded.schema_version   = j.at("schema_version").get<int32_t>();
-        loaded.status           = j.at("status").get<std::string>();
-        loaded.index_generation = j.at("index_generation").get<uint64_t>();
-        loaded.checksum         = j.at("checksum").get<std::string>();
-
-        const auto& je = j.at("embedding");
-        loaded.embedding.model_id              = je.at("model_id").get<std::string>();
-        loaded.embedding.model_version         = je.at("model_version").get<std::string>();
-        loaded.embedding.dimension             = je.at("dimension").get<int32_t>();
-        loaded.embedding.pooling               = je.at("pooling").get<std::string>();
-        loaded.embedding.normalize             = je.at("normalize").get<bool>();
-        loaded.embedding.preprocessing_version = je.at("preprocessing_version").get<std::string>();
-        loaded.embedding_hash                  = je.at("fingerprint").get<std::string>();
-
-        const auto& ji = j.at("index_config");
-        if (!parse_prec(ji.at("precision").get<std::string>(), loaded.precision) ||
-            !parse_met(ji.at("metric").get<std::string>(), loaded.metric)) {
-            throw std::runtime_error("precision/metric tidak dikenal");
-        }
-        loaded.groups = ji.at("groups").get<std::vector<std::string>>();
-        std::sort(loaded.groups.begin(), loaded.groups.end());
-
-        // 1. Cek integritas checksum manifest
-        if (loaded.checksum != compute_manifest_checksum(loaded) ||
-            loaded.embedding_hash != compute_fnv1a64_hex(loaded.embedding.canonical_string())) {
-            res.state    = FingerprintCheckState::MissingOrCorrupted;
-            res.detail   = "Checksum embedding_fingerprint.json tidak cocok (file korup/dimodifikasi)";
-            res.existing = std::move(loaded);
-            return res;
-        }
-
-        res.existing = loaded;
-
-        // 2. Cek apakah rebuild sebelumnya terputus crash
-        if (loaded.status != "ready") {
-            res.state  = FingerprintCheckState::InterruptedRebuild;
-            res.detail = "Status manifest '" + loaded.status + "' menandakan rebuild sebelumnya terputus";
-            return res;
-        }
-
-        // 3. Bandingkan detail ruang embedding & konfigurasi indeks
-        std::vector<std::string> diffs;
-        if (loaded.embedding.model_id != expected.embedding.model_id) {
-            diffs.push_back("model_id: '" + loaded.embedding.model_id + "' != '" + expected.embedding.model_id + "'");
-        }
-        if (loaded.embedding.model_version != expected.embedding.model_version) {
-            diffs.push_back("model_version berubah");
-        }
-        if (loaded.embedding.dimension != expected.embedding.dimension) {
-            diffs.push_back("dimension: " + std::to_string(loaded.embedding.dimension) +
-                            " != " + std::to_string(expected.embedding.dimension));
-        }
-        if (loaded.embedding.pooling != expected.embedding.pooling) {
-            diffs.push_back("pooling: '" + loaded.embedding.pooling + "' != '" + expected.embedding.pooling + "'");
-        }
-        if (loaded.embedding.normalize != expected.embedding.normalize) {
-            diffs.push_back("normalize berbeda");
-        }
-        if (loaded.embedding.preprocessing_version != expected.embedding.preprocessing_version) {
-            diffs.push_back("preprocessing_version berbeda");
-        }
-        if (loaded.precision != expected.precision) {
-            diffs.push_back("precision: '" + std::string(vector_precision_name(loaded.precision)) +
-                            "' != '" + vector_precision_name(expected.precision) + "'");
-        }
-        if (loaded.metric != expected.metric) {
-            diffs.push_back("metric: '" + std::string(distance_metric_name(loaded.metric)) +
-                            "' != '" + distance_metric_name(expected.metric) + "'");
-        }
-        if (loaded.groups != expected.groups) {
-            diffs.push_back("daftar storage_groups searchable berubah");
-        }
-
-        if (!diffs.empty()) {
-            std::string msg = "Embedding fingerprint mismatch: ";
-            for (size_t i = 0; i < diffs.size(); ++i) {
-                if (i > 0) msg += "; ";
-                msg += diffs[i];
-            }
-            res.state  = FingerprintCheckState::Mismatch;
-            res.detail = std::move(msg);
-            return res;
-        }
-
-        res.state  = FingerprintCheckState::Matched;
-        res.detail = "OK";
-        return res;
-    } catch (const std::exception& e) {
-        res.state  = FingerprintCheckState::MissingOrCorrupted;
-        res.detail = std::string("Gagal mem-parse embedding_fingerprint.json: ") + e.what();
-        return res;
-    }
-}
-
-Result<void> FingerprintGuard::write_atomic(const FingerprintManifest& input_manifest) const {
-    FingerprintManifest m = input_manifest;
-    std::sort(m.groups.begin(), m.groups.end());
-    m.embedding_hash = compute_fnv1a64_hex(m.embedding.canonical_string());
-    m.checksum       = compute_manifest_checksum(m);
-
-    std::error_code ec;
-    fs::create_directories(storage_dir_, ec);
-    if (ec) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal membuat folder penyimpanan: " + ec.message());
-    }
-
-    nlohmann::json j = {
-        {"schema_version",   m.schema_version},
-        {"status",           m.status},
-        {"index_generation", m.index_generation},
-        {"embedding", {
-            {"model_id",              m.embedding.model_id},
-            {"model_version",         m.embedding.model_version},
-            {"dimension",             m.embedding.dimension},
-            {"pooling",               m.embedding.pooling},
-            {"normalize",             m.embedding.normalize},
-            {"preprocessing_version", m.embedding.preprocessing_version},
-            {"fingerprint",           m.embedding_hash}
-        }},
-        {"index_config", {
-            {"precision", vector_precision_name(m.precision)},
-            {"metric",    distance_metric_name(m.metric)},
-            {"groups",    m.groups}
-        }},
-        {"checksum", m.checksum}
-    };
-
-    const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path target(manifest_path());
-    const fs::path tmp(manifest_path() + ".tmp." + std::to_string(tick));
-
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                       "Gagal membuat file sementara: " + tmp.string());
-        }
-        out << j.dump(2) << "\n";
-        out.flush();
-        if (!out) {
-            out.close();
-            fs::remove(tmp, ec);
-            return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                       "Gagal menulis embedding_fingerprint.json");
-        }
-    }
-
-    fs::rename(tmp, target, ec);
-    if (ec) {
-        fs::remove(tmp, ec);
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal rename atomik embedding_fingerprint.json: " + ec.message());
-    }
-    return Result<void>::success();
-}
-
-Result<void> FingerprintGuard::begin_rebuild(const FingerprintManifest& target,
-                                             uint64_t next_generation) const {
-    FingerprintManifest m = target;
-    m.status           = "rebuilding";
-    m.index_generation = next_generation;
-    return write_atomic(m);
-}
-
-Result<void> FingerprintGuard::finish_rebuild(const FingerprintManifest& target,
-                                              uint64_t generation) const {
-    FingerprintManifest m = target;
-    m.status           = "ready";
-    m.index_generation = generation;
-    return write_atomic(m);
-}
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/storage/main_coordinator_db.cpp
-```
-#include "storage/main_coordinator_db.hpp"
-
-#include <sqlite3.h>
-
-#include <filesystem>
-#include <iomanip>
-#include <locale>
-#include <sstream>
-
-namespace simulacrum::memory {
-
-namespace {
-
-MemoryLocation read_location_row(sqlite3_stmt* stmt) {
-    auto col_str = [&](int idx) -> std::string {
-        const char* p = reinterpret_cast<const char*>(sqlite3_column_text(stmt, idx));
-        const int len = sqlite3_column_bytes(stmt, idx);
-        return (p && len > 0) ? std::string(p, static_cast<size_t>(len)) : std::string();
-    };
-
-    MemoryLocation loc;
-    loc.memory_id        = col_str(0);
-    loc.node_id          = static_cast<uint32_t>(sqlite3_column_int64(stmt, 1));
-    loc.template_id      = col_str(2);
-    loc.storage_group    = col_str(3);
-    MemoryLayer l        = MemoryLayer::Surface;
-    (void)parse_layer(col_str(4), l);
-    loc.layer            = l;
-    loc.searchable       = sqlite3_column_int(stmt, 5) != 0;
-    loc.lifecycle_status = col_str(6);
-    loc.supersede_depth  = sqlite3_column_int(stmt, 7);
-    loc.has_conflict     = sqlite3_column_int(stmt, 8) != 0;
-    EpistemicLevel ep    = EpistemicLevel::None;
-    (void)parse_epistemic(col_str(9), ep);
-    loc.epistemic        = ep;
-    loc.updated_at       = sqlite3_column_int64(stmt, 10);
-    return loc;
-}
-
-std::string format_prefixed_id(const std::string& prefix, uint64_t seq) {
-    std::ostringstream oss;
-    oss.imbue(std::locale::classic());
-    oss << prefix << std::setw(6) << std::setfill('0') << seq;
-    return oss.str();
-}
-
-} // namespace
-
-MainCoordinatorDB::~MainCoordinatorDB() {
-    close();
-}
-
-Result<void> MainCoordinatorDB::open(const std::string& db_path, const MemoryConfig& cfg) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (db_) {
-        sqlite3_close_v2(db_);
-        db_ = nullptr;
-    }
-
-    std::filesystem::path p(db_path);
-    std::error_code ec;
-    if (!p.parent_path().empty()) {
-        std::filesystem::create_directories(p.parent_path(), ec);
-        if (ec) {
-            return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                       "Gagal membuat direktori DB utama: " + ec.message());
-        }
-    }
-
-    sqlite3* raw = nullptr;
-    const int rc = sqlite3_open_v2(
-        db_path.c_str(), &raw,
-        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-        nullptr);
-    if (rc != SQLITE_OK || !raw) {
-        std::string err = raw ? sqlite3_errmsg(raw) : "sqlite3_open_v2 gagal";
-        if (raw) sqlite3_close_v2(raw);
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, std::move(err));
-    }
-
-    db_ = raw;
-    sqlite3_busy_timeout(db_, cfg.sqlite_busy_timeout_ms);
-
-    if (auto r = init_pragmas_and_schema_locked(cfg); !r) {
-        sqlite3_close_v2(db_);
-        db_ = nullptr;
-        return r;
-    }
-    return Result<void>::success();
-}
-
-void MainCoordinatorDB::close() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (db_) {
-        sqlite3_close_v2(db_);
-        db_ = nullptr;
-    }
-}
-
-Result<void> MainCoordinatorDB::exec_locked(const char* sql) const {
-    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-    char* errmsg = nullptr;
-    if (sqlite3_exec(db_, sql, nullptr, nullptr, &errmsg) != SQLITE_OK) {
-        std::string msg = errmsg ? errmsg : "SQLite exec gagal";
-        sqlite3_free(errmsg);
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, std::move(msg));
-    }
-    return Result<void>::success();
-}
-
-Result<void> MainCoordinatorDB::init_pragmas_and_schema_locked(const MemoryConfig& cfg) {
-    const std::string pragmas =
-        "PRAGMA foreign_keys = ON;"
-        "PRAGMA temp_store = FILE;"
-        "PRAGMA synchronous = NORMAL;"
-        "PRAGMA cache_size = -" + std::to_string(cfg.sqlite_cache_kb) + ";"
-        "PRAGMA journal_mode = " + (cfg.journal_mode == "wal" ? "WAL;" : "TRUNCATE;");
-    if (auto r = exec_locked(pragmas.c_str()); !r) return r;
-
-    const char* schema =
-        "CREATE TABLE IF NOT EXISTS memory_meta ("
-        "  key   TEXT PRIMARY KEY,"
-        "  value TEXT NOT NULL"
-        ");"
-        "INSERT OR IGNORE INTO memory_meta(key, value) VALUES ('schema_version', '1');"
-        "INSERT OR IGNORE INTO memory_meta(key, value) VALUES ('node_id_seq', '0');"
-        "CREATE TABLE IF NOT EXISTS memory_locations ("
-        "  memory_id        TEXT PRIMARY KEY,"
-        "  node_id          INTEGER NOT NULL UNIQUE,"
-        "  template_id      TEXT NOT NULL,"
-        "  storage_group    TEXT NOT NULL,"
-        "  layer            TEXT NOT NULL,"
-        "  searchable       INTEGER NOT NULL DEFAULT 1,"
-        "  lifecycle_status TEXT NOT NULL,"
-        "  supersede_depth  INTEGER NOT NULL DEFAULT 0,"
-        "  has_conflict     INTEGER NOT NULL DEFAULT 0,"
-        "  epistemic        TEXT NOT NULL DEFAULT 'none',"
-        "  updated_at       INTEGER NOT NULL"
-        ");"
-        "CREATE INDEX IF NOT EXISTS idx_loc_group_status "
-        "  ON memory_locations(storage_group, lifecycle_status);"
-        "CREATE INDEX IF NOT EXISTS idx_loc_tpl_status "
-        "  ON memory_locations(template_id, lifecycle_status);"
-        "CREATE INDEX IF NOT EXISTS idx_loc_node_id "
-        "  ON memory_locations(node_id);";
-
-    return exec_locked(schema);
-}
-
-Result<void> MainCoordinatorDB::begin_transaction() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return exec_locked("BEGIN IMMEDIATE TRANSACTION;");
-}
-
-Result<void> MainCoordinatorDB::commit_transaction() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return exec_locked("COMMIT;");
-}
-
-void MainCoordinatorDB::rollback_transaction() noexcept {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (db_) {
-        sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
-    }
-}
-
-Result<uint64_t> MainCoordinatorDB::next_sequence_locked(const std::string& meta_key) {
-    sqlite3_stmt* sel = nullptr;
-    if (sqlite3_prepare_v2(db_, "SELECT value FROM memory_meta WHERE key = ?;", -1, &sel, nullptr) != SQLITE_OK) {
-        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    sqlite3_bind_text(sel, 1, meta_key.c_str(), static_cast<int>(meta_key.size()), SQLITE_TRANSIENT);
-    uint64_t current = 0;
-    const int rc = sqlite3_step(sel);
-    if (rc == SQLITE_ROW) {
-        const char* v = reinterpret_cast<const char*>(sqlite3_column_text(sel, 0));
-        if (v) current = std::stoull(v);
-    } else if (rc != SQLITE_DONE) {
-        std::string err = sqlite3_errmsg(db_);
-        sqlite3_finalize(sel);
-        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, std::move(err));
-    }
-    sqlite3_finalize(sel);
-
-    const uint64_t next = current + 1;
-    const std::string next_str = std::to_string(next);
-
-    sqlite3_stmt* upd = nullptr;
-    if (sqlite3_prepare_v2(db_, "INSERT OR REPLACE INTO memory_meta(key, value) VALUES (?, ?);",
-                           -1, &upd, nullptr) != SQLITE_OK) {
-        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    sqlite3_bind_text(upd, 1, meta_key.c_str(), static_cast<int>(meta_key.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(upd, 2, next_str.c_str(), static_cast<int>(next_str.size()), SQLITE_TRANSIENT);
-    const int urc = sqlite3_step(upd);
-    sqlite3_finalize(upd);
-    if (urc != SQLITE_DONE) {
-        return Result<uint64_t>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    return Result<uint64_t>::success(next);
-}
-
-Result<void> MainCoordinatorDB::allocate_ids(const std::string& id_prefix,
-                                             std::string& out_memory_id,
-                                             uint32_t& out_node_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    auto node_seq = next_sequence_locked("node_id_seq");
-    if (!node_seq) return Result<void>::error(node_seq.status, node_seq.error_message);
-
-    auto id_seq = next_sequence_locked("id_seq:" + id_prefix);
-    if (!id_seq) return Result<void>::error(id_seq.status, id_seq.error_message);
-
-    out_node_id   = static_cast<uint32_t>(node_seq.value);
-    out_memory_id = format_prefixed_id(id_prefix, id_seq.value);
-    return Result<void>::success();
-}
-
-Result<void> MainCoordinatorDB::upsert_location(const MemoryLocation& loc) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "INSERT OR REPLACE INTO memory_locations "
-        "(memory_id, node_id, template_id, storage_group, layer, searchable, "
-        " lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-
-    const char* lstr  = layer_name(loc.layer);
-    const char* epstr = epistemic_name(loc.epistemic);
-
-    sqlite3_bind_text(stmt, 1, loc.memory_id.c_str(), static_cast<int>(loc.memory_id.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int64(stmt, 2, static_cast<int64_t>(loc.node_id));
-    sqlite3_bind_text(stmt, 3, loc.template_id.c_str(), static_cast<int>(loc.template_id.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 4, loc.storage_group.c_str(), static_cast<int>(loc.storage_group.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 5, lstr, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 6, loc.searchable ? 1 : 0);
-    sqlite3_bind_text(stmt, 7, loc.lifecycle_status.c_str(), static_cast<int>(loc.lifecycle_status.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 8, loc.supersede_depth);
-    sqlite3_bind_int(stmt, 9, loc.has_conflict ? 1 : 0);
-    sqlite3_bind_text(stmt, 10, epstr, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int64(stmt, 11, loc.updated_at);
-
-    const int rc = sqlite3_step(stmt);
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    return Result<void>::success();
-}
-
-Result<void> MainCoordinatorDB::update_status(const std::string& memory_id,
-                                              const std::string& new_status,
-                                              int32_t supersede_depth,
-                                              int64_t updated_at) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "UPDATE memory_locations SET lifecycle_status = ?, supersede_depth = ?, updated_at = ? "
-        "WHERE memory_id = ?;";
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    sqlite3_bind_text(stmt, 1, new_status.c_str(), static_cast<int>(new_status.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 2, supersede_depth);
-    sqlite3_bind_int64(stmt, 3, updated_at);
-    sqlite3_bind_text(stmt, 4, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
-
-    const int rc = sqlite3_step(stmt);
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    return Result<void>::success();
-}
-
-Result<void> MainCoordinatorDB::set_has_conflict(const std::string& memory_id,
-                                                 bool has_conflict,
-                                                 int64_t updated_at) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "UPDATE memory_locations SET has_conflict = ?, updated_at = ? WHERE memory_id = ?;";
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    sqlite3_bind_int(stmt, 1, has_conflict ? 1 : 0);
-    sqlite3_bind_int64(stmt, 2, updated_at);
-    sqlite3_bind_text(stmt, 3, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
-
-    const int rc = sqlite3_step(stmt);
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    return Result<void>::success();
-}
-
-Result<bool> MainCoordinatorDB::remove_location(const std::string& memory_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<bool>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, "DELETE FROM memory_locations WHERE memory_id = ?;",
-                           -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
-    const int rc = sqlite3_step(stmt);
-    const int changed = sqlite3_changes(db_);
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    return Result<bool>::success(changed > 0);
-}
-
-Result<MemoryLocation> MainCoordinatorDB::find_location(const std::string& memory_id) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<MemoryLocation>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "SELECT memory_id, node_id, template_id, storage_group, layer, searchable, "
-        "       lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at "
-        "FROM memory_locations WHERE memory_id = ?;";
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
-    const int rc = sqlite3_step(stmt);
-    if (rc == SQLITE_ROW) {
-        MemoryLocation loc = read_location_row(stmt);
-        sqlite3_finalize(stmt);
-        return Result<MemoryLocation>::success(std::move(loc));
-    }
-    sqlite3_finalize(stmt);
-    if (rc == SQLITE_DONE) {
-        return Result<MemoryLocation>::error(MemoryStatus::ErrorNotFound,
-                                             "Memory tidak ditemukan: " + memory_id);
-    }
-    return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-}
-
-Result<MemoryLocation> MainCoordinatorDB::find_location_by_node_id(uint32_t node_id) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<MemoryLocation>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "SELECT memory_id, node_id, template_id, storage_group, layer, searchable, "
-        "       lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at "
-        "FROM memory_locations WHERE node_id = ?;";
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    sqlite3_bind_int64(stmt, 1, static_cast<int64_t>(node_id));
-    const int rc = sqlite3_step(stmt);
-    if (rc == SQLITE_ROW) {
-        MemoryLocation loc = read_location_row(stmt);
-        sqlite3_finalize(stmt);
-        return Result<MemoryLocation>::success(std::move(loc));
-    }
-    sqlite3_finalize(stmt);
-    if (rc == SQLITE_DONE) {
-        return Result<MemoryLocation>::error(MemoryStatus::ErrorNotFound,
-                                             "Node tidak ditemukan: " + std::to_string(node_id));
-    }
-    return Result<MemoryLocation>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-}
-
-Result<std::vector<MemoryLocation>> MainCoordinatorDB::list_locations(
-        const std::string& storage_group,
-        const std::string& status_filter) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) {
-        return Result<std::vector<MemoryLocation>>::error(
-            MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-    }
-
-    std::string sql =
-        "SELECT memory_id, node_id, template_id, storage_group, layer, searchable, "
-        "       lifecycle_status, supersede_depth, has_conflict, epistemic, updated_at "
-        "FROM memory_locations WHERE 1=1";
-    std::vector<std::string> binds;
-    if (!storage_group.empty()) {
-        sql += " AND storage_group = ?";
-        binds.push_back(storage_group);
-    }
-    if (!status_filter.empty()) {
-        sql += " AND lifecycle_status = ?";
-        binds.push_back(status_filter);
-    }
-    sql += " ORDER BY node_id ASC;";
-
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<std::vector<MemoryLocation>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    for (size_t i = 0; i < binds.size(); ++i) {
-        sqlite3_bind_text(stmt, static_cast<int>(i + 1), binds[i].c_str(),
-                          static_cast<int>(binds[i].size()), SQLITE_TRANSIENT);
-    }
-
-    std::vector<MemoryLocation> out;
-    int rc = SQLITE_OK;
-    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
-        out.push_back(read_location_row(stmt));
-    }
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<std::vector<MemoryLocation>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    return Result<std::vector<MemoryLocation>>::success(std::move(out));
-}
-
-Result<void> MainCoordinatorDB::fill_stats(MemoryStats& stats) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!db_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "MainCoordinatorDB belum dibuka");
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "SELECT storage_group, layer, lifecycle_status, COUNT(*) "
-        "FROM memory_locations GROUP BY storage_group, layer, lifecycle_status;";
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-
-    int rc = SQLITE_OK;
-    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
-        const char* grp = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
-        const char* lyr = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
-        const char* st  = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 2));
-        const size_t cnt = static_cast<size_t>(sqlite3_column_int64(stmt, 3));
-
-        const std::string g = grp ? grp : "";
-        const std::string l = lyr ? lyr : "";
-        const std::string s = st  ? st  : "";
-
-        stats.total_records += cnt;
-        stats.count_by_group[g] += cnt;
-
-        if (s == "active" && l == "surface")       stats.active_surface_count += cnt;
-        else if (s == "active_deep")               stats.active_deep_count += cnt;
-        else if (s == "superseded")                stats.superseded_count += cnt;
-        else if (s == "archived" || s == "archived_cold") stats.archived_count += cnt;
-    }
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db_));
-    }
-    return Result<void>::success();
-}
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/storage/main_coordinator_db.hpp
-```
-#pragma once
-
-#include "memory/memory_config.hpp"
-#include "memory/memory_status.hpp"
-#include "memory/memory_types.hpp"
-
-#include <cstdint>
-#include <mutex>
-#include <string>
-#include <vector>
-
-struct sqlite3;
-
-namespace simulacrum::memory {
-
-// Pengelola DB Utama (<storage_dir>/memory_main.sqlite):
-// - memory_meta      : versi skema & counter ID
-// - memory_locations : indeks lokasi O(1) memory_id <-> (node_id, storage_group, status)
-// - Koneksi & transaksi juga dipakai langsung oleh HcsrGraphIndex (Tahap 3).
-class MainCoordinatorDB {
-public:
-    MainCoordinatorDB() = default;
-    ~MainCoordinatorDB();
-
-    MainCoordinatorDB(const MainCoordinatorDB&) = delete;
-    MainCoordinatorDB& operator=(const MainCoordinatorDB&) = delete;
-
-    Result<void> open(const std::string& db_path, const MemoryConfig& cfg);
-    void         close();
-    bool         is_open() const noexcept { return db_ != nullptr; }
-
-    // Transaksi eksplisit (untuk menjaga atomisitas lokasi + graf H-CSR)
-    Result<void> begin_transaction();
-    Result<void> commit_transaction();
-    void         rollback_transaction() noexcept;
-
-    // Alokasi ID baru (mis. "M-000001" / "E-000001") + uint32_t node_id padat untuk CSR
-    Result<void> allocate_ids(const std::string& id_prefix,
-                              std::string& out_memory_id,
-                              uint32_t& out_node_id);
-
-    // CRUD Indeks Lokasi
-    Result<void>           upsert_location(const MemoryLocation& loc);
-    Result<void>           update_status(const std::string& memory_id,
-                                         const std::string& new_status,
-                                         int32_t supersede_depth,
-                                         int64_t updated_at);
-    Result<void>           set_has_conflict(const std::string& memory_id,
-                                            bool has_conflict,
-                                            int64_t updated_at);
-    Result<bool>           remove_location(const std::string& memory_id);
-
-    Result<MemoryLocation> find_location(const std::string& memory_id) const;
-    Result<MemoryLocation> find_location_by_node_id(uint32_t node_id) const;
-
-    Result<std::vector<MemoryLocation>> list_locations(const std::string& storage_group = "",
-                                                       const std::string& status_filter = "") const;
-
-    Result<void> fill_stats(MemoryStats& stats) const;
-
-    // Akses internal terkontrol untuk HcsrGraphIndex (Tahap 3)
-    sqlite3*    raw_handle() const noexcept { return db_; }
-    std::mutex& db_mutex() const noexcept { return mutex_; }
-
-private:
-    Result<void> exec_locked(const char* sql) const;
-    Result<void> init_pragmas_and_schema_locked(const MemoryConfig& cfg);
-    Result<uint64_t> next_sequence_locked(const std::string& meta_key);
-
-    mutable std::mutex mutex_;
-    sqlite3*           db_ = nullptr;
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/storage/search_index_manager.cpp
-```
-#include "storage/search_index_manager.hpp"
-
-#include <algorithm>
-#include <cctype>
-#include <cmath>
-#include <filesystem>
-#include <unordered_map>
-
-namespace simulacrum::memory {
-
-namespace fs = std::filesystem;
-
-namespace {
-
-rag::VectorPrecision to_rag_precision(VectorPrecisionMode p) {
-    switch (p) {
-        case VectorPrecisionMode::Float32: return rag::VectorPrecision::Float32;
-        case VectorPrecisionMode::Float16: return rag::VectorPrecision::Float16;
-        case VectorPrecisionMode::Int8:    return rag::VectorPrecision::Int8;
-    }
-    return rag::VectorPrecision::Float16;
-}
-
-rag::DistanceMetric to_rag_metric(DistanceMetricMode m) {
-    switch (m) {
-        case DistanceMetricMode::Cosine:     return rag::DistanceMetric::Cosine;
-        case DistanceMetricMode::DotProduct: return rag::DistanceMetric::DotProduct;
-        case DistanceMetricMode::Euclidean:  return rag::DistanceMetric::Euclidean;
-    }
-    return rag::DistanceMetric::Cosine;
-}
-
-} // namespace
-
-SearchIndexManager::~SearchIndexManager() {
-    close();
-}
-
-std::string SearchIndexManager::sanitize_group_name(const std::string& group) {
-    std::string out;
-    out.reserve(group.size());
-    for (char c : group) {
-        const unsigned char uc = static_cast<unsigned char>(c);
-        if (std::isalnum(uc) || c == '_' || c == '-') out.push_back(c);
-        else out.push_back('_');
-    }
-    return out.empty() ? "general" : out;
-}
-
-rag::StoreConfig SearchIndexManager::make_group_store_config(const std::string& storage_group) const {
-    const std::string key = sanitize_group_name(storage_group);
-    rag::StoreConfig sc;
-    sc.storage_mode          = rag::StorageMode::Disk;
-    sc.db_path               = fs::absolute(fs::path(search_dir_) / (key + "_search.sqlite")).string();
-    sc.dimension             = dimension_;
-    sc.precision             = to_rag_precision(cfg_.vector_precision);
-    sc.metric                = to_rag_metric(cfg_.distance_metric);
-    sc.space_id              = ""; // Keamanan fingerprint dipusatkan di FingerprintGuard
-    sc.max_ram_bytes         = cfg_.search_per_group_ram_bytes;
-    sc.full_policy           = rag::FullPolicy::Reject;
-    sc.sqlite_cache_kb       = cfg_.sqlite_cache_kb;
-    sc.sqlite_busy_timeout_ms = cfg_.sqlite_busy_timeout_ms;
-    sc.journal_mode          = (cfg_.journal_mode == "wal") ? rag::JournalMode::Wal : rag::JournalMode::Truncate;
-    sc.flush_threshold_ops   = cfg_.flush_threshold_ops;
-    sc.flush_threshold_bytes = cfg_.flush_threshold_bytes;
-    sc.auto_flush_on_close   = cfg_.auto_flush_on_close;
-    return sc;
-}
-
-Result<void> SearchIndexManager::open(const std::string& search_index_dir,
-                                      const MemoryConfig& cfg,
-                                      int32_t embedding_dimension) {
-    close();
-
-    std::error_code ec;
-    const fs::path abs_dir = fs::absolute(fs::path(search_index_dir), ec);
-    if (ec) {
-        return Result<void>::error(MemoryStatus::ErrorInvalidConfig,
-                                   "Path search_index tidak valid: " + ec.message());
-    }
-    fs::create_directories(abs_dir, ec);
-    if (ec) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal membuat folder search_index: " + ec.message());
-    }
-
-    search_dir_ = abs_dir.string();
-    cfg_        = cfg;
-    dimension_  = embedding_dimension;
-
-    rag::ManagerConfig mcfg;
-    mcfg.max_total_ram_bytes = cfg_.search_total_ram_bytes;
-    mcfg.flush_on_evict      = true;
-    auto r = manager_.configure(mcfg);
-    if (!r) {
-        return Result<void>::error(MemoryStatus::ErrorInvalidConfig,
-                                   "Gagal konfigurasi RagStoreManager: " + r.error_message);
-    }
-
-    open_ = true;
-    return Result<void>::success();
-}
-
-void SearchIndexManager::close() {
-    if (open_) {
-        manager_.shutdown();
-        open_ = false;
-    }
-}
-
-Result<void> SearchIndexManager::clear_and_reset_all_files() {
-    if (!open_) {
-        return Result<void>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
-    }
-    manager_.shutdown();
-
-    std::error_code ec;
-    if (fs::is_directory(search_dir_, ec)) {
-        for (const auto& entry : fs::directory_iterator(search_dir_, ec)) {
-            if (entry.is_regular_file()) {
-                fs::remove(entry.path(), ec);
-                if (ec) {
-                    return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                               "Gagal menghapus file search_index lama: " + ec.message());
-                }
-            }
-        }
-    }
-
-    rag::ManagerConfig mcfg;
-    mcfg.max_total_ram_bytes = cfg_.search_total_ram_bytes;
-    mcfg.flush_on_evict      = true;
-    auto r = manager_.configure(mcfg);
-    if (!r) {
-        open_ = false;
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal re-configure RagStoreManager: " + r.error_message);
-    }
-    return Result<void>::success();
-}
-
-Result<void> SearchIndexManager::upsert_active(
-        const std::string& storage_group,
-        const std::string& memory_id,
-        const std::vector<float>& embedding,
-        const std::unordered_map<std::string, std::string>& search_metadata) {
-    if (!open_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
-
-    const std::string key = sanitize_group_name(storage_group);
-    auto lease_res = manager_.acquire(key, make_group_store_config(key));
-    if (!lease_res) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
-    }
-
-    rag::UpsertRequest req;
-    req.id        = memory_id;
-    req.embedding = embedding;
-    req.text      = std::nullopt; // Teks tidak diduplikasi ke search_index/
-    req.metadata  = search_metadata;
-
-    auto ur = lease_res.value->upsert(req);
-    if (!ur) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal upsert vektor pencarian: " + ur.error_message);
-    }
-    return Result<void>::success();
-}
-
-Result<bool> SearchIndexManager::remove_entry(const std::string& storage_group,
-                                              const std::string& memory_id) {
-    if (!open_) return Result<bool>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
-
-    const std::string key = sanitize_group_name(storage_group);
-    const auto scfg = make_group_store_config(key);
-    std::error_code ec;
-    if (!manager_.is_active(key) && !fs::is_regular_file(scfg.db_path, ec)) {
-        return Result<bool>::success(false);
-    }
-
-    auto lease_res = manager_.acquire(key, scfg);
-    if (!lease_res) {
-        return Result<bool>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
-    }
-    auto rr = lease_res.value->remove(memory_id);
-    if (!rr) {
-        return Result<bool>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal remove vektor pencarian: " + rr.error_message);
-    }
-    return Result<bool>::success(rr.value);
-}
-
-Result<void> SearchIndexManager::flush_all() {
-    if (!open_) return Result<void>::error(MemoryStatus::ErrorNotOpen, "SearchIndexManager belum dibuka");
-    auto r = manager_.flush_all();
-    if (!r) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal flush search_index: " + r.error_message);
-    }
-    return Result<void>::success();
-}
-
-rag::MetadataFilter SearchIndexManager::build_rag_filter(
-        const std::vector<std::string>& template_ids,
-        const std::vector<MetadataCondition>& filters) {
-    rag::MetadataFilter mf;
-    if (template_ids.size() == 1) {
-        mf.equals("template_id", template_ids[0]);
-    } else if (template_ids.size() > 1) {
-        mf.in("template_id", template_ids);
-    }
-    for (const auto& c : filters) {
-        if (c.op == MetadataCondition::Op::Equals && !c.values.empty()) {
-            mf.equals(c.key, c.values[0]);
-        } else if (c.op == MetadataCondition::Op::NotEquals && !c.values.empty()) {
-            mf.not_equals(c.key, c.values[0]);
-        } else if (c.op == MetadataCondition::Op::In) {
-            mf.in(c.key, c.values);
-        }
-    }
-    return mf;
-}
-
-bool SearchIndexManager::matches_conditions(
-        const rag::MetadataMap& meta,
-        const std::vector<std::string>& template_ids,
-        const std::vector<MetadataCondition>& filters) {
-    if (!template_ids.empty()) {
-        auto it = meta.find("template_id");
-        if (it == meta.end() ||
-            std::find(template_ids.begin(), template_ids.end(), it->second) == template_ids.end()) {
-            return false;
-        }
-    }
-    for (const auto& c : filters) {
-        auto it = meta.find(c.key);
-        if (c.op == MetadataCondition::Op::Equals) {
-            if (c.values.empty() || it == meta.end() || it->second != c.values[0]) return false;
-        } else if (c.op == MetadataCondition::Op::NotEquals) {
-            if (!c.values.empty() && it != meta.end() && it->second == c.values[0]) return false;
-        } else if (c.op == MetadataCondition::Op::In) {
-            if (it == meta.end()) return false;
-            if (std::find(c.values.begin(), c.values.end(), it->second) == c.values.end()) return false;
-        }
-    }
-    return true;
-}
-
-float SearchIndexManager::compute_similarity(const std::vector<float>& a,
-                                             const std::vector<float>& b,
-                                             DistanceMetricMode metric) {
-    if (a.empty() || a.size() != b.size()) return 0.0f;
-    if (metric == DistanceMetricMode::DotProduct) {
-        float dot = 0.0f;
-        for (size_t i = 0; i < a.size(); ++i) dot += a[i] * b[i];
-        return dot;
-    }
-    if (metric == DistanceMetricMode::Euclidean) {
-        float sq = 0.0f;
-        for (size_t i = 0; i < a.size(); ++i) {
-            const float d = a[i] - b[i];
-            sq += d * d;
-        }
-        return 1.0f / (1.0f + std::sqrt(sq));
-    }
-    float dot = 0.0f, na = 0.0f, nb = 0.0f;
-    for (size_t i = 0; i < a.size(); ++i) {
-        dot += a[i] * b[i];
-        na  += a[i] * a[i];
-        nb  += b[i] * b[i];
-    }
-    const float denom = std::sqrt(na) * std::sqrt(nb);
-    return denom > 1e-12f ? (dot / denom) : 0.0f;
-}
-
-Result<VectorSearchBatchResult> SearchIndexManager::search_groups(
-        const std::vector<float>& query_vector,
-        const std::vector<std::string>& target_groups,
-        size_t top_k,
-        float min_score,
-        const std::vector<std::string>& template_ids,
-        const std::vector<MetadataCondition>& filters) {
-    if (!open_) {
-        return Result<VectorSearchBatchResult>::error(MemoryStatus::ErrorNotOpen,
-                                                      "SearchIndexManager belum dibuka");
-    }
-
-    VectorSearchBatchResult out;
-    if (query_vector.empty() || top_k == 0 || target_groups.empty()) {
-        return Result<VectorSearchBatchResult>::success(std::move(out));
-    }
-
-    rag::SearchRequest sreq;
-    sreq.query_vector      = query_vector;
-    sreq.top_k             = top_k;
-    sreq.min_score         = min_score;
-    sreq.filter            = build_rag_filter(template_ids, filters);
-    sreq.include_text      = false;
-    sreq.include_metadata  = false;
-    sreq.include_embedding = false;
-
-    for (const auto& grp : target_groups) {
-        const std::string key = sanitize_group_name(grp);
-        const auto scfg = make_group_store_config(key);
-        std::error_code ec;
-        if (!manager_.is_active(key) && !fs::is_regular_file(scfg.db_path, ec)) {
-            continue; // Shard kosong belum punya entri aktif
-        }
-
-        auto lease_res = manager_.acquire(key, scfg);
-        if (!lease_res) {
-            return Result<VectorSearchBatchResult>::error(
-                MemoryStatus::ErrorStorageIo,
-                "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
-        }
-
-        auto sr = lease_res.value->search(sreq, false);
-        if (!sr) {
-            return Result<VectorSearchBatchResult>::error(
-                MemoryStatus::ErrorStorageIo,
-                "Gagal search pada shard '" + key + "': " + sr.error_message);
-        }
-
-        out.searched_groups.push_back(key);
-        out.total_scanned += sr.value.scanned_count;
-        for (const auto& hit : sr.value.hits) {
-            out.candidates.push_back({hit.id, key, hit.score});
-        }
-    }
-
-    std::sort(out.candidates.begin(), out.candidates.end(),
-              [](const VectorSearchCandidate& a, const VectorSearchCandidate& b) {
-                  if (a.score != b.score) return a.score > b.score;
-                  return a.memory_id < b.memory_id;
-              });
-    if (out.candidates.size() > top_k) out.candidates.resize(top_k);
-
-    return Result<VectorSearchBatchResult>::success(std::move(out));
-}
-
-Result<VectorSearchBatchResult> SearchIndexManager::score_scoped_candidates(
-        const std::vector<float>& query_vector,
-        const std::vector<ScopedCandidateRef>& candidates,
-        size_t top_k,
-        float min_score,
-        const std::vector<std::string>& template_ids,
-        const std::vector<MetadataCondition>& filters) {
-    if (!open_) {
-        return Result<VectorSearchBatchResult>::error(MemoryStatus::ErrorNotOpen,
-                                                      "SearchIndexManager belum dibuka");
-    }
-
-    VectorSearchBatchResult out;
-    if (query_vector.empty() || top_k == 0 || candidates.empty()) {
-        return Result<VectorSearchBatchResult>::success(std::move(out));
-    }
-
-    // Kelompokkan kandidat per shard agar tiap shard hanya di-acquire sekali
-    std::unordered_map<std::string, std::vector<std::string>> by_group;
-    for (const auto& c : candidates) {
-        by_group[sanitize_group_name(c.storage_group)].push_back(c.memory_id);
-    }
-
-    for (const auto& [key, ids] : by_group) {
-        const auto scfg = make_group_store_config(key);
-        std::error_code ec;
-        if (!manager_.is_active(key) && !fs::is_regular_file(scfg.db_path, ec)) {
-            continue;
-        }
-        auto lease_res = manager_.acquire(key, scfg);
-        if (!lease_res) {
-            return Result<VectorSearchBatchResult>::error(
-                MemoryStatus::ErrorStorageIo,
-                "Gagal acquire search shard '" + key + "': " + lease_res.error_message);
-        }
-
-        out.searched_groups.push_back(key);
-        for (const auto& id : ids) {
-            auto gr = lease_res.value->get(id, /*include_embedding=*/true);
-            if (!gr) continue; // Tidak ada di indeks aktif (mis. sudah superseded/archived)
-            if (!matches_conditions(gr.value.metadata, template_ids, filters)) continue;
-
-            ++out.total_scanned;
-            const float score = compute_similarity(query_vector, gr.value.embedding, cfg_.distance_metric);
-            if (score >= min_score) {
-                out.candidates.push_back({id, key, score});
-            }
-        }
-    }
-
-    std::sort(out.candidates.begin(), out.candidates.end(),
-              [](const VectorSearchCandidate& a, const VectorSearchCandidate& b) {
-                  if (a.score != b.score) return a.score > b.score;
-                  return a.memory_id < b.memory_id;
-              });
-    if (out.candidates.size() > top_k) out.candidates.resize(top_k);
-
-    return Result<VectorSearchBatchResult>::success(std::move(out));
-}
-
-size_t SearchIndexManager::estimated_ram_bytes() const {
-    return open_ ? manager_.total_estimated_ram_bytes() : 0;
-}
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/storage/search_index_manager.hpp
-```
-#pragma once
-
-#include "memory/memory_config.hpp"
-#include "memory/memory_status.hpp"
-#include "memory/memory_types.hpp"
-#include "rag-store/store_manager.hpp"
-
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <unordered_map>
-#include <vector>
-
-namespace simulacrum::memory {
-
-struct VectorSearchCandidate {
-    std::string memory_id;
-    std::string storage_group;
-    float       score = 0.0f;
-};
-
-struct VectorSearchBatchResult {
-    size_t                             total_scanned = 0;
-    std::vector<std::string>           searched_groups;
-    std::vector<VectorSearchCandidate> candidates;
-};
-
-struct ScopedCandidateRef {
-    std::string memory_id;
-    std::string storage_group;
-};
-
-// Pengelola Indeks & Metadata Pencarian Terpisah (<storage_dir>/search_index/<group>_search.sqlite).
-// Membungkus Simulacrum::RagStore (RagStoreManager) dengan prinsip:
-// - text = std::nullopt (tidak menduplikasi teks dari shards/)
-// - space_id = "" (keamanan fingerprint dikelola terpusat oleh FingerprintGuard)
-// - Hanya menyimpan memori aktif yang searchable
-class SearchIndexManager {
-public:
-    SearchIndexManager() = default;
-    ~SearchIndexManager();
-
-    SearchIndexManager(const SearchIndexManager&) = delete;
-    SearchIndexManager& operator=(const SearchIndexManager&) = delete;
-
-    Result<void> open(const std::string& search_index_dir,
-                      const MemoryConfig& cfg,
-                      int32_t embedding_dimension);
-    void         close();
-    bool         is_open() const noexcept { return open_; }
-
-    // Tutup seluruh store, hapus seluruh file *.sqlite lama di search_index/,
-    // dan konfigurasi ulang manager (dipakai oleh AutoRebuild / rebuild_search_index).
-    Result<void> clear_and_reset_all_files();
-
-    Result<void> upsert_active(const std::string& storage_group,
-                               const std::string& memory_id,
-                               const std::vector<float>& embedding,
-                               const std::unordered_map<std::string, std::string>& search_metadata);
-
-    Result<bool> remove_entry(const std::string& storage_group,
-                              const std::string& memory_id);
-
-    Result<void> flush_all();
-
-    // Pencarian vektor normal lintas grup yang dipilih (dengan pre-filter metadata pencarian)
-    Result<VectorSearchBatchResult> search_groups(
-        const std::vector<float>& query_vector,
-        const std::vector<std::string>& target_groups,
-        size_t top_k,
-        float min_score,
-        const std::vector<std::string>& template_ids,
-        const std::vector<MetadataCondition>& filters);
-
-    // Scoring vektor cepat O(|C| * d) khusus himpunan kandidat terbatas dari AnchorScope (tanpa full scan!)
-    Result<VectorSearchBatchResult> score_scoped_candidates(
-        const std::vector<float>& query_vector,
-        const std::vector<ScopedCandidateRef>& candidates,
-        size_t top_k,
-        float min_score,
-        const std::vector<std::string>& template_ids,
-        const std::vector<MetadataCondition>& filters);
-
-    // Hitung skor kesamaan sesuai DistanceMetricMode (juga berguna untuk fallback unindexed)
-    static float compute_similarity(const std::vector<float>& a,
-                                    const std::vector<float>& b,
-                                    DistanceMetricMode metric);
-
-    size_t estimated_ram_bytes() const;
-
-private:
-    static std::string      sanitize_group_name(const std::string& group);
-    rag::StoreConfig        make_group_store_config(const std::string& storage_group) const;
-    static rag::MetadataFilter build_rag_filter(const std::vector<std::string>& template_ids,
-                                                const std::vector<MetadataCondition>& filters);
-    static bool             matches_conditions(const rag::MetadataMap& meta,
-                                               const std::vector<std::string>& template_ids,
-                                               const std::vector<MetadataCondition>& filters);
-
-    bool                 open_ = false;
-    std::string          search_dir_;
-    MemoryConfig         cfg_;
-    int32_t              dimension_ = 0;
-    rag::RagStoreManager manager_;
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/storage/shard_store_manager.cpp
-```
-#include "storage/shard_store_manager.hpp"
-
-#include <sqlite3.h>
-
-#include <cctype>
-#include <filesystem>
-
-namespace simulacrum::memory {
-
-namespace {
-
-MemoryRecord read_record_row(sqlite3_stmt* stmt) {
-    auto col_str = [&](int idx) -> std::string {
-        const char* p = reinterpret_cast<const char*>(sqlite3_column_text(stmt, idx));
-        const int len = sqlite3_column_bytes(stmt, idx);
-        return (p && len > 0) ? std::string(p, static_cast<size_t>(len)) : std::string();
-    };
-
-    MemoryRecord rec;
-    rec.system.memory_id        = col_str(0);
-    rec.system.node_id          = static_cast<uint32_t>(sqlite3_column_int64(stmt, 1));
-    rec.system.template_id      = col_str(2);
-    rec.system.storage_group    = col_str(3);
-    MemoryLayer l               = MemoryLayer::Surface;
-    (void)parse_layer(col_str(4), l);
-    rec.system.layer            = l;
-    rec.system.lifecycle_status = col_str(5);
-    rec.system.supersede_depth  = sqlite3_column_int(stmt, 6);
-    rec.system.has_conflict     = sqlite3_column_int(stmt, 7) != 0;
-    EpistemicLevel ep           = EpistemicLevel::None;
-    (void)parse_epistemic(col_str(8), ep);
-    rec.system.epistemic        = ep;
-
-    const std::string meta_str = col_str(9);
-    const std::string llm_str  = col_str(10);
-    rec.metadata    = meta_str.empty() ? Json::object() : Json::parse(meta_str);
-    rec.llm_content = llm_str.empty()  ? Json::object() : Json::parse(llm_str);
-
-    rec.system.created_at         = sqlite3_column_int64(stmt, 11);
-    rec.system.updated_at         = sqlite3_column_int64(stmt, 12);
-    rec.system.last_reinforced_at = sqlite3_column_int64(stmt, 13);
-    return rec;
-}
-
-} // namespace
-
-ShardStoreManager::~ShardStoreManager() {
-    close();
-}
-
-std::string ShardStoreManager::sanitize_group_name(const std::string& group) {
-    std::string out;
-    out.reserve(group.size());
-    for (char c : group) {
-        const unsigned char uc = static_cast<unsigned char>(c);
-        if (std::isalnum(uc) || c == '_' || c == '-') out.push_back(c);
-        else out.push_back('_');
-    }
-    return out.empty() ? "general" : out;
-}
-
-std::string ShardStoreManager::shard_file_path(const std::string& storage_group) const {
-    return (std::filesystem::path(shards_dir_) / (sanitize_group_name(storage_group) + ".sqlite")).string();
-}
-
-Result<void> ShardStoreManager::open(const std::string& shards_dir, const MemoryConfig& cfg) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (auto& [_, db] : shards_) {
-        if (db) sqlite3_close_v2(db);
-    }
-    shards_.clear();
-
-    std::error_code ec;
-    std::filesystem::create_directories(shards_dir, ec);
-    if (ec) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo,
-                                   "Gagal membuat folder shards: " + ec.message());
-    }
-
-    shards_dir_ = shards_dir;
-    cfg_        = cfg;
-    open_       = true;
-    return Result<void>::success();
-}
-
-void ShardStoreManager::close() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (auto& [_, db] : shards_) {
-        if (db) sqlite3_close_v2(db);
-    }
-    shards_.clear();
-    open_ = false;
-}
-
-Result<sqlite3*> ShardStoreManager::get_or_open_shard_locked(const std::string& storage_group) {
-    if (!open_) {
-        return Result<sqlite3*>::error(MemoryStatus::ErrorNotOpen, "ShardStoreManager belum dibuka");
-    }
-    const std::string key = sanitize_group_name(storage_group);
-    auto it = shards_.find(key);
-    if (it != shards_.end() && it->second != nullptr) {
-        return Result<sqlite3*>::success(it->second);
-    }
-
-    const std::string path = shard_file_path(key);
-    sqlite3* raw = nullptr;
-    const int rc = sqlite3_open_v2(
-        path.c_str(), &raw,
-        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-        nullptr);
-    if (rc != SQLITE_OK || !raw) {
-        std::string err = raw ? sqlite3_errmsg(raw) : "sqlite3_open_v2 shard gagal";
-        if (raw) sqlite3_close_v2(raw);
-        return Result<sqlite3*>::error(MemoryStatus::ErrorStorageIo, std::move(err));
-    }
-
-    sqlite3_busy_timeout(raw, cfg_.sqlite_busy_timeout_ms);
-
-    const std::string init_sql =
-        "PRAGMA foreign_keys = ON;"
-        "PRAGMA temp_store = FILE;"
-        "PRAGMA synchronous = NORMAL;"
-        "PRAGMA cache_size = -" + std::to_string(cfg_.sqlite_cache_kb) + ";"
-        "PRAGMA journal_mode = " + (cfg_.journal_mode == "wal" ? "WAL;" : "TRUNCATE;") +
-        "CREATE TABLE IF NOT EXISTS memory_records ("
-        "  memory_id          TEXT PRIMARY KEY,"
-        "  node_id            INTEGER NOT NULL,"
-        "  template_id        TEXT NOT NULL,"
-        "  storage_group      TEXT NOT NULL,"
-        "  layer              TEXT NOT NULL,"
-        "  lifecycle_status   TEXT NOT NULL,"
-        "  supersede_depth    INTEGER NOT NULL DEFAULT 0,"
-        "  has_conflict       INTEGER NOT NULL DEFAULT 0,"
-        "  epistemic          TEXT NOT NULL DEFAULT 'none',"
-        "  metadata_json      TEXT NOT NULL,"
-        "  llm_content_json   TEXT NOT NULL,"
-        "  created_at         INTEGER NOT NULL,"
-        "  updated_at         INTEGER NOT NULL,"
-        "  last_reinforced_at INTEGER NOT NULL"
-        ");"
-        "CREATE INDEX IF NOT EXISTS idx_rec_status ON memory_records(lifecycle_status);"
-        "CREATE INDEX IF NOT EXISTS idx_rec_tpl ON memory_records(template_id, lifecycle_status);";
-
-    char* errmsg = nullptr;
-    if (sqlite3_exec(raw, init_sql.c_str(), nullptr, nullptr, &errmsg) != SQLITE_OK) {
-        std::string err = errmsg ? errmsg : "Gagal inisialisasi skema shard";
-        sqlite3_free(errmsg);
-        sqlite3_close_v2(raw);
-        return Result<sqlite3*>::error(MemoryStatus::ErrorStorageIo, std::move(err));
-    }
-
-    shards_[key] = raw;
-    return Result<sqlite3*>::success(raw);
-}
-
-Result<void> ShardStoreManager::put_record(const std::string& storage_group,
-                                           const MemoryRecord& record) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto db_res = get_or_open_shard_locked(storage_group);
-    if (!db_res) return Result<void>::error(db_res.status, db_res.error_message);
-    sqlite3* db = db_res.value;
-
-    const std::string meta_str = record.metadata.is_object() ? record.metadata.dump() : "{}";
-    const std::string llm_str  = record.llm_content.is_object() ? record.llm_content.dump() : "{}";
-    const char* lstr           = layer_name(record.system.layer);
-    const char* epstr          = epistemic_name(record.system.epistemic);
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "INSERT OR REPLACE INTO memory_records "
-        "(memory_id, node_id, template_id, storage_group, layer, lifecycle_status, "
-        " supersede_depth, has_conflict, epistemic, metadata_json, llm_content_json, "
-        " created_at, updated_at, last_reinforced_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-
-    const auto& s = record.system;
-    sqlite3_bind_text(stmt, 1, s.memory_id.c_str(), static_cast<int>(s.memory_id.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int64(stmt, 2, static_cast<int64_t>(s.node_id));
-    sqlite3_bind_text(stmt, 3, s.template_id.c_str(), static_cast<int>(s.template_id.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 4, s.storage_group.c_str(), static_cast<int>(s.storage_group.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 5, lstr, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 6, s.lifecycle_status.c_str(), static_cast<int>(s.lifecycle_status.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 7, s.supersede_depth);
-    sqlite3_bind_int(stmt, 8, s.has_conflict ? 1 : 0);
-    sqlite3_bind_text(stmt, 9, epstr, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 10, meta_str.c_str(), static_cast<int>(meta_str.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 11, llm_str.c_str(), static_cast<int>(llm_str.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int64(stmt, 12, s.created_at);
-    sqlite3_bind_int64(stmt, 13, s.updated_at);
-    sqlite3_bind_int64(stmt, 14, s.last_reinforced_at);
-
-    const int rc = sqlite3_step(stmt);
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    return Result<void>::success();
-}
-
-Result<MemoryRecord> ShardStoreManager::get_record(const std::string& storage_group,
-                                                   const std::string& memory_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto db_res = get_or_open_shard_locked(storage_group);
-    if (!db_res) return Result<MemoryRecord>::error(db_res.status, db_res.error_message);
-    sqlite3* db = db_res.value;
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "SELECT memory_id, node_id, template_id, storage_group, layer, lifecycle_status, "
-        "       supersede_depth, has_conflict, epistemic, metadata_json, llm_content_json, "
-        "       created_at, updated_at, last_reinforced_at "
-        "FROM memory_records WHERE memory_id = ?;";
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<MemoryRecord>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
-
-    const int rc = sqlite3_step(stmt);
-    if (rc == SQLITE_ROW) {
-        try {
-            MemoryRecord rec = read_record_row(stmt);
-            sqlite3_finalize(stmt);
-            return Result<MemoryRecord>::success(std::move(rec));
-        } catch (const std::exception& e) {
-            sqlite3_finalize(stmt);
-            return Result<MemoryRecord>::error(MemoryStatus::ErrorStorageIo,
-                                               std::string("JSON record korup di shard: ") + e.what());
-        }
-    }
-    sqlite3_finalize(stmt);
-    if (rc == SQLITE_DONE) {
-        return Result<MemoryRecord>::error(MemoryStatus::ErrorNotFound,
-                                           "Record tidak ditemukan di shard '" + storage_group + "': " + memory_id);
-    }
-    return Result<MemoryRecord>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-}
-
-Result<bool> ShardStoreManager::remove_record(const std::string& storage_group,
-                                              const std::string& memory_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto db_res = get_or_open_shard_locked(storage_group);
-    if (!db_res) return Result<bool>::error(db_res.status, db_res.error_message);
-    sqlite3* db = db_res.value;
-
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, "DELETE FROM memory_records WHERE memory_id = ?;",
-                           -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    sqlite3_bind_text(stmt, 1, memory_id.c_str(), static_cast<int>(memory_id.size()), SQLITE_TRANSIENT);
-    const int rc = sqlite3_step(stmt);
-    const int changed = sqlite3_changes(db);
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<bool>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    return Result<bool>::success(changed > 0);
-}
-
-Result<void> ShardStoreManager::update_system_fields(const std::string& storage_group,
-                                                     const SystemFields& sys) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto db_res = get_or_open_shard_locked(storage_group);
-    if (!db_res) return Result<void>::error(db_res.status, db_res.error_message);
-    sqlite3* db = db_res.value;
-
-    sqlite3_stmt* stmt = nullptr;
-    const char* sql =
-        "UPDATE memory_records SET lifecycle_status = ?, supersede_depth = ?, has_conflict = ?, "
-        "       epistemic = ?, updated_at = ?, last_reinforced_at = ? "
-        "WHERE memory_id = ?;";
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    const char* epstr = epistemic_name(sys.epistemic);
-    sqlite3_bind_text(stmt, 1, sys.lifecycle_status.c_str(), static_cast<int>(sys.lifecycle_status.size()), SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 2, sys.supersede_depth);
-    sqlite3_bind_int(stmt, 3, sys.has_conflict ? 1 : 0);
-    sqlite3_bind_text(stmt, 4, epstr, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int64(stmt, 5, sys.updated_at);
-    sqlite3_bind_int64(stmt, 6, sys.last_reinforced_at);
-    sqlite3_bind_text(stmt, 7, sys.memory_id.c_str(), static_cast<int>(sys.memory_id.size()), SQLITE_TRANSIENT);
-
-    const int rc = sqlite3_step(stmt);
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<void>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    return Result<void>::success();
-}
-
-Result<void> ShardStoreManager::move_record(const std::string& old_group,
-                                            const std::string& new_group,
-                                            const MemoryRecord& updated_record) {
-    if (sanitize_group_name(old_group) == sanitize_group_name(new_group)) {
-        return put_record(new_group, updated_record);
-    }
-    if (auto r = put_record(new_group, updated_record); !r) return r;
-    auto rm = remove_record(old_group, updated_record.system.memory_id);
-    if (!rm) return Result<void>::error(rm.status, rm.error_message);
-    return Result<void>::success();
-}
-
-Result<std::vector<MemoryRecord>> ShardStoreManager::list_records(const std::string& storage_group,
-                                                                  const std::string& status_filter) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    // Jika file shard belum pernah dibuat, kembalikan list kosong tanpa membuat file kosong
-    const std::string fpath = shard_file_path(storage_group);
-    std::error_code ec;
-    if (!shards_.count(sanitize_group_name(storage_group)) && !std::filesystem::is_regular_file(fpath, ec)) {
-        return Result<std::vector<MemoryRecord>>::success({});
-    }
-
-    auto db_res = get_or_open_shard_locked(storage_group);
-    if (!db_res) return Result<std::vector<MemoryRecord>>::error(db_res.status, db_res.error_message);
-    sqlite3* db = db_res.value;
-
-    std::string sql =
-        "SELECT memory_id, node_id, template_id, storage_group, layer, lifecycle_status, "
-        "       supersede_depth, has_conflict, epistemic, metadata_json, llm_content_json, "
-        "       created_at, updated_at, last_reinforced_at "
-        "FROM memory_records";
-    if (!status_filter.empty()) sql += " WHERE lifecycle_status = ?";
-    sql += " ORDER BY node_id ASC;";
-
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
-        return Result<std::vector<MemoryRecord>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    if (!status_filter.empty()) {
-        sqlite3_bind_text(stmt, 1, status_filter.c_str(), static_cast<int>(status_filter.size()), SQLITE_TRANSIENT);
-    }
-
-    std::vector<MemoryRecord> out;
-    int rc = SQLITE_OK;
-    try {
-        while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
-            out.push_back(read_record_row(stmt));
-        }
-    } catch (const std::exception& e) {
-        sqlite3_finalize(stmt);
-        return Result<std::vector<MemoryRecord>>::error(MemoryStatus::ErrorStorageIo,
-                                                        std::string("JSON korup saat list_records: ") + e.what());
-    }
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) {
-        return Result<std::vector<MemoryRecord>>::error(MemoryStatus::ErrorStorageIo, sqlite3_errmsg(db));
-    }
-    return Result<std::vector<MemoryRecord>>::success(std::move(out));
-}
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/storage/shard_store_manager.hpp
-```
-#pragma once
-
-#include "memory/memory_config.hpp"
-#include "memory/memory_status.hpp"
-#include "memory/memory_types.hpp"
-
-#include <mutex>
-#include <string>
-#include <unordered_map>
-#include <vector>
-
-struct sqlite3;
-
-namespace simulacrum::memory {
-
-// Pengelola DB Konten Utama per Kelompok Jenis (<storage_dir>/shards/<group>.sqlite).
-// Membuka koneksi shard secara lazy dan menyimpan record 3 zona penuh secara aman.
-class ShardStoreManager {
-public:
-    ShardStoreManager() = default;
-    ~ShardStoreManager();
-
-    ShardStoreManager(const ShardStoreManager&) = delete;
-    ShardStoreManager& operator=(const ShardStoreManager&) = delete;
-
-    Result<void> open(const std::string& shards_dir, const MemoryConfig& cfg);
-    void         close();
-    bool         is_open() const noexcept { return open_; }
-
-    Result<void>         put_record(const std::string& storage_group, const MemoryRecord& record);
-    Result<MemoryRecord> get_record(const std::string& storage_group, const std::string& memory_id);
-    Result<bool>         remove_record(const std::string& storage_group, const std::string& memory_id);
-
-    // Update cepat field zona system tanpa menulis ulang JSON payload bila tidak berubah
-    Result<void>         update_system_fields(const std::string& storage_group,
-                                              const SystemFields& sys);
-
-    // Pindahkan record lintas shard (mis. saat overwrite() mengubah template ke storage_group lain)
-    Result<void>         move_record(const std::string& old_group,
-                                     const std::string& new_group,
-                                     const MemoryRecord& updated_record);
-
-    // Untuk rebuild_search_index() atau inspeksi isi shard
-    Result<std::vector<MemoryRecord>> list_records(const std::string& storage_group,
-                                                   const std::string& status_filter = "");
-
-    std::string shard_file_path(const std::string& storage_group) const;
-
-private:
-    static std::string sanitize_group_name(const std::string& group);
-    Result<sqlite3*>   get_or_open_shard_locked(const std::string& storage_group);
-
-    mutable std::mutex                      mutex_;
-    bool                                    open_ = false;
-    std::string                             shards_dir_;
-    MemoryConfig                            cfg_;
-    std::unordered_map<std::string, sqlite3*> shards_;
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/src/template/template_registry.cpp
-```
-#include "memory/template_registry.hpp"
-
-#include <algorithm>
-#include <cmath>
-#include <filesystem>
-#include <fstream>
-#include <set>
-#include <sstream>
-#include <stdexcept>
-
-namespace simulacrum::memory {
-
-const char* field_type_name(FieldType t) {
-    switch (t) {
-        case FieldType::String:      return "string";
-        case FieldType::Int:         return "int";
-        case FieldType::Float:       return "float";
-        case FieldType::Bool:        return "bool";
-        case FieldType::Enum:        return "enum";
-        case FieldType::StringArray: return "string_array";
-        case FieldType::IntArray:    return "int_array";
-        case FieldType::Object:      return "object";
-    }
-    return "string";
-}
-
-bool parse_field_type(const std::string& s, FieldType& out) {
-    if (s == "string")       { out = FieldType::String;      return true; }
-    if (s == "int")          { out = FieldType::Int;         return true; }
-    if (s == "float")        { out = FieldType::Float;       return true; }
-    if (s == "bool")         { out = FieldType::Bool;        return true; }
-    if (s == "enum")         { out = FieldType::Enum;        return true; }
-    if (s == "string_array") { out = FieldType::StringArray; return true; }
-    if (s == "int_array")    { out = FieldType::IntArray;    return true; }
-    if (s == "object")       { out = FieldType::Object;      return true; }
-    return false;
-}
-
-namespace {
-
-bool is_valid_json_int(const Json& v) {
-    return (v.is_number_integer() || v.is_number_unsigned()) && !v.is_boolean();
-}
-
-bool is_valid_json_number(const Json& v) {
-    return v.is_number() && !v.is_boolean();
-}
-
-bool validate_value_against_spec(const FieldSpec& spec, const Json& val,
-                                 const std::string& path, std::string& err_out);
-
-FieldSpec parse_or_merge_field_spec(const FieldSpec* base, const Json& j,
-                                    const std::string& path) {
-    if (!j.is_object()) {
-        throw std::runtime_error("Field spec '" + path + "' harus JSON object");
-    }
-
-    FieldSpec spec = base ? *base : FieldSpec{};
-
-    if (j.contains("type")) {
-        FieldType parsed = FieldType::String;
-        if (!j["type"].is_string() || !parse_field_type(j["type"].get<std::string>(), parsed)) {
-            throw std::runtime_error("Field '" + path + "': type tidak dikenal");
-        }
-        if (base && parsed != base->type) {
-            throw std::runtime_error("Field '" + path + "': child tidak boleh mengubah type '" +
-                                     field_type_name(base->type) + "' menjadi '" +
-                                     field_type_name(parsed) + "'");
-        }
-        spec.type = parsed;
-    } else if (!base) {
-        throw std::runtime_error("Field baru '" + path + "' wajib menyertakan 'type'");
-    }
-
-    if (j.contains("required")) {
-        spec.required = j["required"].get<bool>();
-        // An explicit required=true overrides an inherited default: the caller must
-        // supply the field. Otherwise a parent default silently satisfies it.
-        if (spec.required && base && base->has_default && !j.contains("default")) {
-            spec.has_default   = false;
-            spec.default_value = nullptr;
-        }
-    }
-    if (j.contains("nullable")) spec.nullable = j["nullable"].get<bool>();
-
-    if (j.contains("values")) {
-        if (!j["values"].is_array() || j["values"].empty()) {
-            throw std::runtime_error("Field '" + path + "': 'values' harus array string non-empty");
-        }
-        spec.enum_values.clear();
-        for (const auto& ev : j["values"]) {
-            spec.enum_values.push_back(ev.get<std::string>());
-        }
-    }
-    if (spec.type == FieldType::Enum && spec.enum_values.empty()) {
-        throw std::runtime_error("Field enum '" + path + "' wajib memiliki 'values'");
-    }
-
-    if (j.contains("min_length")) spec.min_length = j["min_length"].get<size_t>();
-    if (j.contains("max_length")) spec.max_length = j["max_length"].get<size_t>();
-    if (j.contains("min"))        spec.min_number = j["min"].get<double>();
-    if (j.contains("max"))        spec.max_number = j["max"].get<double>();
-
-    if (j.contains("properties")) {
-        if (spec.type != FieldType::Object) {
-            throw std::runtime_error("Field '" + path + "': 'properties' hanya valid untuk type='object'");
-        }
-        if (!j["properties"].is_object()) {
-            throw std::runtime_error("Field '" + path + "': 'properties' harus JSON object");
-        }
-        for (auto it = j["properties"].begin(); it != j["properties"].end(); ++it) {
-            auto base_it = spec.properties.find(it.key());
-            const FieldSpec* sub_base = (base_it != spec.properties.end()) ? &base_it->second : nullptr;
-            spec.properties[it.key()] =
-                parse_or_merge_field_spec(sub_base, it.value(), path + "." + it.key());
-        }
-    }
-
-    if (j.contains("default")) {
-        spec.has_default   = true;
-        spec.default_value = j["default"];
-    }
-
-    if (spec.has_default) {
-        std::string verr;
-        if (!validate_value_against_spec(spec, spec.default_value, path + ".default", verr)) {
-            throw std::runtime_error("Nilai default tidak valid pada '" + path + "': " + verr);
-        }
-    }
-
-    return spec;
-}
-
-bool validate_value_against_spec(const FieldSpec& spec, const Json& val,
-                                 const std::string& path, std::string& err_out) {
-    if (val.is_null()) {
-        if (spec.nullable) return true;
-        err_out = path + " tidak boleh null";
-        return false;
-    }
-
-    switch (spec.type) {
-        case FieldType::String:
-            if (!val.is_string()) { err_out = path + " harus string"; return false; }
-            {
-                const auto& s = val.get_ref<const std::string&>();
-                if (spec.min_length && s.size() < *spec.min_length) {
-                    err_out = path + " panjang kurang dari min_length";
-                    return false;
-                }
-                if (spec.max_length && s.size() > *spec.max_length) {
-                    err_out = path + " panjang melebihi max_length";
-                    return false;
-                }
-            }
-            return true;
-
-        case FieldType::Int:
-            if (!is_valid_json_int(val)) { err_out = path + " harus integer"; return false; }
-            {
-                const double n = val.get<double>();
-                if (spec.min_number && n < *spec.min_number) { err_out = path + " < min"; return false; }
-                if (spec.max_number && n > *spec.max_number) { err_out = path + " > max"; return false; }
-            }
-            return true;
-
-        case FieldType::Float:
-            if (!is_valid_json_number(val)) { err_out = path + " harus number"; return false; }
-            {
-                const double n = val.get<double>();
-                if (!std::isfinite(n)) { err_out = path + " harus finite"; return false; }
-                if (spec.min_number && n < *spec.min_number) { err_out = path + " < min"; return false; }
-                if (spec.max_number && n > *spec.max_number) { err_out = path + " > max"; return false; }
-            }
-            return true;
-
-        case FieldType::Bool:
-            if (!val.is_boolean()) { err_out = path + " harus boolean"; return false; }
-            return true;
-
-        case FieldType::Enum:
-            if (!val.is_string()) { err_out = path + " harus string enum"; return false; }
-            {
-                const auto& s = val.get_ref<const std::string&>();
-                if (std::find(spec.enum_values.begin(), spec.enum_values.end(), s) ==
-                    spec.enum_values.end()) {
-                    err_out = path + " nilai '" + s + "' bukan anggota enum yang valid";
-                    return false;
-                }
-            }
-            return true;
-
-        case FieldType::StringArray:
-            if (!val.is_array()) { err_out = path + " harus array string"; return false; }
-            if (spec.min_length && val.size() < *spec.min_length) {
-                err_out = path + " jumlah elemen < min_length";
-                return false;
-            }
-            if (spec.max_length && val.size() > *spec.max_length) {
-                err_out = path + " jumlah elemen > max_length";
-                return false;
-            }
-            for (const auto& item : val) {
-                if (!item.is_string()) { err_out = path + " semua elemen harus string"; return false; }
-            }
-            return true;
-
-        case FieldType::IntArray:
-            if (!val.is_array()) { err_out = path + " harus array integer"; return false; }
-            for (const auto& item : val) {
-                if (!is_valid_json_int(item)) { err_out = path + " semua elemen harus integer"; return false; }
-            }
-            return true;
-
-        case FieldType::Object:
-            if (!val.is_object()) { err_out = path + " harus object"; return false; }
-            for (const auto& [pk, pspec] : spec.properties) {
-                auto it = val.find(pk);
-                if (it == val.end()) {
-                    if (pspec.required && !pspec.has_default) {
-                        err_out = path + "." + pk + " wajib diisi";
-                        return false;
-                    }
-                    continue;
-                }
-                if (!validate_value_against_spec(pspec, *it, path + "." + pk, err_out)) {
-                    return false;
-                }
-            }
-            return true;
-    }
-    return false;
-}
-
-bool materialize_object(const std::map<std::string, FieldSpec>& specs,
-                        const Json& input_obj,
-                        bool allow_extra,
-                        const std::string& prefix,
-                        Json& out_obj,
-                        std::string& err_out) {
-    if (!input_obj.is_object()) {
-        err_out = prefix + " harus berupa JSON object";
-        return false;
-    }
-
-    out_obj = Json::object();
-
-    // Cek extra fields
-    if (!allow_extra) {
-        for (auto it = input_obj.begin(); it != input_obj.end(); ++it) {
-            if (specs.find(it.key()) == specs.end()) {
-                err_out = "Field tidak dikenal '" + prefix + "." + it.key() +
-                          "' (allow_extra_fields=false)";
-                return false;
-            }
-        }
-    } else {
-        for (auto it = input_obj.begin(); it != input_obj.end(); ++it) {
-            if (specs.find(it.key()) == specs.end()) {
-                out_obj[it.key()] = it.value();
-            }
-        }
-    }
-
-    for (const auto& [key, spec] : specs) {
-        const std::string fpath = prefix + "." + key;
-        auto it = input_obj.find(key);
-        Json val;
-        if (it != input_obj.end()) {
-            val = *it;
-        } else if (spec.has_default) {
-            val = spec.default_value;
-        } else if (spec.required) {
-            err_out = "Field wajib '" + fpath + "' tidak diisi dan tidak memiliki default";
-            return false;
-        } else {
-            continue;
-        }
-
-        // Rekursif materialisasi default untuk object bersarang
-        if (spec.type == FieldType::Object && val.is_object() && !spec.properties.empty()) {
-            Json sub_out;
-            if (!materialize_object(spec.properties, val, allow_extra, fpath, sub_out, err_out)) {
-                return false;
-            }
-            val = std::move(sub_out);
-        }
-
-        if (!validate_value_against_spec(spec, val, fpath, err_out)) {
-            return false;
-        }
-        out_obj[key] = std::move(val);
-    }
-    return true;
-}
-
-void fill_missing_defaults_recursive(const std::map<std::string, FieldSpec>& specs, Json& target) {
-    if (!target.is_object()) target = Json::object();
-    for (const auto& [key, spec] : specs) {
-        auto it = target.find(key);
-        if (it == target.end()) {
-            if (spec.has_default) target[key] = spec.default_value;
-        } else if (spec.type == FieldType::Object && it->is_object() && !spec.properties.empty()) {
-            fill_missing_defaults_recursive(spec.properties, *it);
-        }
-    }
-}
-
-std::vector<std::string> split_dot_path(const std::string& path) {
-    std::vector<std::string> parts;
-    size_t start = 0;
-    while (start <= path.size()) {
-        size_t dot = path.find('.', start);
-        if (dot == std::string::npos) {
-            parts.push_back(path.substr(start));
-            break;
-        }
-        parts.push_back(path.substr(start, dot - start));
-        start = dot + 1;
-    }
-    return parts;
-}
-
-bool field_path_exists(const CompiledTemplate& tpl, const std::string& dot_path) {
-    auto parts = split_dot_path(dot_path);
-    if (parts.size() < 2) return false;
-
-    const std::map<std::string, FieldSpec>* cur = nullptr;
-    if (parts[0] == "metadata")         cur = &tpl.metadata_fields;
-    else if (parts[0] == "llm_content") cur = &tpl.llm_content_fields;
-    else return false;
-
-    for (size_t i = 1; i < parts.size(); ++i) {
-        auto it = cur->find(parts[i]);
-        if (it == cur->end()) return false;
-        if (i + 1 < parts.size()) {
-            if (it->second.type != FieldType::Object) return false;
-            cur = &it->second.properties;
-        }
-    }
-    return true;
-}
-
-const Json* resolve_record_path(const MemoryRecord& rec, const std::string& dot_path) {
-    auto parts = split_dot_path(dot_path);
-    if (parts.size() < 2) return nullptr;
-
-    const Json* cur = nullptr;
-    if (parts[0] == "metadata")         cur = &rec.metadata;
-    else if (parts[0] == "llm_content") cur = &rec.llm_content;
-    else return nullptr;
-
-    for (size_t i = 1; i < parts.size(); ++i) {
-        if (!cur || !cur->is_object()) return nullptr;
-        auto it = cur->find(parts[i]);
-        if (it == cur->end()) return nullptr;
-        cur = &(*it);
-    }
-    return cur;
-}
-
-std::string json_scalar_to_string(const Json& v) {
-    if (v.is_null())    return "";
-    if (v.is_string())  return v.get<std::string>();
-    if (v.is_boolean()) return v.get<bool>() ? "true" : "false";
-    if (v.is_number())  return v.dump();
-    if (v.is_array()) {
-        std::string out;
-        for (size_t i = 0; i < v.size(); ++i) {
-            if (i > 0) out += " ";
-            out += json_scalar_to_string(v[i]);
-        }
-        return out;
-    }
-    return v.dump();
-}
-
-void merge_policy(MemorySystemPolicy& dst, const Json& jp, const std::string& tid) {
-    if (!jp.is_object()) {
-        throw std::runtime_error("Template '" + tid + "': memory_system harus object");
-    }
-    if (jp.contains("layer")) {
-        MemoryLayer l = MemoryLayer::Surface;
-        if (!jp["layer"].is_string() || !parse_layer(jp["layer"].get<std::string>(), l)) {
-            throw std::runtime_error("Template '" + tid + "': memory_system.layer tidak valid");
-        }
-        dst.layer = l;
-    }
-    if (jp.contains("searchable"))         dst.searchable = jp["searchable"].get<bool>();
-    if (jp.contains("id_prefix"))          dst.id_prefix = jp["id_prefix"].get<std::string>();
-    if (jp.contains("storage_group"))      dst.storage_group = jp["storage_group"].get<std::string>();
-    if (jp.contains("epistemic_enabled"))  dst.epistemic_enabled = jp["epistemic_enabled"].get<bool>();
-    if (jp.contains("allow_extra_fields")) dst.allow_extra_fields = jp["allow_extra_fields"].get<bool>();
-
-    if (jp.contains("default_epistemic")) {
-        EpistemicLevel ep = EpistemicLevel::None;
-        if (!jp["default_epistemic"].is_string() ||
-            !parse_epistemic(jp["default_epistemic"].get<std::string>(), ep)) {
-            throw std::runtime_error("Template '" + tid + "': default_epistemic tidak valid");
-        }
-        dst.default_epistemic = ep;
-    }
-    if (jp.contains("allowed_statuses")) {
-        if (!jp["allowed_statuses"].is_array() || jp["allowed_statuses"].empty()) {
-            throw std::runtime_error("Template '" + tid + "': allowed_statuses harus array non-empty");
-        }
-        dst.allowed_statuses.clear();
-        for (const auto& s : jp["allowed_statuses"]) {
-            dst.allowed_statuses.push_back(s.get<std::string>());
-        }
-    }
-    if (jp.contains("default_status")) {
-        dst.default_status = jp["default_status"].get<std::string>();
-    }
-    if (jp.contains("embed_fields")) {
-        if (!jp["embed_fields"].is_array()) {
-            throw std::runtime_error("Template '" + tid + "': embed_fields harus array");
-        }
-        dst.embed_fields.clear();
-        for (const auto& f : jp["embed_fields"]) {
-            dst.embed_fields.push_back(f.get<std::string>());
-        }
-    }
-    if (jp.contains("search_index_fields")) {
-        if (!jp["search_index_fields"].is_array()) {
-            throw std::runtime_error("Template '" + tid + "': search_index_fields harus array");
-        }
-        bool incremental = false;
-        std::vector<std::string> items;
-        for (const auto& f : jp["search_index_fields"]) {
-            std::string s = f.get<std::string>();
-            if (!s.empty() && s[0] == '+') incremental = true;
-            items.push_back(std::move(s));
-        }
-        if (incremental) {
-            for (const auto& s : items) {
-                std::string clean = (!s.empty() && s[0] == '+') ? s.substr(1) : s;
-                if (std::find(dst.search_index_fields.begin(), dst.search_index_fields.end(), clean) ==
-                    dst.search_index_fields.end()) {
-                    dst.search_index_fields.push_back(std::move(clean));
-                }
-            }
-        } else {
-            dst.search_index_fields = std::move(items);
-        }
-    }
-}
-
-void merge_render(RenderSpec& dst, const Json& jr, const std::string& tid) {
-    if (!jr.is_object()) {
-        throw std::runtime_error("Template '" + tid + "': render harus object");
-    }
-    if (jr.contains("item"))           dst.item_template = jr["item"].get<std::string>();
-    if (jr.contains("conflict_badge")) dst.conflict_badge = jr["conflict_badge"].get<std::string>();
-    if (jr.contains("epistemic_labels") && jr["epistemic_labels"].is_object()) {
-        for (auto it = jr["epistemic_labels"].begin(); it != jr["epistemic_labels"].end(); ++it) {
-            dst.epistemic_labels[it.key()] = it.value().get<std::string>();
-        }
-    }
-}
-
-} // namespace
-
-void TemplateRegistry::clear() {
-    raw_templates_.clear();
-    compiled_templates_.clear();
-    compiled_ = false;
-}
-
-Result<void> TemplateRegistry::add_definitions_from_json(const std::string& json_text) {
-    try {
-        Json j = Json::parse(json_text);
-        if (!j.is_object() || !j.contains("templates") || !j["templates"].is_object()) {
-            return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                       "File template JSON wajib berisi object 'templates'");
-        }
-        const int version = j.value("version", 1);
-        if (version != 1) {
-            return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                       "Versi skema template tidak didukung: " + std::to_string(version));
-        }
-
-        const auto& tmap = j["templates"];
-        for (auto it = tmap.begin(); it != tmap.end(); ++it) {
-            const std::string tid = it.key();
-            if (tid.empty() || !it.value().is_object()) {
-                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                           "Definisi template tidak valid untuk key '" + tid + "'");
-            }
-            if (raw_templates_.count(tid)) {
-                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                           "Template duplikat: '" + tid + "'");
-            }
-            // Tolak percobaan mendefinisikan blok 'system' di dalam 'fields'
-            if (it.value().contains("fields") && it.value()["fields"].is_object() &&
-                it.value()["fields"].contains("system")) {
-                return Result<void>::error(
-                    MemoryStatus::ErrorTemplateInvalid,
-                    "Template '" + tid + "': zona 'system' terkunci oleh engine dan tidak boleh didefinisikan di 'fields'");
-            }
-
-            RawTemplate rt;
-            rt.id          = tid;
-            rt.extends_id  = it.value().value("extends", "");
-            rt.is_abstract = it.value().value("abstract", false);
-            rt.raw_json    = it.value();
-            raw_templates_.emplace(tid, std::move(rt));
-        }
-
-        compiled_ = false;
-        return Result<void>::success();
-    } catch (const std::exception& e) {
-        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid, e.what());
-    }
-}
-
-Result<void> TemplateRegistry::add_definitions_from_file(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                   "Tidak dapat membuka file template: " + path);
-    }
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return add_definitions_from_json(ss.str());
-}
-
-Result<void> TemplateRegistry::add_definitions_from_directory(const std::string& dir_path) {
-    std::error_code ec;
-    if (!std::filesystem::is_directory(dir_path, ec)) {
-        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                   "Direktori template tidak ditemukan: " + dir_path);
-    }
-    std::vector<std::filesystem::path> files;
-    for (const auto& entry : std::filesystem::directory_iterator(dir_path, ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".json") {
-            files.push_back(entry.path());
-        }
-    }
-    std::sort(files.begin(), files.end());
-    for (const auto& file : files) {
-        if (auto r = add_definitions_from_file(file.string()); !r) return r;
-    }
-    return Result<void>::success();
-}
-
-Result<void> TemplateRegistry::load_builtin_lam_v2() {
-    clear();
-    if (auto r = add_definitions_from_json(builtin_lam_v2_json()); !r) return r;
-    return compile();
-}
-
-Result<void> TemplateRegistry::compile() {
-    if (raw_templates_.empty()) {
-        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                   "Tidak ada definisi template yang dimuat");
-    }
-
-    try {
-        // 1. Validasi referensi parent & topological sort (anti-siklus)
-        std::map<std::string, int> indeg;
-        std::map<std::string, std::vector<std::string>> children;
-        for (const auto& [id, rt] : raw_templates_) {
-            indeg[id] = 0;
-        }
-        for (const auto& [id, rt] : raw_templates_) {
-            if (rt.extends_id.empty()) continue;
-            if (rt.extends_id == id) {
-                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                           "Template '" + id + "' tidak boleh mewarisi dirinya sendiri");
-            }
-            if (!raw_templates_.count(rt.extends_id)) {
-                return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                           "Template '" + id + "' mereferensikan parent tidak dikenal: '" +
-                                           rt.extends_id + "'");
-            }
-            children[rt.extends_id].push_back(id);
-            ++indeg[id];
-        }
-
-        std::set<std::string> ready;
-        for (const auto& [id, d] : indeg) {
-            if (d == 0) ready.insert(id);
-        }
-
-        std::vector<std::string> order;
-        order.reserve(raw_templates_.size());
-        while (!ready.empty()) {
-            std::string cur = *ready.begin();
-            ready.erase(ready.begin());
-            order.push_back(cur);
-            for (const auto& ch : children[cur]) {
-                if (--indeg[ch] == 0) ready.insert(ch);
-            }
-        }
-
-        if (order.size() != raw_templates_.size()) {
-            return Result<void>::error(MemoryStatus::ErrorTemplateInvalid,
-                                       "Terdeteksi siklus pewarisan (extends) pada definisi template");
-        }
-
-        // 2. Kompilasi berurutan dari Parent ke Child
-        std::map<std::string, CompiledTemplate> next_compiled;
-        for (const auto& id : order) {
-            const auto& rt = raw_templates_.at(id);
-            CompiledTemplate ct;
-            if (!rt.extends_id.empty()) {
-                ct = next_compiled.at(rt.extends_id);
-            }
-            ct.template_id = id;
-            ct.parent_id   = rt.extends_id;
-            ct.is_abstract = rt.is_abstract;
-
-            if (rt.raw_json.contains("memory_system")) {
-                merge_policy(ct.policy, rt.raw_json["memory_system"], id);
-            }
-
-            if (rt.raw_json.contains("fields")) {
-                const auto& jf = rt.raw_json["fields"];
-                if (!jf.is_object()) {
-                    throw std::runtime_error("Template '" + id + "': fields harus object");
-                }
-                for (auto it = jf.begin(); it != jf.end(); ++it) {
-                    if (it.key() != "metadata" && it.key() != "llm_content") {
-                        throw std::runtime_error("Template '" + id + "': zona field tidak diizinkan '" +
-                                                 it.key() + "' (hanya 'metadata' dan 'llm_content')");
-                    }
-                }
-                if (jf.contains("metadata") && jf["metadata"].is_object()) {
-                    for (auto it = jf["metadata"].begin(); it != jf["metadata"].end(); ++it) {
-                        auto base_it = ct.metadata_fields.find(it.key());
-                        const FieldSpec* base = (base_it != ct.metadata_fields.end()) ? &base_it->second : nullptr;
-                        ct.metadata_fields[it.key()] =
-                            parse_or_merge_field_spec(base, it.value(), id + ".metadata." + it.key());
-                    }
-                }
-                if (jf.contains("llm_content") && jf["llm_content"].is_object()) {
-                    for (auto it = jf["llm_content"].begin(); it != jf["llm_content"].end(); ++it) {
-                        auto base_it = ct.llm_content_fields.find(it.key());
-                        const FieldSpec* base = (base_it != ct.llm_content_fields.end()) ? &base_it->second : nullptr;
-                        ct.llm_content_fields[it.key()] =
-                            parse_or_merge_field_spec(base, it.value(), id + ".llm_content." + it.key());
-                    }
-                }
-            }
-
-            if (rt.raw_json.contains("render")) {
-                merge_render(ct.render, rt.raw_json["render"], id);
-            }
-
-            // Validasi final untuk template konkret (non-abstract)
-            if (!ct.is_abstract) {
-                if (ct.policy.storage_group.empty()) {
-                    throw std::runtime_error("Template '" + id + "': storage_group wajib diisi");
-                }
-                if (ct.policy.id_prefix.empty()) {
-                    throw std::runtime_error("Template '" + id + "': id_prefix wajib diisi");
-                }
-                if (std::find(ct.policy.allowed_statuses.begin(), ct.policy.allowed_statuses.end(),
-                              ct.policy.default_status) == ct.policy.allowed_statuses.end()) {
-                    throw std::runtime_error("Template '" + id + "': default_status '" +
-                                             ct.policy.default_status + "' tidak ada di allowed_statuses");
-                }
-                if (ct.policy.searchable && ct.policy.embed_fields.empty()) {
-                    throw std::runtime_error("Template '" + id + "': searchable=true wajib memiliki embed_fields");
-                }
-                for (const auto& ef : ct.policy.embed_fields) {
-                    if (!field_path_exists(ct, ef)) {
-                        throw std::runtime_error("Template '" + id + "': embed_field tidak ditemukan: '" + ef + "'");
-                    }
-                }
-                for (const auto& sf : ct.policy.search_index_fields) {
-                    if (!field_path_exists(ct, sf)) {
-                        throw std::runtime_error("Template '" + id + "': search_index_field tidak ditemukan: '" + sf + "'");
-                    }
-                }
-            }
-
-            next_compiled.emplace(id, std::move(ct));
-        }
-
-        compiled_templates_ = std::move(next_compiled);
-        compiled_           = true;
-        return Result<void>::success();
-    } catch (const std::exception& e) {
-        return Result<void>::error(MemoryStatus::ErrorTemplateInvalid, e.what());
-    }
-}
-
-const CompiledTemplate* TemplateRegistry::find(const std::string& template_id) const {
-    auto it = compiled_templates_.find(template_id);
-    return it != compiled_templates_.end() ? &it->second : nullptr;
-}
-
-std::vector<std::string> TemplateRegistry::template_ids() const {
-    std::vector<std::string> out;
-    out.reserve(compiled_templates_.size());
-    for (const auto& [k, _] : compiled_templates_) out.push_back(k);
-    return out;
-}
-
-std::vector<std::string> TemplateRegistry::searchable_storage_groups() const {
-    std::set<std::string> groups;
-    for (const auto& [_, ct] : compiled_templates_) {
-        if (!ct.is_abstract && ct.policy.searchable) {
-            groups.insert(ct.policy.storage_group);
-        }
-    }
-    return {groups.begin(), groups.end()};
-}
-
-std::vector<std::string> TemplateRegistry::all_storage_groups() const {
-    std::set<std::string> groups;
-    for (const auto& [_, ct] : compiled_templates_) {
-        if (!ct.is_abstract) groups.insert(ct.policy.storage_group);
-    }
-    return {groups.begin(), groups.end()};
-}
-
-Result<MaterializedInput> TemplateRegistry::materialize_and_validate(
-        const std::string& template_id,
-        const Json& input_payload) const {
-    if (!compiled_) {
-        return Result<MaterializedInput>::error(MemoryStatus::ErrorTemplateInvalid,
-                                                "TemplateRegistry belum di-compile()");
-    }
-    const auto* tpl = find(template_id);
-    if (!tpl) {
-        return Result<MaterializedInput>::error(MemoryStatus::ErrorTemplateNotFound,
-                                                "Template tidak ditemukan: '" + template_id + "'");
-    }
-    if (tpl->is_abstract) {
-        return Result<MaterializedInput>::error(MemoryStatus::ErrorTemplateAbstract,
-                                                "Template abstract '" + template_id + "' tidak dapat diinstansiasi");
-    }
-    if (!input_payload.is_object()) {
-        return Result<MaterializedInput>::error(MemoryStatus::ErrorValidationFailed,
-                                                "Payload input harus JSON object");
-    }
-    if (input_payload.contains("system")) {
-        return Result<MaterializedInput>::error(
-            MemoryStatus::ErrorValidationFailed,
-            "Input dilarang menyertakan zona 'system' (zona 'system' dikelola eksklusif oleh engine)");
-    }
-
-    const Json meta_in = input_payload.contains("metadata") ? input_payload["metadata"] : Json::object();
-    const Json llm_in  = input_payload.contains("llm_content") ? input_payload["llm_content"] : Json::object();
-
-    MaterializedInput out;
-    std::string err;
-    if (!materialize_object(tpl->metadata_fields, meta_in, tpl->policy.allow_extra_fields,
-                            "metadata", out.metadata, err)) {
-        return Result<MaterializedInput>::error(MemoryStatus::ErrorValidationFailed, std::move(err));
-    }
-    if (!materialize_object(tpl->llm_content_fields, llm_in, tpl->policy.allow_extra_fields,
-                            "llm_content", out.llm_content, err)) {
-        return Result<MaterializedInput>::error(MemoryStatus::ErrorValidationFailed, std::move(err));
-    }
-
-    if (tpl->policy.epistemic_enabled) {
-        out.resolved_epistemic = tpl->policy.default_epistemic;
-        if (input_payload.contains("epistemic") && !input_payload["epistemic"].is_null()) {
-            if (!input_payload["epistemic"].is_string() ||
-                !parse_epistemic(input_payload["epistemic"].get<std::string>(), out.resolved_epistemic) ||
-                out.resolved_epistemic == EpistemicLevel::None) {
-                return Result<MaterializedInput>::error(
-                    MemoryStatus::ErrorValidationFailed,
-                    "epistemic harus 'user_fact', 'observation', atau 'hypothesis'");
-            }
-        }
-    } else {
-        out.resolved_epistemic = EpistemicLevel::None;
-    }
-
-    return Result<MaterializedInput>::success(std::move(out));
-}
-
-void TemplateRegistry::apply_missing_defaults(const std::string& template_id,
-                                              MemoryRecord& record) const {
-    const auto* tpl = find(template_id);
-    if (!tpl) return;
-    fill_missing_defaults_recursive(tpl->metadata_fields, record.metadata);
-    fill_missing_defaults_recursive(tpl->llm_content_fields, record.llm_content);
-}
-
-std::string TemplateRegistry::extract_embed_text(const std::string& template_id,
-                                                 const MemoryRecord& record) const {
-    const auto* tpl = find(template_id);
-    if (!tpl) return {};
-    std::string combined;
-    for (const auto& path : tpl->policy.embed_fields) {
-        const Json* val = resolve_record_path(record, path);
-        if (!val || val->is_null()) continue;
-        std::string part = json_scalar_to_string(*val);
-        if (part.empty()) continue;
-        if (!combined.empty()) combined += "\n";
-        combined += part;
-    }
-    return combined;
-}
-
-std::unordered_map<std::string, std::string> TemplateRegistry::extract_search_metadata(
-        const std::string& template_id,
-        const MemoryRecord& record) const {
-    std::unordered_map<std::string, std::string> out;
-    out["template_id"]      = record.system.template_id;
-    out["storage_group"]    = record.system.storage_group;
-    out["lifecycle_status"] = record.system.lifecycle_status;
-    out["has_conflict"]     = record.system.has_conflict ? "1" : "0";
-    if (record.system.epistemic != EpistemicLevel::None) {
-        out["epistemic"] = epistemic_name(record.system.epistemic);
-    }
-
-    const auto* tpl = find(template_id);
-    if (!tpl) return out;
-    for (const auto& path : tpl->policy.search_index_fields) {
-        const Json* val = resolve_record_path(record, path);
-        if (!val || val->is_null()) continue;
-        out[path] = json_scalar_to_string(*val);
-    }
-    return out;
-}
-
-std::string TemplateRegistry::render_record(const MemoryRecord& record) const {
-    const auto* tpl = find(record.system.template_id);
-    if (!tpl || tpl->render.item_template.empty()) {
-        return record.llm_content.dump();
-    }
-
-    const std::string& fmt = tpl->render.item_template;
-    std::string out;
-    out.reserve(fmt.size() + 128);
-
-    size_t i = 0;
-    while (i < fmt.size()) {
-        if (fmt[i] == '{') {
-            size_t close = fmt.find('}', i + 1);
-            if (close != std::string::npos) {
-                const std::string expr = fmt.substr(i + 1, close - i - 1);
-                const size_t bar = expr.find('|');
-                const std::string path = (bar == std::string::npos) ? expr : expr.substr(0, bar);
-                const std::string mod  = (bar == std::string::npos) ? ""   : expr.substr(bar + 1);
-
-                std::string replacement;
-                if (path == "system.epistemic_label") {
-                    const std::string ename = epistemic_name(record.system.epistemic);
-                    auto lit = tpl->render.epistemic_labels.find(ename);
-                    replacement = (lit != tpl->render.epistemic_labels.end()) ? lit->second : ename;
-                } else if (path == "system.conflict_badge") {
-                    replacement = record.system.has_conflict ? tpl->render.conflict_badge : "";
-                } else if (path == "system.memory_id") {
-                    replacement = record.system.memory_id;
-                } else if (path == "system.lifecycle_status") {
-                    replacement = record.system.lifecycle_status;
-                } else if (const Json* v = resolve_record_path(record, path)) {
-                    if (!v->is_null()) {
-                        if (v->is_array() && mod.rfind("bullet:", 0) == 0) {
-                            const std::string prefix = mod.substr(7);
-                            for (size_t idx = 0; idx < v->size(); ++idx) {
-                                if (idx > 0) replacement += "\n";
-                                replacement += prefix + json_scalar_to_string((*v)[idx]);
-                            }
-                        } else if (v->is_array() && mod.rfind("join:", 0) == 0) {
-                            const std::string sep = mod.substr(5);
-                            for (size_t idx = 0; idx < v->size(); ++idx) {
-                                if (idx > 0) replacement += sep;
-                                replacement += json_scalar_to_string((*v)[idx]);
-                            }
-                        } else {
-                            replacement = json_scalar_to_string(*v);
-                        }
-                    }
-                }
-                out += replacement;
-                i = close + 1;
-                continue;
-            }
-        }
-        out.push_back(fmt[i]);
-        ++i;
-    }
-    return out;
-}
-
-std::string TemplateRegistry::builtin_lam_v2_json() {
-    return R"JSON({
-  "version": 1,
-  "templates": {
-    "memory.root": {
-      "abstract": true,
-      "memory_system": {
-        "layer": "surface",
-        "searchable": true,
-        "id_prefix": "M-",
-        "storage_group": "general",
-        "allowed_statuses": ["active", "superseded", "archived"],
-        "default_status": "active",
-        "epistemic_enabled": true,
-        "default_epistemic": "observation",
-        "allow_extra_fields": false,
-        "embed_fields": [],
-        "search_index_fields": ["metadata.topic_id"]
-      },
-      "fields": {
-        "metadata": {
-          "topic_id": { "type": "string", "default": "" }
-        },
-        "llm_content": {
-          "topic_label": { "type": "string", "default": "Global" }
-        }
-      }
-    },
-
-    "atomic": {
-      "extends": "memory.root",
-      "abstract": true,
-      "memory_system": {
-        "layer": "surface",
-        "searchable": true,
-        "id_prefix": "M-",
-        "embed_fields": ["llm_content.text"],
-        "search_index_fields": ["+metadata.scope", "+metadata.domain"]
-      },
-      "fields": {
-        "metadata": {
-          "scope":                  { "type": "enum", "values": ["global", "topic"], "default": "topic", "required": true },
-          "domain":                 { "type": "string", "default": "Umum" },
-          "entities":               { "type": "string_array", "default": [] },
-          "priority_marked":        { "type": "bool", "default": false },
-          "origin_episode_id":      { "type": "string", "default": "" },
-          "supporting_episode_ids": { "type": "string_array", "default": [] },
-          "doc_ref": {
-            "type": "object",
-            "nullable": true,
-            "properties": {
-              "document_id": { "type": "string", "required": true },
-              "section_id":  { "type": "string", "required": true }
-            }
-          }
-        },
-        "llm_content": {
-          "kind_label":  { "type": "string", "default": "Memori" },
-          "source_hint": { "type": "string", "nullable": true },
-          "text":        { "type": "string", "required": true, "min_length": 1 }
-        }
-      },
-      "render": {
-        "item": "- [{llm_content.kind_label} | {llm_content.topic_label} | {system.epistemic_label}{system.conflict_badge}] {llm_content.text}"
-      }
-    },
-
-    "atomic.decision": {
-      "extends": "atomic",
-      "memory_system": { "storage_group": "decision", "default_epistemic": "user_fact" },
-      "fields": {
-        "metadata":    { "topic_id":   { "required": true } },
-        "llm_content": { "kind_label": { "default": "Keputusan" } }
-      }
-    },
-
-    "atomic.preference": {
-      "extends": "atomic",
-      "memory_system": { "storage_group": "preference", "default_epistemic": "user_fact" },
-      "fields": {
-        "metadata":    { "scope":      { "default": "global" } },
-        "llm_content": { "kind_label": { "default": "Preferensi" } }
-      }
-    },
-
-    "atomic.fact": {
-      "extends": "atomic",
-      "memory_system": { "storage_group": "fact", "default_epistemic": "user_fact" },
-      "fields": {
-        "llm_content": { "kind_label": { "default": "Fakta" } }
-      }
-    },
-
-    "atomic.state": {
-      "extends": "atomic",
-      "memory_system": { "storage_group": "state", "default_epistemic": "observation" },
-      "fields": {
-        "llm_content": { "kind_label": { "default": "Status" } }
-      }
-    },
-
-    "atomic.procedure": {
-      "extends": "atomic",
-      "memory_system": { "storage_group": "procedure", "default_epistemic": "observation" },
-      "fields": {
-        "llm_content": { "kind_label": { "default": "Prosedur" } }
-      }
-    },
-
-    "atomic.doc_anchor": {
-      "extends": "atomic",
-      "memory_system": {
-        "storage_group": "doc_anchor",
-        "default_epistemic": "observation",
-        "embed_fields": ["llm_content.text", "llm_content.source_hint"]
-      },
-      "fields": {
-        "metadata":    { "doc_ref":     { "nullable": false, "required": true } },
-        "llm_content": {
-          "kind_label":  { "default": "Jangkar Dokumen" },
-          "source_hint": { "nullable": false, "required": true }
-        }
-      },
-      "render": {
-        "item": "- [{llm_content.kind_label} | {llm_content.topic_label} | {system.epistemic_label}] {llm_content.text} (Sumber: {llm_content.source_hint})"
-      }
-    },
-
-    "episode": {
-      "extends": "memory.root",
-      "abstract": false,
-      "memory_system": {
-        "layer": "deep",
-        "searchable": false,
-        "id_prefix": "E-",
-        "storage_group": "episode",
-        "allowed_statuses": ["active_deep", "archived_cold"],
-        "default_status": "active_deep",
-        "epistemic_enabled": false,
-        "embed_fields": [],
-        "search_index_fields": []
-      },
-      "fields": {
-        "metadata": {
-          "topic_id":            { "required": true },
-          "secondary_topic_ids": { "type": "string_array", "default": [] },
-          "prev_episode_id":     { "type": "string", "nullable": true, "default": null },
-          "source_turns": {
-            "type": "object",
-            "required": true,
-            "properties": {
-              "from_turn": { "type": "int", "required": true },
-              "to_turn":   { "type": "int", "required": true }
-            }
-          },
-          "started_at":          { "type": "int", "default": 0 },
-          "ended_at":            { "type": "int", "default": 0 }
-        },
-        "llm_content": {
-          "time_label": { "type": "string", "required": true },
-          "title":      { "type": "string", "required": true, "min_length": 1 },
-          "summary":    { "type": "string", "required": true, "min_length": 1 },
-          "events":     { "type": "string_array", "default": [] }
-        }
-      },
-      "render": {
-        "item": "- [Episode | {llm_content.topic_label} | {llm_content.time_label}] {llm_content.title}\n  Ringkasan: {llm_content.summary}\n{llm_content.events|bullet:  * }"
-      }
-    }
-  }
-})JSON";
-}
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/embedding_adapter.hpp
-```
-#pragma once
-
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
-
-namespace simulacrum::memory {
-
-struct EmbeddingIdentityInfo {
-    std::string model_id;
-    std::string model_version;
-    int32_t     dimension = 0;
-    std::string pooling   = "unspecified";
-    bool        normalize = true;
-    std::string preprocessing_version;
-
-    // Fingerprint deterministik yang dipakai FingerprintGuard
-    std::string canonical_string() const {
-        return model_id + "|" + model_version + "|" + std::to_string(dimension) +
-               "|" + pooling + "|" + (normalize ? "1" : "0") + "|" + preprocessing_version;
-    }
-};
-
-// Antarmuka abstrak embedding (mendukung RuntimeEmbeddingAdapter & mock test).
-class MemoryEmbeddingAdapter {
-public:
-    using Ptr = std::shared_ptr<MemoryEmbeddingAdapter>;
-    virtual ~MemoryEmbeddingAdapter() = default;
-
-    virtual bool initialize(const std::string& config_path) = 0;
-    virtual bool ready() const = 0;
-    virtual int32_t dimension() const = 0;
-    virtual EmbeddingIdentityInfo identity() const = 0;
-
-    // Mengembalikan {} bila gagal.
-    virtual std::vector<float> embed(const std::string& text) = 0;
-
-    virtual std::vector<std::vector<float>> embed_batch(const std::vector<std::string>& texts) {
-        std::vector<std::vector<float>> out;
-        out.reserve(texts.size());
-        for (const auto& t : texts) out.push_back(embed(t));
-        return out;
-    }
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/fingerprint_guard.hpp
-```
-#pragma once
-
-#include "memory/embedding_adapter.hpp"
-#include "memory/memory_config.hpp"
-#include "memory/memory_status.hpp"
-
-#include <cstdint>
-#include <string>
-#include <vector>
-
-namespace simulacrum::memory {
-
-struct FingerprintManifest {
-    int32_t                  schema_version   = 1;
-    std::string              status           = "ready"; // "ready" | "rebuilding"
-    uint64_t                 index_generation = 1;
-    EmbeddingIdentityInfo    embedding;
-    std::string              embedding_hash;
-    VectorPrecisionMode      precision        = VectorPrecisionMode::Float16;
-    DistanceMetricMode       metric           = DistanceMetricMode::Cosine;
-    std::vector<std::string> groups;
-    std::string              checksum;
-};
-
-enum class FingerprintCheckState : uint8_t {
-    FreshDirectory,      // Belum ada manifest & search_index/ kosong -> siap inisialisasi
-    Matched,             // Fingerprint & konfigurasi cocok 100% + status ready
-    Mismatch,            // Ada perbedaan model / dimensi / pooling / precision / metric / groups
-    InterruptedRebuild,  // Status "rebuilding" -> crash di tengah rebuild sebelumnya
-    MissingOrCorrupted   // Manifest hilang/korup padahal search_index/ berisi file
-};
-
-struct FingerprintCheckResult {
-    FingerprintCheckState state = FingerprintCheckState::FreshDirectory;
-    std::string           detail;
-    FingerprintManifest   existing;
-};
-
-// Pengelola keamanan fingerprint embedding terpusat di level folder <storage_dir>/.
-class FingerprintGuard {
-public:
-    explicit FingerprintGuard(std::string storage_dir);
-
-    std::string manifest_path() const;
-    std::string search_index_dir() const;
-
-    // Bangun manifest target dari embedder + config + daftar grup searchable
-    static FingerprintManifest build_expected(const EmbeddingIdentityInfo& identity,
-                                              const MemoryConfig& config,
-                                              std::vector<std::string> searchable_groups,
-                                              uint64_t generation = 1,
-                                              const std::string& status = "ready");
-
-    // Verifikasi folder sebelum RagStoreManager membuka satu pun file search_index/
-    FingerprintCheckResult verify(const FingerprintManifest& expected) const;
-
-    // Tulis manifest secara atomik (.tmp + rename)
-    Result<void> write_atomic(const FingerprintManifest& manifest) const;
-
-    // Helper 2-fase untuk rebuild aman terhadap crash
-    Result<void> begin_rebuild(const FingerprintManifest& target, uint64_t next_generation) const;
-    Result<void> finish_rebuild(const FingerprintManifest& target, uint64_t generation) const;
-
-    static std::string compute_fnv1a64_hex(const std::string& data);
-
-private:
-    static std::string compute_manifest_checksum(const FingerprintManifest& m);
-    bool has_any_search_index_files() const;
-
-    std::string storage_dir_;
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/memory_config.hpp
-```
-#pragma once
-
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <vector>
-
-namespace simulacrum::memory {
-
-enum class FingerprintMismatchPolicy : uint8_t {
-    Reject,           // Gagal cepat saat open() bila fingerprint berubah/korup
-    AutoRebuild,      // Hapus search_index/ lama & bangun ulang seluruh shard aktif
-    ReadOnlyNoSearch  // DB utama & graf tetap bisa dibaca, search/write dikunci
-};
-
-inline const char* fingerprint_policy_name(FingerprintMismatchPolicy p) {
-    switch (p) {
-        case FingerprintMismatchPolicy::Reject:           return "reject";
-        case FingerprintMismatchPolicy::AutoRebuild:      return "auto_rebuild";
-        case FingerprintMismatchPolicy::ReadOnlyNoSearch: return "read_only_no_search";
-    }
-    return "reject";
-}
-
-enum class VectorPrecisionMode : uint8_t {
-    Float32,
-    Float16,
-    Int8
-};
-
-inline const char* vector_precision_name(VectorPrecisionMode p) {
-    switch (p) {
-        case VectorPrecisionMode::Float32: return "float32";
-        case VectorPrecisionMode::Float16: return "float16";
-        case VectorPrecisionMode::Int8:    return "int8";
-    }
-    return "float16";
-}
-
-enum class DistanceMetricMode : uint8_t {
-    Cosine,
-    DotProduct,
-    Euclidean
-};
-
-inline const char* distance_metric_name(DistanceMetricMode m) {
-    switch (m) {
-        case DistanceMetricMode::Cosine:     return "cosine";
-        case DistanceMetricMode::DotProduct: return "dot";
-        case DistanceMetricMode::Euclidean:  return "euclidean";
-    }
-    return "cosine";
-}
-
-struct MemoryConfig {
-    // Lokasi folder penyimpanan utama (wajib absolute path atau dapat di-resolve)
-    std::string storage_dir;
-
-    // Daftar file atau folder JSON template hierarkis (kosong = pakai default LAM v2 built-in)
-    std::vector<std::string> template_paths;
-
-    // Kebijakan keamanan fingerprint embedding di level folder memory
-    FingerprintMismatchPolicy fingerprint_policy = FingerprintMismatchPolicy::Reject;
-
-    // Pengaturan indeks pencarian terpisah (RagStoreManager)
-    VectorPrecisionMode vector_precision          = VectorPrecisionMode::Float16;
-    DistanceMetricMode  distance_metric           = DistanceMetricMode::Cosine;
-    size_t              search_total_ram_bytes    = 40ull * 1024ull * 1024ull;
-    size_t              search_per_group_ram_bytes = 16ull * 1024ull * 1024ull;
-    size_t              flush_threshold_ops       = 64;
-    size_t              flush_threshold_bytes     = 1024ull * 1024ull;
-    bool                auto_flush_on_close       = true;
-
-    // Pengaturan SQLite (DB utama & shards)
-    int32_t             sqlite_cache_kb           = 1024;
-    int32_t             sqlite_busy_timeout_ms    = 3000;
-    std::string         journal_mode              = "truncate"; // "truncate" | "wal"
-
-    // Pengaturan Graf Asosiasi 2-Level Hierarchical CSR
-    uint32_t            csr_partition_nodes       = 128; // jumlah node per partisi Level 1
-    uint32_t            csr_max_chunk_edges       = 256; // batas maksimal edge per baris chunk Level 2
-    uint32_t            csr_merge_threshold_edges = 96;  // ambang merge chunk bertetangga
-    size_t              csr_chunk_cache_capacity  = 128; // jumlah chunk di-cache LRU di RAM
-
-    // Kebijakan siklus hidup & pelupaan LAM v2
-    int32_t             supersede_archive_depth   = 3;   // depth > N otomatis menjadi archived
-    bool                enforce_epistemic_guard   = true;
-    bool                auto_archive_orphan_episodes = true;
-};
-
-MemoryConfig load_memory_config(const std::string& json_path);
-MemoryConfig parse_memory_config(const std::string& json_text);
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/memory_status.hpp
-```
-#pragma once
-
-#include <string>
-#include <utility>
-
-namespace simulacrum::memory {
-
-enum class MemoryStatus {
-    Success,
-    ErrorInvalidConfig,
-    ErrorNotOpen,
-    ErrorAlreadyExists,
-    ErrorNotFound,
-    ErrorTemplateNotFound,
-    ErrorTemplateAbstract,
-    ErrorTemplateInvalid,
-    ErrorValidationFailed,
-    ErrorEpistemicViolation,
-    ErrorEmbeddingNotReady,
-    ErrorEmbeddingFailed,
-    ErrorEmbeddingMismatch,
-    ErrorIndexCorrupted,
-    ErrorReadOnly,
-    ErrorGraphInvalid,
-    ErrorStorageIo,
-    ErrorInternal
-};
-
-inline const char* memory_status_name(MemoryStatus s) {
-    switch (s) {
-        case MemoryStatus::Success:                 return "success";
-        case MemoryStatus::ErrorInvalidConfig:      return "error_invalid_config";
-        case MemoryStatus::ErrorNotOpen:            return "error_not_open";
-        case MemoryStatus::ErrorAlreadyExists:      return "error_already_exists";
-        case MemoryStatus::ErrorNotFound:           return "error_not_found";
-        case MemoryStatus::ErrorTemplateNotFound:   return "error_template_not_found";
-        case MemoryStatus::ErrorTemplateAbstract:   return "error_template_abstract";
-        case MemoryStatus::ErrorTemplateInvalid:    return "error_template_invalid";
-        case MemoryStatus::ErrorValidationFailed:   return "error_validation_failed";
-        case MemoryStatus::ErrorEpistemicViolation: return "error_epistemic_violation";
-        case MemoryStatus::ErrorEmbeddingNotReady:  return "error_embedding_not_ready";
-        case MemoryStatus::ErrorEmbeddingFailed:    return "error_embedding_failed";
-        case MemoryStatus::ErrorEmbeddingMismatch:  return "error_embedding_mismatch";
-        case MemoryStatus::ErrorIndexCorrupted:     return "error_index_corrupted";
-        case MemoryStatus::ErrorReadOnly:           return "error_read_only";
-        case MemoryStatus::ErrorGraphInvalid:       return "error_graph_invalid";
-        case MemoryStatus::ErrorStorageIo:          return "error_storage_io";
-        case MemoryStatus::ErrorInternal:           return "error_internal";
-    }
-    return "unknown";
-}
-
-template <typename T>
-struct Result {
-    T            value{};
-    MemoryStatus status = MemoryStatus::Success;
-    std::string  error_message;
-
-    bool ok() const noexcept { return status == MemoryStatus::Success; }
-    explicit operator bool() const noexcept { return ok(); }
-
-    static Result success(T v) {
-        return {std::move(v), MemoryStatus::Success, ""};
-    }
-    static Result error(MemoryStatus s, std::string msg) {
-        return {T{}, s, std::move(msg)};
-    }
-};
-
-template <>
-struct Result<void> {
-    MemoryStatus status = MemoryStatus::Success;
-    std::string  error_message;
-
-    bool ok() const noexcept { return status == MemoryStatus::Success; }
-    explicit operator bool() const noexcept { return ok(); }
-
-    static Result success() {
-        return {MemoryStatus::Success, ""};
-    }
-    static Result error(MemoryStatus s, std::string msg) {
-        return {s, std::move(msg)};
-    }
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/memory_store.hpp
-```
-#pragma once
-
-#include "memory/embedding_adapter.hpp"
-#include "memory/memory_config.hpp"
-#include "memory/memory_status.hpp"
-#include "memory/memory_types.hpp"
-#include "memory/template_registry.hpp"
-
-#include <memory>
-#include <string>
-#include <vector>
-
-namespace simulacrum::memory {
-
-// =============================================================================
-// MEMORY STORE — FACADE PUBLIK UTAMA (Thread-Safe, PIMPL, Output Format Penuh)
-//
-// Fitur Utama : add, overwrite, supersede, archive, remove, get, locate, search
-// Fitur Lanjut:
-//   1. Storage berbasis folder path + multi-DB per kelompok jenis (shards/)
-//   2. Pemisahan metadata & indeks pencarian (search_index/ via RagStoreManager)
-//   3. Keamanan fingerprint embedding terpusat (<storage_dir>/embedding_fingerprint.json)
-//   4. Graf asosiasi 2-Level Hierarchical CSR di DB utama (memory_main.sqlite)
-//   5. Sistem Template JSON Hierarkis (Atomic Memory & Episode)
-//   6. Pencarian lanjutan terbatas asosiasi Anchor ID (AnchorScope)
-// =============================================================================
-class MemoryStore {
-public:
-    MemoryStore();
-    ~MemoryStore();
-
-    MemoryStore(const MemoryStore&) = delete;
-    MemoryStore& operator=(const MemoryStore&) = delete;
-
-    // Lifecycle (berbasis folder path di MemoryConfig::storage_dir)
-    Result<void> open(const MemoryConfig& config, MemoryEmbeddingAdapter::Ptr embedder);
-    Result<void> open(const std::string& config_json_path, MemoryEmbeddingAdapter::Ptr embedder);
-    Result<void> flush();
-    void         close();
-    bool         is_open() const;
-    bool         is_read_only() const;
-
-    // -------------------------------------------------------------------------
-    // 1. MENYIMPAN (Atomic Memory, Episode, atau template custom lainnya)
-    //    Payload input: {"metadata": {...}, "llm_content": {...}, "epistemic": "..."}
-    //    Mengembalikan MemoryRecord format penuh (3 zona: system, metadata, llm_content).
-    // -------------------------------------------------------------------------
-    Result<MemoryRecord> add(const std::string& template_id, const Json& input_payload);
-    Result<MemoryRecord> add(const std::string& template_id,
-                             const Json& input_payload,
-                             const std::vector<float>& embedding);
-
-    // -------------------------------------------------------------------------
-    // 2. MENIMPA
-    //    - overwrite: menimpa in-place pada memory_id yang sama (bisa ganti template/shard)
-    //    - supersede: menimpa berantai LAM v2 (buat record baru, depth+1 rantai lama,
-    //                 auto-archive bila > N, proteksi epistemik, edge 'supersedes')
-    // -------------------------------------------------------------------------
-    Result<MemoryRecord> overwrite(const std::string& memory_id,
-                                   const Json& updated_payload,
-                                   const std::string& new_template_id = "");
-    Result<MemoryRecord> overwrite(const std::string& memory_id,
-                                   const Json& updated_payload,
-                                   const std::vector<float>& embedding,
-                                   const std::string& new_template_id = "");
-
-    Result<SupersedeResult> supersede(const std::string& old_memory_id,
-                                      const Json& replacement_payload,
-                                      const std::string& new_template_id = "");
-    Result<SupersedeResult> supersede(const std::string& old_memory_id,
-                                      const Json& replacement_payload,
-                                      const std::vector<float>& embedding,
-                                      const std::string& new_template_id = "");
-
-    // -------------------------------------------------------------------------
-    // 3. MENGHAPUS
-    //    - archive: soft-delete (status -> archived/archived_cold, cabut dr search_index)
-    //    - remove : hard-delete (hapus permanen dr shard, locator, search_index, & graf H-CSR)
-    // -------------------------------------------------------------------------
-    Result<DeleteResult> archive(const std::string& memory_id);
-    Result<DeleteResult> remove(const std::string& memory_id);
-
-    // -------------------------------------------------------------------------
-    // 4. MENCARI (Normal & Anchor-Scoped) — Output Format Penuh
-    // -------------------------------------------------------------------------
-    Result<MemoryRecord>       get(const std::string& memory_id) const;
-    Result<MemoryLocation>     locate(const std::string& memory_id) const;
-
-    Result<MemorySearchResult> search(const std::string& query_text,
-                                      const MemorySearchQuery& query = {}) const;
-    Result<MemorySearchResult> search(const std::vector<float>& query_vector,
-                                      const MemorySearchQuery& query = {}) const;
-
-    // Pencarian murni berbasis asosiasi Anchor ID + filter metadata (tanpa query teks/vektor)
-    Result<MemorySearchResult> search_by_anchor(const MemorySearchQuery& query) const;
-
-    // -------------------------------------------------------------------------
-    // 5. GRAF ASOSIASI (2-Level Hierarchical CSR) — Output Format Penuh
-    // -------------------------------------------------------------------------
-    Result<MemoryLink>          link(const std::string& source_id,
-                                     const std::string& target_id,
-                                     RelationType relation,
-                                     const std::string& origin_episode_id = "");
-    Result<bool>                unlink(const std::string& source_id,
-                                       const std::string& target_id,
-                                       RelationType relation);
-
-    Result<GraphTraverseResult> traverse(const std::vector<std::string>& start_ids,
-                                         const GraphQuery& query = {}) const;
-
-    Result<GraphTraverseResult> get_supersede_chain(const std::string& memory_id,
-                                                    int max_depth = 5) const;
-    Result<GraphTraverseResult> get_conflicts(const std::string& memory_id) const;
-
-    // -------------------------------------------------------------------------
-    // 6. TEMPLATE, RENDER OPSIONAL, & MAINTENANCE
-    // -------------------------------------------------------------------------
-    const TemplateRegistry& templates() const;
-    std::string             render_record(const MemoryRecord& record) const;
-    std::string             render_records(const std::vector<MemoryRecord>& records,
-                                           const std::string& separator = "\n") const;
-
-    Result<void>            rebuild_search_index();
-    MemoryStats             stats() const;
-
-private:
-    class Impl;
-    std::unique_ptr<Impl> impl_;
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/memory_types.hpp
-```
-#pragma once
-
-#include <nlohmann/json.hpp>
-
-#include <cstddef>
-#include <cstdint>
-#include <optional>
-#include <string>
-#include <unordered_map>
-#include <vector>
-
-namespace simulacrum::memory {
-
-using Json = nlohmann::json;
-
-// =============================================================================
-// ENUM INTI LAM v2
-// =============================================================================
-
-enum class MemoryLayer : uint8_t {
-    Surface = 0, // AtomicMemory (dipindai Proaktif Dangkal bila active)
-    Deep    = 1  // Episode / Dokumen / Rantai dalam (hanya via ID / asosiasi)
-};
-
-inline const char* layer_name(MemoryLayer l) {
-    return l == MemoryLayer::Deep ? "deep" : "surface";
-}
-
-inline bool parse_layer(const std::string& s, MemoryLayer& out) {
-    if (s == "surface") { out = MemoryLayer::Surface; return true; }
-    if (s == "deep")    { out = MemoryLayer::Deep;    return true; }
-    return false;
-}
-
-enum class EpistemicLevel : uint8_t {
-    None        = 0, // Untuk layer non-epistemik (mis. Episode)
-    Hypothesis  = 1,
-    Observation = 2,
-    UserFact    = 3
-};
-
-inline const char* epistemic_name(EpistemicLevel e) {
-    switch (e) {
-        case EpistemicLevel::UserFact:    return "user_fact";
-        case EpistemicLevel::Observation: return "observation";
-        case EpistemicLevel::Hypothesis:  return "hypothesis";
-        case EpistemicLevel::None:        return "none";
-    }
-    return "none";
-}
-
-inline bool parse_epistemic(const std::string& s, EpistemicLevel& out) {
-    if (s == "user_fact")   { out = EpistemicLevel::UserFact;    return true; }
-    if (s == "observation") { out = EpistemicLevel::Observation; return true; }
-    if (s == "hypothesis")  { out = EpistemicLevel::Hypothesis;  return true; }
-    if (s == "none" || s.empty()) { out = EpistemicLevel::None;  return true; }
-    return false;
-}
-
-// Aturan Pengaman Epistemik LAM v2 Bab 4:
-// hypothesis dilarang meng-supersede user_fact.
-inline bool can_supersede_epistemic(EpistemicLevel challenger, EpistemicLevel existing) {
-    if (challenger == EpistemicLevel::Hypothesis && existing == EpistemicLevel::UserFact) {
-        return false;
-    }
-    return true;
-}
-
-enum class RelationType : uint8_t {
-    Supersedes         = 1,
-    Contradicts        = 2,
-    RelatedTo          = 3,
-    DependsOn          = 4,
-    Supports           = 5,
-    OriginEpisode      = 6,
-    SupportedByEpisode = 7,
-    PrevEpisode        = 8
-};
-
-inline uint16_t relation_bit(RelationType r) noexcept {
-    return static_cast<uint16_t>(1u << static_cast<uint8_t>(r));
-}
-
-inline const char* relation_name(RelationType r) {
-    switch (r) {
-        case RelationType::Supersedes:         return "supersedes";
-        case RelationType::Contradicts:        return "contradicts";
-        case RelationType::RelatedTo:          return "related_to";
-        case RelationType::DependsOn:          return "depends_on";
-        case RelationType::Supports:           return "supports";
-        case RelationType::OriginEpisode:      return "origin_episode";
-        case RelationType::SupportedByEpisode: return "supported_by_episode";
-        case RelationType::PrevEpisode:        return "prev_episode";
-    }
-    return "unknown";
-}
-
-inline bool parse_relation(const std::string& s, RelationType& out) {
-    if (s == "supersedes")           { out = RelationType::Supersedes;         return true; }
-    if (s == "contradicts")          { out = RelationType::Contradicts;        return true; }
-    if (s == "related_to")           { out = RelationType::RelatedTo;          return true; }
-    if (s == "depends_on")           { out = RelationType::DependsOn;          return true; }
-    if (s == "supports")             { out = RelationType::Supports;           return true; }
-    if (s == "origin_episode")       { out = RelationType::OriginEpisode;      return true; }
-    if (s == "supported_by_episode") { out = RelationType::SupportedByEpisode; return true; }
-    if (s == "prev_episode")         { out = RelationType::PrevEpisode;        return true; }
-    return false;
-}
-
-inline uint16_t relations_to_mask(const std::vector<RelationType>& rels) noexcept {
-    if (rels.empty()) return 0xFFFFu; // kosong = terima semua relasi
-    uint16_t mask = 0;
-    for (auto r : rels) mask |= relation_bit(r);
-    return mask;
-}
-
-enum class TraverseDirection : uint8_t {
-    Outgoing = 0,
-    Incoming = 1,
-    Both     = 2
-};
-
-inline const char* direction_name(TraverseDirection d) {
-    switch (d) {
-        case TraverseDirection::Outgoing: return "outgoing";
-        case TraverseDirection::Incoming: return "incoming";
-        case TraverseDirection::Both:     return "both";
-    }
-    return "both";
-}
-
-// =============================================================================
-// ZONA SYSTEM (100% TERKUNCI & DIKELOLA OLEH ENGINE)
-// =============================================================================
-
-struct SystemFields {
-    std::string    memory_id;
-    uint32_t       node_id            = 0;
-    std::string    template_id;
-    std::string    storage_group;
-    MemoryLayer    layer              = MemoryLayer::Surface;
-    std::string    lifecycle_status   = "active";
-    int32_t        supersede_depth    = 0;
-    bool           has_conflict       = false;
-    EpistemicLevel epistemic          = EpistemicLevel::None;
-    int64_t        created_at         = 0;
-    int64_t        updated_at         = 0;
-    int64_t        last_reinforced_at = 0;
-
-    Json to_json() const {
-        Json j = {
-            {"memory_id",          memory_id},
-            {"node_id",            node_id},
-            {"template_id",        template_id},
-            {"storage_group",      storage_group},
-            {"layer",              layer_name(layer)},
-            {"lifecycle_status",   lifecycle_status},
-            {"supersede_depth",    supersede_depth},
-            {"has_conflict",       has_conflict},
-            {"created_at",         created_at},
-            {"updated_at",         updated_at},
-            {"last_reinforced_at", last_reinforced_at}
-        };
-        if (epistemic == EpistemicLevel::None) j["epistemic"] = nullptr;
-        else j["epistemic"] = epistemic_name(epistemic);
-        return j;
-    }
-};
-
-// =============================================================================
-// MEMORY RECORD — FORMAT PENUH 3 ZONA (SYSTEM / METADATA / LLM_CONTENT)
-// =============================================================================
-
-struct MemoryRecord {
-    SystemFields system;
-    Json         metadata    = Json::object();
-    Json         llm_content = Json::object();
-
-    Json to_json() const {
-        return Json{
-            {"system",      system.to_json()},
-            {"metadata",    metadata.is_object() ? metadata : Json::object()},
-            {"llm_content", llm_content.is_object() ? llm_content : Json::object()}
-        };
-    }
-
-    // Input bersih saat caller ingin memisahkan konten khusus untuk LLM
-    Json llm_view() const {
-        return llm_content.is_object() ? llm_content : Json::object();
-    }
-};
-
-// =============================================================================
-// INDEKS LOKASI & RELASI GRAF
-// =============================================================================
-
-struct MemoryLocation {
-    std::string    memory_id;
-    uint32_t       node_id          = 0;
-    std::string    template_id;
-    std::string    storage_group;
-    MemoryLayer    layer            = MemoryLayer::Surface;
-    bool           searchable       = true;
-    std::string    lifecycle_status = "active";
-    int32_t        supersede_depth  = 0;
-    bool           has_conflict     = false;
-    EpistemicLevel epistemic        = EpistemicLevel::None;
-    int64_t        updated_at       = 0;
-
-    Json to_json() const {
-        Json j = {
-            {"memory_id",        memory_id},
-            {"node_id",          node_id},
-            {"template_id",      template_id},
-            {"storage_group",    storage_group},
-            {"layer",            layer_name(layer)},
-            {"searchable",       searchable},
-            {"lifecycle_status", lifecycle_status},
-            {"supersede_depth",  supersede_depth},
-            {"has_conflict",     has_conflict},
-            {"updated_at",       updated_at}
-        };
-        if (epistemic == EpistemicLevel::None) j["epistemic"] = nullptr;
-        else j["epistemic"] = epistemic_name(epistemic);
-        return j;
-    }
-};
-
-struct MemoryLink {
-    std::string  source_id;
-    std::string  target_id;
-    RelationType relation = RelationType::RelatedTo;
-    std::string  origin_episode_id;
-    int64_t      created_at = 0;
-
-    Json to_json() const {
-        return Json{
-            {"source_id",         source_id},
-            {"target_id",         target_id},
-            {"relation",          relation_name(relation)},
-            {"origin_episode_id", origin_episode_id},
-            {"created_at",        created_at}
-        };
-    }
-};
-
-// =============================================================================
-// PENCARIAN & ANCHOR-SCOPED SEARCH
-// =============================================================================
-
-struct MetadataCondition {
-    enum class Op : uint8_t { Equals, NotEquals, In };
-    std::string              key; // mis. "metadata.scope", "metadata.topic_id", atau "epistemic"
-    Op                       op = Op::Equals;
-    std::vector<std::string> values;
-};
-
-struct AnchorScope {
-    std::vector<std::string>  anchor_ids;
-    std::vector<RelationType> relations; // kosong = semua relasi
-    TraverseDirection         direction                = TraverseDirection::Both;
-    int                       max_hops                 = 1;
-    size_t                    max_candidates           = 64;
-    bool                      include_anchors          = false;
-    bool                      allow_non_active         = false;
-    bool                      fallback_embed_unindexed = false;
-
-    bool active() const noexcept { return !anchor_ids.empty(); }
-};
-
-struct AnchorTrace {
-    std::string  anchor_id;
-    int          hop_depth = 0;
-    RelationType via_relation = RelationType::RelatedTo;
-    std::string  from_memory_id;
-
-    Json to_json() const {
-        return Json{
-            {"anchor_id",      anchor_id},
-            {"hop_depth",      hop_depth},
-            {"via_relation",   relation_name(via_relation)},
-            {"from_memory_id", from_memory_id}
-        };
-    }
-};
-
-struct MemorySearchQuery {
-    size_t                         top_k           = 8;
-    float                          min_score       = -1e9f;
-    std::vector<std::string>       storage_groups; // kosong = semua grup searchable
-    std::vector<std::string>       template_ids;   // kosong = semua template
-    std::vector<MetadataCondition> filters;
-    AnchorScope                    anchor_scope;   // kosong = global; terisi = terbatas asosiasi anchor
-};
-
-struct SearchHit {
-    float                      score = 0.0f;
-    std::string                storage_group;
-    std::optional<AnchorTrace> anchor_trace;
-    MemoryRecord               record;
-
-    Json to_json() const {
-        Json j = {
-            {"score",         score},
-            {"storage_group", storage_group},
-            {"record",        record.to_json()}
-        };
-        if (anchor_trace.has_value()) {
-            j["anchor_trace"] = anchor_trace->to_json();
-        }
-        return j;
-    }
-};
-
-struct MemorySearchResult {
-    size_t                   total_scanned        = 0;
-    std::vector<std::string> searched_groups;
-    bool                     anchor_scope_applied = false;
-    std::vector<std::string> anchor_ids;
-    double                   elapsed_ms           = 0.0;
-    std::vector<SearchHit>   hits;
-
-    Json to_json() const {
-        Json hits_arr = Json::array();
-        for (const auto& h : hits) hits_arr.push_back(h.to_json());
-        return Json{
-            {"total_scanned",        total_scanned},
-            {"searched_groups",      searched_groups},
-            {"anchor_scope_applied", anchor_scope_applied},
-            {"anchor_ids",           anchor_ids},
-            {"elapsed_ms",           elapsed_ms},
-            {"hits",                 std::move(hits_arr)}
-        };
-    }
-};
-
-// =============================================================================
-// GRAF TRAVERSAL & MUTASI PENUH
-// =============================================================================
-
-struct GraphQuery {
-    std::vector<RelationType> relations; // kosong = semua relasi
-    TraverseDirection         direction       = TraverseDirection::Both;
-    int                       max_depth       = 2;
-    size_t                    max_nodes       = 32;
-    bool                      include_start   = false;
-    bool                      include_archived = false;
-};
-
-struct GraphNodeHit {
-    int          depth = 0;
-    RelationType via_relation = RelationType::RelatedTo;
-    std::string  from_memory_id;
-    MemoryRecord record;
-
-    Json to_json() const {
-        return Json{
-            {"depth",          depth},
-            {"via_relation",   relation_name(via_relation)},
-            {"from_memory_id", from_memory_id},
-            {"record",         record.to_json()}
-        };
-    }
-};
-
-struct GraphTraverseResult {
-    std::vector<std::string>  start_ids;
-    double                    elapsed_ms = 0.0;
-    std::vector<GraphNodeHit> nodes;
-    std::vector<MemoryLink>   edges;
-
-    Json to_json() const {
-        Json nodes_arr = Json::array();
-        for (const auto& n : nodes) nodes_arr.push_back(n.to_json());
-        Json edges_arr = Json::array();
-        for (const auto& e : edges) edges_arr.push_back(e.to_json());
-        return Json{
-            {"start_ids",  start_ids},
-            {"elapsed_ms", elapsed_ms},
-            {"nodes",      std::move(nodes_arr)},
-            {"edges",      std::move(edges_arr)}
-        };
-    }
-};
-
-struct SupersedeResult {
-    MemoryRecord             new_record;
-    MemoryRecord             superseded_record;
-    MemoryLink               created_edge;
-    std::vector<std::string> auto_archived_ids;
-    std::vector<std::string> archived_episode_ids;
-
-    Json to_json() const {
-        return Json{
-            {"new_record",           new_record.to_json()},
-            {"superseded_record",    superseded_record.to_json()},
-            {"created_edge",         created_edge.to_json()},
-            {"auto_archived_ids",    auto_archived_ids},
-            {"archived_episode_ids", archived_episode_ids}
-        };
-    }
-};
-
-struct DeleteResult {
-    std::string              memory_id;
-    std::string              storage_group;
-    std::string              previous_status;
-    std::string              new_status; // "archived" / "archived_cold" / "deleted"
-    size_t                   removed_edges_count = 0;
-    std::vector<std::string> archived_episode_ids;
-
-    Json to_json() const {
-        return Json{
-            {"memory_id",            memory_id},
-            {"storage_group",        storage_group},
-            {"previous_status",      previous_status},
-            {"new_status",           new_status},
-            {"removed_edges_count",  removed_edges_count},
-            {"archived_episode_ids", archived_episode_ids}
-        };
-    }
-};
-
-struct MemoryStats {
-    size_t total_records         = 0;
-    size_t active_surface_count  = 0;
-    size_t active_deep_count     = 0;
-    size_t superseded_count      = 0;
-    size_t archived_count        = 0;
-    size_t total_graph_edges     = 0;
-    size_t total_csr_chunks      = 0;
-    size_t search_index_ram_bytes = 0;
-    bool   read_only_mode        = false;
-    std::unordered_map<std::string, size_t> count_by_group;
-
-    Json to_json() const {
-        return Json{
-            {"total_records",          total_records},
-            {"active_surface_count",   active_surface_count},
-            {"active_deep_count",      active_deep_count},
-            {"superseded_count",       superseded_count},
-            {"archived_count",         archived_count},
-            {"total_graph_edges",      total_graph_edges},
-            {"total_csr_chunks",       total_csr_chunks},
-            {"search_index_ram_bytes", search_index_ram_bytes},
-            {"read_only_mode",         read_only_mode},
-            {"count_by_group",         count_by_group}
-        };
-    }
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/runtime_embedding_adapter.hpp
-```
-#pragma once
-
-#include "memory/embedding_adapter.hpp"
-#include "runtime-engine/runtime.hpp"
-
-#include <atomic>
-#include <mutex>
-#include <shared_mutex>
-#include <string>
-
-namespace simulacrum::memory {
-
-// Adapter embedding bawaan yang meminjam simulacrum::engine::Runtime (non-owning).
-class RuntimeEmbeddingAdapter : public MemoryEmbeddingAdapter {
-public:
-    explicit RuntimeEmbeddingAdapter(engine::Runtime& runtime);
-
-    bool initialize(const std::string& embedding_config_path) override;
-    bool ready() const override;
-    int32_t dimension() const override;
-    EmbeddingIdentityInfo identity() const override;
-
-    std::vector<float> embed(const std::string& text) override;
-    std::vector<std::vector<float>> embed_batch(const std::vector<std::string>& texts) override;
-
-private:
-    engine::Runtime*          runtime_;
-    std::string               config_path_;
-    EmbeddingIdentityInfo     identity_;
-    std::atomic<bool>         ready_{false};
-    std::mutex                init_mutex_;
-    mutable std::shared_mutex rw_mutex_;
-};
-
-} // namespace simulacrum::memory
-
-```
-
-## File: modules/memory/include/memory/template_registry.hpp
-```
-#pragma once
-
-#include "memory/memory_status.hpp"
-#include "memory/memory_types.hpp"
-
-#include <cstddef>
-#include <map>
-#include <optional>
-#include <string>
-#include <unordered_map>
-#include <vector>
-
-namespace simulacrum::memory {
-
-enum class FieldType : uint8_t {
-    String,
-    Int,
-    Float,
-    Bool,
-    Enum,
-    StringArray,
-    IntArray,
-    Object
-};
-
-const char* field_type_name(FieldType t);
-bool        parse_field_type(const std::string& s, FieldType& out);
-
-struct FieldSpec {
-    FieldType                type       = FieldType::String;
-    bool                     required   = false;
-    bool                     nullable   = false;
-    bool                     has_default = false;
-    Json                     default_value;
-    std::vector<std::string> enum_values;
-    std::optional<size_t>    min_length;
-    std::optional<size_t>    max_length;
-    std::optional<double>    min_number;
-    std::optional<double>    max_number;
-    // Sub-properti rekursif untuk type == Object
-    std::map<std::string, FieldSpec> properties;
-};
-
-// Bagian definisi template yang terikat ke mekanisme internal modules/memory
-struct MemorySystemPolicy {
-    MemoryLayer              layer             = MemoryLayer::Surface;
-    bool                     searchable        = true;
-    std::string              id_prefix         = "M-";
-    std::string              storage_group     = "general";
-    std::vector<std::string> allowed_statuses  = {"active", "superseded", "archived"};
-    std::string              default_status    = "active";
-    bool                     epistemic_enabled = true;
-    EpistemicLevel           default_epistemic = EpistemicLevel::Observation;
-    bool                     allow_extra_fields = false;
-    std::vector<std::string> embed_fields;
-    std::vector<std::string> search_index_fields;
-};
-
-struct RenderSpec {
-    std::string item_template;
-    std::map<std::string, std::string> epistemic_labels = {
-        {"user_fact",   "Fakta User"},
-        {"observation", "Observasi"},
-        {"hypothesis",  "Hipotesis"}
-    };
-    std::string conflict_badge = " | !KONFLIK";
-};
-
-struct CompiledTemplate {
-    std::string                      template_id;
-    std::string                      parent_id;
-    bool                             is_abstract = false;
-    MemorySystemPolicy               policy;
-    std::map<std::string, FieldSpec> metadata_fields;
-    std::map<std::string, FieldSpec> llm_content_fields;
-    RenderSpec                       render;
-};
-
-struct MaterializedInput {
-    Json           metadata;
-    Json           llm_content;
-    EpistemicLevel resolved_epistemic = EpistemicLevel::None;
-};
-
-// =============================================================================
-// HIERARCHICAL TEMPLATE REGISTRY
-// Memuat, mengompilasi pewarisan (`extends`), memvalidasi, mengisi default,
-// mengekstrak teks embedding & metadata pencarian, serta helper render opsional.
-// =============================================================================
-class TemplateRegistry {
-public:
-    TemplateRegistry() = default;
-
-    // Muat definisi mentah dari teks JSON / file / direktori (bisa dipanggil berkali-kali
-    // sebelum compile(), lalu panggil compile() untuk menyelesaikan hierarki extends).
-    Result<void> add_definitions_from_json(const std::string& json_text);
-    Result<void> add_definitions_from_file(const std::string& path);
-    Result<void> add_definitions_from_directory(const std::string& dir_path);
-
-    // Muat template bawaan LAM v2 (memory.root, atomic.*, episode)
-    Result<void> load_builtin_lam_v2();
-
-    // Resolusi pewarisan topologis + deteksi siklus + validasi referensi field
-    Result<void> compile();
-
-    void clear();
-    bool is_compiled() const noexcept { return compiled_; }
-
-    const CompiledTemplate* find(const std::string& template_id) const;
-    std::vector<std::string> template_ids() const;
-    std::vector<std::string> searchable_storage_groups() const;
-    std::vector<std::string> all_storage_groups() const;
-
-    // Validasi input user & materialisasi nilai default dari hierarki template.
-    // Input boleh berbentuk {"metadata": {...}, "llm_content": {...}} (+ opsional "epistemic").
-    // Input yang menyertakan blok "system" akan DITOLAK untuk melindungi zona sistem.
-    Result<MaterializedInput> materialize_and_validate(const std::string& template_id,
-                                                       const Json& input_payload) const;
-
-    // Terapkan nilai default baru secara non-destruktif saat membaca record lama dari DB.
-    void apply_missing_defaults(const std::string& template_id, MemoryRecord& record) const;
-
-    // Ekstraksi teks input embedding berdasarkan policy.embed_fields
-    std::string extract_embed_text(const std::string& template_id,
-                                   const MemoryRecord& record) const;
-
-    // Ekstraksi metadata pencarian minimal berdasarkan policy.search_index_fields + system core
-    std::unordered_map<std::string, std::string> extract_search_metadata(
-        const std::string& template_id,
-        const MemoryRecord& record) const;
-
-    // Helper opsional: render 1 record ke teks LLM (menggunakan blok "render" template)
-    std::string render_record(const MemoryRecord& record) const;
-
-    static std::string builtin_lam_v2_json();
-
-private:
-    struct RawTemplate {
-        std::string id;
-        std::string extends_id;
-        bool        is_abstract = false;
-        Json        raw_json;
-    };
-
-    std::map<std::string, RawTemplate>      raw_templates_;
-    std::map<std::string, CompiledTemplate> compiled_templates_;
-    bool                                    compiled_ = false;
 };
 
 } // namespace simulacrum::memory

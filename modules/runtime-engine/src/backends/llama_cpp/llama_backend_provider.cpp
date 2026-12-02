@@ -102,6 +102,16 @@ void LlamaBackendProvider::generate_multi_sequence(
         *lease, inputs, stream, collect_metrics, fail_fast, out_items, batch_abort, runtime_abort);
 }
 
+void LlamaBackendProvider::preload(const LlmConfig& config,
+                                   const std::string& session_id,
+                                   const EngineConfig& engine_cfg) {
+    std::string sid = session_id;
+    if (sid.empty()) sid = config.session_id;
+    if (sid.empty()) sid = engine_cfg.session.default_session_id;
+    if (sid.empty()) sid = "default";
+    (void)session_manager_.get_or_create(config, sid, engine_cfg);
+}
+
 void LlamaBackendProvider::preload(const std::string& config_path, const EngineConfig& engine_cfg) {
     if (utils::detect_config_type(config_path) == utils::ConfigType::Embedding) {
         embedding_engine_.preload(config_path, engine_cfg);

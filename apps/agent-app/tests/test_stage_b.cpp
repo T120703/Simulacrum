@@ -1,6 +1,6 @@
-#include "agent/consolidation_engine.hpp"
-#include "agent/format_a_parser.hpp"
-#include "agent/post_write_gatekeeper.hpp"
+#include "agent/pipeline/consolidation_engine.hpp"
+#include "agent/pipeline/format_a_parser.hpp"
+#include "agent/pipeline/post_write_gatekeeper.hpp"
 
 #include <chrono>
 #include <cmath>

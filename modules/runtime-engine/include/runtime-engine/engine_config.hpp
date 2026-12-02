@@ -55,15 +55,26 @@ struct DefaultBackendsConfig {
     std::string tts       = "sherpa_onnx";
 };
 
+struct BatchPoolConfig {
+    bool     enabled                 = false;
+    uint32_t embedding_batch_size    = 16;
+    uint32_t embedding_coalesce_ms   = 2;
+    size_t   embedding_cache_size    = 256;
+    uint32_t llm_max_batch_size      = 4;
+    uint32_t llm_coalesce_ms         = 8;
+    uint32_t llm_max_seq_per_context = 4;
+};
+
 struct EngineConfig {
     LoadStrategy load_strategy = LoadStrategy::Lazy;
     ExecutionMode execution_mode = ExecutionMode::PerSession;
-    uint32_t max_concurrency = 0;   // Digunakan pada mode 'pooled' (0 = hardware_concurrency)
-    uint32_t max_queue_size = 0;    // 0 = tanpa batas; > 0 tolak dengan ErrorBusy jika antrean penuh
-    uint32_t queue_timeout_ms = 0;  // 0 = tunggu tanpa batas; > 0 timeout jika terlalu lama antre
-    uint32_t max_loaded_models = 0; // 0 = tanpa batas; > 0 batas keras model unik di RAM
+    uint32_t max_concurrency = 0;
+    uint32_t max_queue_size = 0;
+    uint32_t queue_timeout_ms = 0;
+    uint32_t max_loaded_models = 0;
 
     DefaultBackendsConfig default_backends;
+    BatchPoolConfig batch_pool;
 
     std::string load_mode = "auto";
     std::string lazy_mode = "auto";

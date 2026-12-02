@@ -102,6 +102,11 @@ public:
         const std::atomic<bool>* runtime_abort) = 0;
 
     virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+    virtual void preload(const LlmConfig& config,
+                         const std::string& session_id,
+                         const EngineConfig& engine_cfg) {
+        (void)config; (void)session_id; (void)engine_cfg;
+    }
     virtual void reset_session(const std::string& config_path, const std::string& session_id) = 0;
     virtual void reset_session(const std::string& session_id) = 0;
     virtual void reset_all_sessions(const std::string& config_path) = 0;
@@ -122,6 +127,11 @@ public:
         const EngineConfig& engine_cfg) = 0;
 
     virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+    virtual void preload(const LlmConfig& config,
+                         const std::string& session_id,
+                         const EngineConfig& engine_cfg) {
+        (void)config; (void)session_id; (void)engine_cfg;
+    }
 };
 
 class ISttBackend {
@@ -141,6 +151,11 @@ public:
         const std::atomic<bool>* runtime_abort) = 0;
 
     virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+    virtual void preload(const LlmConfig& config,
+                         const std::string& session_id,
+                         const EngineConfig& engine_cfg) {
+        (void)config; (void)session_id; (void)engine_cfg;
+    }
 };
 
 class ITtsBackend {
@@ -162,6 +177,11 @@ public:
         const std::atomic<bool>* runtime_abort) = 0;
 
     virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+    virtual void preload(const LlmConfig& config,
+                         const std::string& session_id,
+                         const EngineConfig& engine_cfg) {
+        (void)config; (void)session_id; (void)engine_cfg;
+    }
 };
 
 // ================= BASE PROVIDER INTERFACE =================

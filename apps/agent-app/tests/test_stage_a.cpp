@@ -1,10 +1,10 @@
-#include "agent/agent_config.hpp"
-#include "agent/context_assembler.hpp"
-#include "agent/debug_logger.hpp"
-#include "agent/focus_manager.hpp"
-#include "agent/intent_bridge.hpp"
-#include "agent/recall_orchestrator.hpp"
-#include "agent/turn_stream_store.hpp"
+#include "agent/app/agent_config.hpp"
+#include "agent/pipeline/context_assembler.hpp"
+#include "agent/app/debug_logger.hpp"
+#include "agent/pipeline/focus_manager.hpp"
+#include "agent/pipeline/intent_bridge.hpp"
+#include "agent/pipeline/recall_orchestrator.hpp"
+#include "agent/pipeline/turn_stream_store.hpp"
 
 #include <chrono>
 #include <cmath>

@@ -20,6 +20,7 @@ struct AppInfo {
 
 // Mengembalikan true jika command sudah ditangani oleh aplikasi pemanggil.
 using CommandHandler = std::function<bool(const std::string& cmd)>;
+using IdleTickHandler = std::function<void()>;
 
 class ChatCLI {
 public:
@@ -30,9 +31,14 @@ public:
     ChatCLI(const ChatCLI&) = delete;
     ChatCLI& operator=(const ChatCLI&) = delete;
 
-    void run(const std::string& auto_prompt = "");
+    void run(const std::string& auto_prompt = "", std::function<void()> after_first_render = {});
+
+    // Kunci / buka input user (mis. saat bootstrap & greeting latar belakang)
+    void set_input_locked(bool locked, const std::string& reason = "");
+    bool is_input_locked() const { return input_locked_; }
 
     void set_strip_thinking(bool v);
+    void set_idle_tick_handler(IdleTickHandler handler, int interval_ms = 250);
     void set_context_size(int size) { context_size_ = size; }
     void request_quit()             { quit_requested_ = true; }
 
@@ -53,9 +59,12 @@ public:
 
 private:
     ChatState      state_;
+    IdleTickHandler idle_tick_handler_;
     CommandHandler cmd_handler_;
     int            context_size_   = 2048;
     bool           quit_requested_ = false;
+    bool           input_locked_   = false;
+    std::string    input_lock_reason_;
 
     std::shared_ptr<StatsWidget> stats_widget_;
     std::shared_ptr<ChatWidget>  chat_widget_;
@@ -76,6 +85,7 @@ private:
     void on_resize();
     void process_input(const std::string& raw);
     void handle_command(const std::string& cmd);
+    void on_idle_tick();
 };
 
 } // namespace simulacrum::ui

@@ -56,7 +56,9 @@ add_subdirectory(modules/rag-store)
 add_subdirectory(modules/runtime-engine)
 add_subdirectory(modules/chat-interface)
 add_subdirectory(modules/intent-injector)
+add_subdirectory(modules/persona)
 add_subdirectory(modules/memory)
+add_subdirectory(modules/cognitive-core)
 
 # =============================================================================
 # Applications

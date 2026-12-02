@@ -313,6 +313,16 @@ EngineConfig load_engine_config(const std::string& path) {
         set_string(*dbs, "tts", "engine.default_backends.", config.default_backends.tts);
     }
 
+    if (const auto* bp = section(*engine_obj, "batch_pool")) {
+        set_bool(*bp, "enabled", "engine.batch_pool.", config.batch_pool.enabled);
+        set_unsigned(*bp, "embedding_batch_size", "engine.batch_pool.", config.batch_pool.embedding_batch_size);
+        set_unsigned(*bp, "embedding_coalesce_ms", "engine.batch_pool.", config.batch_pool.embedding_coalesce_ms);
+        set_unsigned(*bp, "embedding_cache_size", "engine.batch_pool.", config.batch_pool.embedding_cache_size);
+        set_unsigned(*bp, "llm_max_batch_size", "engine.batch_pool.", config.batch_pool.llm_max_batch_size);
+        set_unsigned(*bp, "llm_coalesce_ms", "engine.batch_pool.", config.batch_pool.llm_coalesce_ms);
+        set_unsigned(*bp, "llm_max_seq_per_context", "engine.batch_pool.", config.batch_pool.llm_max_seq_per_context);
+    }
+
     if (config.load_mode != "auto" && config.load_mode != "none" &&
         config.load_mode != "mmap" && config.load_mode != "mlock" &&
         config.load_mode != "mmap+mlock" && config.load_mode != "dio") {

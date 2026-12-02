@@ -216,6 +216,60 @@ bool ExecutionContext::decode_multi_seq(const std::vector<BatchTokenItem>& items
     return ok;
 }
 
+int32_t ExecutionContext::decode_embedding_batch(
+        const std::vector<std::vector<int32_t>>& token_seqs) {
+    if (!ctx_ || token_seqs.empty()) return -1;
+    const uint32_t max_seq = std::max<uint32_t>(1, cfg_.n_seq_max);
+    if (token_seqs.size() > max_seq) return -3;
+
+    size_t total_tokens = 0;
+    for (const auto& seq : token_seqs) {
+        if (seq.empty()) return -1;
+        total_tokens += seq.size();
+    }
+    if (total_tokens == 0 || total_tokens > batch_capacity_ || total_tokens > cfg_.n_ctx) {
+        return -2;
+    }
+
+    clear_kv();
+
+    const bool use_local = (total_tokens > batch_capacity_);
+    llama_batch local_batch{};
+    llama_batch* active_batch = &batch_;
+
+    if (use_local) {
+        local_batch = llama_batch_init(static_cast<int32_t>(total_tokens), 0, 1);
+        if (!local_batch.token || !local_batch.pos || !local_batch.n_seq_id ||
+            !local_batch.seq_id || !local_batch.logits) {
+            llama_batch_free(local_batch);
+            return -1;
+        }
+        active_batch = &local_batch;
+    }
+
+    size_t idx = 0;
+    for (size_t s = 0; s < token_seqs.size(); ++s) {
+        const auto& seq = token_seqs[s];
+        for (size_t p = 0; p < seq.size(); ++p) {
+            active_batch->token[idx]     = static_cast<llama_token>(seq[p]);
+            active_batch->pos[idx]       = static_cast<llama_pos>(p);
+            active_batch->n_seq_id[idx]  = 1;
+            active_batch->seq_id[idx][0] = static_cast<llama_seq_id>(s);
+            active_batch->logits[idx]    = 1;
+            ++idx;
+        }
+    }
+    active_batch->n_tokens = static_cast<int32_t>(total_tokens);
+
+    const int32_t decode_status = llama_decode(ctx_, *active_batch);
+
+    if (use_local) {
+        llama_batch_free(local_batch);
+    }
+
+    return decode_status;
+}
+
 int32_t ExecutionContext::decode_embedding(const std::vector<int32_t>& tokens) {
     if (!ctx_ || tokens.empty()) return -1;
     if (tokens.size() > cfg_.n_batch) return -2;

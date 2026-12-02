@@ -4,7 +4,7 @@
     "execution_mode": "per_session",
     "load_mode": "auto",
     "lazy_mode": "auto",
-    "session_cache_path": ".cache/simulacrum/session-cache",
+    "session_cache_path": ".cache/llamaseed/session-cache",
     "session": {
       "default_session_id": "agent-main",
       "max_active_sessions": 3,

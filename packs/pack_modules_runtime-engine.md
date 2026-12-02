@@ -292,6 +292,559 @@ if(RUNTIME_ENGINE_BUILD_TESTS)
 endif()
 ```
 
+## File: modules/runtime-engine/tests/test_usage.cpp
+```
+// Contoh & tes penggunaan runtime-engine (API publik).
+// Menunjukkan: konfigurasi engine, generate sinkron/async, streaming,
+// manajemen sesi, embedding, serta penanganan error/shutdown.
+//
+// Tes yang memerlukan model akan di-skip otomatis bila file model tidak ada,
+// sehingga tetap aman dijalankan di lingkungan tanpa model GGUF.
+
+#include "runtime-engine/runtime.hpp"
+#include "runtime-engine/engine_config.hpp"
+#include "runtime-engine/runtime_config.hpp"
+#include "runtime-engine/generation_request.hpp"
+#include "runtime-engine/generation_result.hpp"
+#include "runtime-engine/embedding_request.hpp"
+#include "runtime-engine/embedding_result.hpp"
+#include "runtime-engine/generation_handle.hpp"
+#include "runtime-engine/runtime_status.hpp"
+
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace simulacrum::engine;
+
+namespace {
+
+void require(bool condition, const std::string& msg) {
+    if (!condition) throw std::runtime_error("TEST GAGAL: " + msg);
+}
+
+// --- Util: cari model kecil yang tersedia untuk demo ---
+struct ModelPaths {
+    std::string llm;
+    std::string embedding;
+};
+
+ModelPaths find_models() {
+    ModelPaths m;
+    if (const char* env = std::getenv("LAM_TEST_MODEL")) {
+        if (std::filesystem::is_regular_file(env)) m.llm = env;
+    }
+    const std::vector<std::string> llm_candidates = {
+        "model/josiefied-qwen3-0.6b-abliterated-v1.q8_0/josiefied-qwen3-0.6b-abliterated-v1.q8_0.gguf",
+        "model/MiniCPM5-1B-Q4_K_M/MiniCPM5-1B-Q4_K_M.gguf",
+    };
+    const std::vector<std::string> emb_candidates = {
+        "model/embeddinggemma-300m-Q4_0/embeddinggemma-300m-Q4_0.gguf",
+        "model/embeddinggemma-2-Q8_0/embeddinggemma-2-Q8_0.gguf",
+    };
+    for (const auto& p : llm_candidates) {
+        if (std::filesystem::is_regular_file(p)) { m.llm = p; break; }
+    }
+    for (const auto& p : emb_candidates) {
+        if (std::filesystem::is_regular_file(p)) { m.embedding = p; break; }
+    }
+    return m;
+}
+
+// ============================================================================
+// 1) Konfigurasi engine & penanganan error dasar
+// ============================================================================
+void usage_configure_and_errors(Runtime& rt) {
+    std::cout << "[1/7] Konfigurasi EngineConfig & validasi error...\n";
+
+    // Konfigurasi engine secara in-memory (tanpa file JSON).
+    EngineConfig ecfg;
+    ecfg.execution_mode = ExecutionMode::PerSession; // paralel antar sesi
+    ecfg.max_queue_size = 0;      // 0 = antrean tanpa batas
+    ecfg.queue_timeout_ms = 0;    // 0 = tunggu tanpa batas
+    ecfg.load_strategy = LoadStrategy::Lazy;
+    ecfg.verbose = false;
+    rt.configure_engine(ecfg);
+
+    // Request tidak valid (prompt & messages kosong) -> ErrorInvalidConfig.
+    GenerationRequest bad;
+    bad.max_tokens = 8;
+    auto res = rt.generate("nonexistent-config.json", bad);
+    require(!res.ok(), "Request kosong harus gagal");
+    require(res.status == OperationStatus::ErrorInvalidConfig ||
+            res.status == OperationStatus::ErrorNotReady ||
+            res.status == OperationStatus::ErrorInternal,
+            "Status error tak terduga: " + std::string(operation_status_name(res.status)));
+
+    // Config path tidak ada -> error terkontrol (bukan crash).
+    GenerationRequest req;
+    req.prompt = "Halo";
+    req.max_tokens = 8;
+    auto res2 = rt.generate("path/yang/tidak/ada.json", req);
+    require(!res2.ok(), "Config tidak ada harus mengembalikan error");
+
+    std::cout << "      -> error path/config ditangani: "
+              << operation_status_name(res2.status) << "\n";
+}
+
+// ============================================================================
+// 2) Generasi sinkron dengan LlmConfig in-memory (tanpa file JSON)
+// ============================================================================
+void usage_generate_sync(const std::string& model_path) {
+    std::cout << "[2/7] Generasi sinkron (LlmConfig in-memory)...\n";
+
+    Runtime rt;
+    EngineConfig ecfg;
+    ecfg.execution_mode = ExecutionMode::PerSession;
+    rt.configure_engine(ecfg);
+
+    // Bangun konfigurasi LLM langsung di memori.
+    LlmConfig llm;
+    llm.model.path = model_path;
+    llm.model.n_gpu_layers = 0;          // CPU-only contoh
+    llm.context.n_ctx = 512;
+    llm.context.n_batch = 256;
+    llm.context.n_threads = std::max(1, (int)std::thread::hardware_concurrency());
+    llm.sampler.mode = "standard";
+    llm.sampler.temperature = 0.7f;
+    llm.sampler.top_p = 0.95f;
+    llm.sampler.top_k = 20;
+    llm.sampler.seed = 42;
+    llm.session_id = "demo-sync";
+    llm.system_prompt = "You are a helpful assistant. Answer briefly.";
+
+    GenerationRequest req;
+    req.prompt = "Sebutkan satu warna primer.";
+    req.max_tokens = 32;
+    req.reset_generate = true; // mulai bersih untuk sesi ini
+
+    auto result = rt.generate(llm, req, /*stream=*/false, /*collect_metrics=*/true);
+    if (!result.ok()) {
+        throw std::runtime_error(std::string("generate gagal: ") +
+                                 operation_status_name(result.status) + " - " + result.error_message);
+    }
+
+    std::cout << "      Teks      : \"" << result.value.text << "\"\n";
+    std::cout << "      Finish    : " << finish_reason_name(result.value.finish_reason) << "\n";
+    std::cout << "      Gen token : " << result.value.metrics.gen_tokens << "\n";
+    std::cout << "      TTFT (ms) : " << result.value.metrics.ttft_ms << "\n";
+    std::cout << "      TPS       : " << result.value.metrics.generation_tps << "\n";
+
+    require(result.value.success, "result.success harus true");
+}
+
+// ============================================================================
+// 3) Streaming token & callback reasoning (chat messages)
+// ============================================================================
+void usage_streaming_chat(const std::string& model_path) {
+    std::cout << "[3/7] Streaming + chat messages...\n";
+
+    Runtime rt;
+    rt.configure_engine(EngineConfig{});
+
+    // 3a. Thinking disabled -> jawaban harus langsung keluar ke on_token & text
+    {
+        LlmConfig llm;
+        llm.model.path = model_path;
+        llm.context.n_ctx = 512;
+        llm.context.n_batch = 256;
+        llm.session_id = "demo-stream-nothink";
+        llm.chat_template = "model";
+        llm.thinking_mode = "disabled";
+        llm.system_prompt = "You are a helpful assistant.";
+
+        GenerationRequest req;
+        req.messages.push_back({"user", "Jawab dengan satu kata: ibu kota Indonesia?"});
+        req.max_tokens = 32;
+        req.strip_thinking = true;
+
+        std::string streamed;
+        req.on_token = [&streamed](const std::string& piece) {
+            streamed += piece;
+        };
+
+        auto result = rt.generate(llm, req, /*stream=*/true, /*collect_metrics=*/true);
+        if (!result.ok()) {
+            throw std::runtime_error(std::string("streaming gagal: ") +
+                                     operation_status_name(result.status) + " - " + result.error_message);
+        }
+
+        std::cout << "      [no-think] Streamed  : \"" << streamed << "\"\n";
+        std::cout << "      [no-think] Final text: \"" << result.value.text << "\"\n";
+        require(result.value.success, "Streaming result.success harus true");
+        require(streamed == result.value.text, "Streamed harus sama persis dengan Final text");
+        require(!result.value.text.empty(), "Final text tidak boleh kosong saat thinking_mode=disabled");
+    }
+
+    // 3b. Thinking auto + max_tokens cukup -> reasoning & final text terpisah bersih
+    {
+        LlmConfig llm;
+        llm.model.path = model_path;
+        llm.context.n_ctx = 1024;
+        llm.context.n_batch = 256;
+        llm.session_id = "demo-stream-think";
+        llm.chat_template = "model";
+        llm.thinking_mode = "auto";
+        llm.system_prompt = "You are a helpful assistant.";
+
+        GenerationRequest req;
+        req.messages.push_back({"user", "Jawab dengan satu kata: ibu kota Indonesia?"});
+        req.max_tokens = 1024; // cukup untuk menyelesaikan <think>...</think> + jawaban
+        req.strip_thinking = true;
+
+        std::string streamed;
+        std::string streamed_reasoning;
+        req.on_token = [&streamed](const std::string& piece) {
+            streamed += piece;
+        };
+        req.on_reasoning = [&streamed_reasoning](const std::string& piece) {
+            streamed_reasoning += piece;
+        };
+        req.on_prompt_ready = [](size_t prompt_tokens) {
+            std::cout << "      [think] Prompt tokens siap: " << prompt_tokens << "\n";
+        };
+
+        auto result = rt.generate(llm, req, /*stream=*/true, /*collect_metrics=*/true);
+        if (!result.ok()) {
+            throw std::runtime_error(std::string("streaming think gagal: ") +
+                                     operation_status_name(result.status) + " - " + result.error_message);
+        }
+
+        std::cout << "      [think] Reasoning : \"" << result.value.reasoning_text << "\"\n";
+        std::cout << "      [think] Final text: \"" << result.value.text << "\"\n";
+        std::cout << "      [think] Finish    : " << finish_reason_name(result.value.finish_reason) << "\n";
+
+        require(result.value.success, "Streaming think result.success harus true");
+        require(streamed == result.value.text, "Streamed content harus sama dengan result.text");
+        require(streamed_reasoning == result.value.reasoning_text,
+                "Streamed reasoning harus sama dengan result.reasoning_text");
+        require(result.value.text.find("</think>") == std::string::npos,
+                "Tag </think> tidak boleh bocor ke Final text");
+    }
+}
+// ============================================================================
+// 4) Generasi asynchronous + cancel
+// ============================================================================
+void usage_async_and_cancel(const std::string& model_path) {
+    std::cout << "[4/7] Generasi async & cancel...\n";
+
+    Runtime rt;
+    rt.configure_engine(EngineConfig{});
+
+    LlmConfig llm;
+    llm.model.path = model_path;
+    llm.context.n_ctx = 512;
+    llm.context.n_batch = 256;
+    llm.session_id = "demo-async";
+
+    // 4a. Async normal: get() memblokir hingga selesai.
+    {
+        GenerationRequest req;
+        req.prompt = "Hitung 1+1 =";
+        req.max_tokens = 16;
+        GenerationHandle handle = rt.generate_async(llm, std::move(req), false, false);
+
+        // Polling non-blocking opsional:
+        while (!handle.is_done()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        auto res = handle.get();
+        if (!res.ok()) {
+            throw std::runtime_error(std::string("async gagal: ") + res.error_message);
+        }
+        std::cout << "      Async result: \"" << res.value.text << "\"\n";
+    }
+
+    // 4b. Cancel: batalkan request yang sedang/akan berjalan.
+    {
+        GenerationRequest req;
+        req.prompt = "Tuliskan cerita panjang tentang samudra.";
+        req.max_tokens = 256;
+        GenerationHandle handle = rt.generate_async(llm, std::move(req));
+
+        // Minta pembatalan; cancel() aman dipanggil kapan saja.
+        handle.cancel();
+        auto res = handle.get(); // menunggu hingga worker benar-benar berhenti
+        std::cout << "      Cancelled -> ok=" << res.ok()
+                  << " finish=" << finish_reason_name(res.value.finish_reason) << "\n";
+        // Setelah cancel, hasil bisa Cancelled/sukses-tercancel/error tergantung timing.
+        // Yang penting handle selesai dengan aman (get() mengembalikan) tanpa crash/hang.
+        (void)res;
+    }
+}
+
+// ============================================================================
+// 5) Sesi, reset KV, dan reuse konteks
+// ============================================================================
+void usage_sessions(const std::string& model_path) {
+    std::cout << "[5/7] Manajemen sesi & reset KV...\n";
+
+    Runtime rt;
+    EngineConfig ecfg;
+    ecfg.session.default_session_id = "default";
+    ecfg.session.max_active_sessions = 3;
+    rt.configure_engine(ecfg);
+
+    LlmConfig llm;
+    llm.model.path = model_path;
+    llm.context.n_ctx = 512;
+    llm.session_id = "sess-A";
+
+    // Turn 1 pada sesi A
+    GenerationRequest r1;
+    r1.session_id = "sess-A";
+    r1.prompt = "Ingat kata: MERAH.";
+    r1.max_tokens = 16;
+    r1.reset_generate = true; // hapus KV sesi sebelum request ini
+    auto res1 = rt.generate(llm, r1);
+    require(res1.ok(), "turn 1 gagal: " + res1.error_message);
+
+    // Reset eksplisit sesi
+    rt.reset_session(llm.model.path, "sess-A"); // atau rt.reset_session("sess-A")
+    rt.reset_all_sessions(llm.model.path);
+
+    std::cout << "      Sesi di-reset tanpa error.\n";
+}
+
+// ============================================================================
+// 6) Embedding (single & batch) dengan EmbeddingConfig in-memory
+// ============================================================================
+void usage_embedding(const std::string& emb_model_path) {
+    std::cout << "[6/7] Embedding single & batch...\n";
+
+    Runtime rt;
+    rt.configure_engine(EngineConfig{});
+
+    // Untuk embedding in-memory config via file path tidak tersedia di API
+    // (embed menerima config_path). Kita demonstrasikan penanganan error
+    // dan bentuk request yang benar; jalur sukses butuh file embedding.json.
+    // Di sini kita bangun request batch yang valid secara struktur.
+    BatchEmbeddingRequest batch;
+    EmbeddingRequest a; a.text = "dokumen pertama";
+    EmbeddingRequest b; b.text = "dokumen kedua";
+    b.prompt = "passage: {text}"; // contoh preprocessing template
+    batch.requests = {a, b};
+    require(batch.valid(), "batch request harus valid");
+    require(a.render() == "dokumen pertama", "render tanpa template = text");
+    require(b.render() == "passage: dokumen kedua", "render template salah");
+
+    // Panggilan dengan path config yang tidak ada -> error terkontrol.
+    // (API dapat mengembalikan error batch-level atau per-item tergantung jalur kegagalan;
+    //  yang penting tidak crash dan status dapat diperiksa.)
+    auto bad = rt.embed_batch("nonexistent-embedding.json", batch);
+    if (!bad.ok()) {
+        std::cout << "      Struktur batch & render OK; error embed: "
+                  << operation_status_name(bad.status) << "\n";
+    } else {
+        std::cout << "      Struktur batch & render OK; batch ok, item gagal="
+                  << bad.value.failed_count() << "\n";
+    }
+
+    (void)emb_model_path; // model embedding dapat dipakai bila ada embedding.json
+}
+
+// ============================================================================
+// 7) Shutdown eksplisit & perilaku setelah shutdown
+// ============================================================================
+void usage_shutdown() {
+    std::cout << "[7/7] Shutdown & lifecycle...\n";
+
+    Runtime rt;
+    rt.configure_engine(EngineConfig{});
+
+    // shutdown() idempotent dan aman dipanggil berkali-kali.
+    rt.shutdown();
+    rt.shutdown();
+
+    GenerationRequest req;
+    req.prompt = "setelah shutdown";
+    req.max_tokens = 4;
+    auto res = rt.generate("apa-saja.json", req);
+    require(!res.ok(), "generate setelah shutdown harus gagal");
+    std::cout << "      Setelah shutdown -> " << operation_status_name(res.status) << "\n";
+}
+
+// ============================================================================
+// 8) Batch Generation: Mode A (multi-context) & Mode B (multi-sequence)
+// ============================================================================
+void usage_batch_generation(const std::string& model_path,
+                            const std::string& second_model_path) {
+    std::cout << "[8/8] Batch generation (multi-context + multi-sequence)...\n";
+
+    Runtime rt;
+    EngineConfig ecfg;
+    ecfg.execution_mode = ExecutionMode::PerSession;
+    rt.configure_engine(ecfg);
+
+    LlmConfig cfg;
+    cfg.model.path = model_path;
+    cfg.context.n_ctx = 1024;
+    cfg.context.n_batch = 128;
+    cfg.context.n_ubatch = 128;
+    cfg.context.n_seq_max = 2;   // 3 request > 2 slot -> harus daur ulang seq_id
+    cfg.context.kv_unified = true;
+    cfg.sampler.temperature = 0.1f;
+
+    // Mode B: 3 request dalam 1 ExecutionContext dengan 2 slot seq.
+    std::vector<GenerationRequest> reqs(3);
+    reqs[0].prompt = "Sebutkan satu huruf: ";
+    reqs[1].prompt = "Sebutkan satu angka: ";
+    reqs[2].prompt = "Sebutkan satu warna: ";
+    for (auto& r : reqs) r.max_tokens = 8;
+
+    auto seq_res = rt.generate_batch(cfg, reqs, /*stream=*/false, /*collect_metrics=*/true);
+    require(seq_res.ok(), "Mode B batch harus sukses: " + seq_res.error_message);
+    require(seq_res.value.items.size() == 3, "Mode B harus mengembalikan 3 item");
+    require(seq_res.value.successful_count() == 3,
+            "Mode B semua item harus sukses (got=" + std::to_string(seq_res.value.successful_count()) + ")");
+    for (const auto& item : seq_res.value.items) {
+        require(item.ok(), "Item Mode B gagal: " + item.error_message);
+        require(!item.generation.text.empty(), "Item Mode B harus menghasilkan teks");
+        std::cout << "      seq[" << item.input_index << "] finish="
+                  << finish_reason_name(item.generation.finish_reason)
+                  << " tokens=" << item.generation.generated_tokens.size() << "\n";
+    }
+
+    // Mode A: 1 item dengan config valid + 1 item tanpa config -> error terisolasi.
+    BatchGenerationRequest mixed;
+    BatchGenerationItem good;
+    good.llm_config = cfg;
+    good.request.prompt = "Balas sangat singkat.";
+    good.request.max_tokens = 4;
+    mixed.items.push_back(std::move(good));
+
+    BatchGenerationItem bad;
+    bad.request.prompt = "Tanpa konfigurasi.";
+    bad.request.max_tokens = 4;
+    mixed.items.push_back(std::move(bad));
+
+    auto ctx_res = rt.generate_batch(mixed, /*stream=*/false, /*collect_metrics=*/false);
+    require(ctx_res.ok(), "Mode A batch harus mengembalikan hasil");
+    require(ctx_res.value.items.size() == 2, "Mode A harus mengembalikan 2 item");
+    require(ctx_res.value.items[0].ok(), "Item Mode A dengan config harus sukses: " +
+            ctx_res.value.items[0].error_message);
+    require(!ctx_res.value.items[1].ok(), "Item Mode A tanpa config harus gagal");
+    std::cout << "      Mode A: successful=" << ctx_res.value.successful_count()
+              << " failed=" << ctx_res.value.failed_count() << "\n";
+
+    // Kuota keras model: generate + batch tetap aman dengan max_loaded_models = 1.
+    {
+        Runtime quota_rt;
+        EngineConfig qcfg;
+        qcfg.execution_mode = ExecutionMode::PerSession;
+        qcfg.max_loaded_models = 1;
+        quota_rt.configure_engine(qcfg);
+
+        GenerationRequest qreq;
+        qreq.prompt = "Balas sangat singkat.";
+        qreq.max_tokens = 4;
+        auto qres = quota_rt.generate(cfg, qreq, /*stream=*/false, /*collect_metrics=*/false);
+        require(qres.ok(), "generate dengan max_loaded_models=1 harus sukses: " + qres.error_message);
+
+        auto qbatch = quota_rt.generate_batch(cfg, reqs, /*stream=*/false, /*collect_metrics=*/false);
+        require(qbatch.ok(), "batch dengan max_loaded_models=1 harus sukses: " + qbatch.error_message);
+        require(qbatch.value.successful_count() == 3,
+                "batch dengan max_loaded_models=1 harus menyelesaikan 3 item");
+        std::cout << "      Kuota max_loaded_models=1: generate + batch OK\n";
+    }
+
+    // Dua model berbeda dengan kuota 1 -> dua gelombang Model Bucket.
+    if (!second_model_path.empty() && std::filesystem::is_regular_file(second_model_path)) {
+        Runtime wave_rt;
+        EngineConfig wcfg;
+        wcfg.execution_mode = ExecutionMode::PerSession;
+        wcfg.max_loaded_models = 1;
+        wave_rt.configure_engine(wcfg);
+
+        LlmConfig cfg_b;
+        cfg_b.model.path = second_model_path;
+        cfg_b.context.n_ctx = 1024;
+        cfg_b.context.n_batch = 128;
+        cfg_b.context.n_ubatch = 128;
+        cfg_b.context.n_seq_max = 2;
+        cfg_b.context.kv_unified = true;
+        cfg_b.sampler.temperature = 0.1f;
+
+        BatchGenerationRequest wave;
+        for (int i = 0; i < 2; ++i) {
+            BatchGenerationItem item;
+            item.llm_config = cfg;
+            item.request.prompt = "Sebutkan satu huruf: ";
+            item.request.max_tokens = 4;
+            wave.items.push_back(std::move(item));
+        }
+        BatchGenerationItem item_b;
+        item_b.llm_config = cfg_b;
+        item_b.request.prompt = "Sebutkan satu angka: ";
+        item_b.request.max_tokens = 4;
+        wave.items.push_back(std::move(item_b));
+
+        auto wres = wave_rt.generate_batch(wave, /*stream=*/false, /*collect_metrics=*/false);
+        require(wres.ok(), "wave batch harus sukses: " + wres.error_message);
+        require(wres.value.successful_count() == 3,
+                "semua item wave harus sukses (got=" +
+                std::to_string(wres.value.successful_count()) + ")");
+        require(wres.value.execution_groups_count == 2,
+                "wave harus membentuk 2 grup model");
+        require(wres.value.multi_seq_groups_count == 1,
+                "hanya grup model pertama yang multi-sequence");
+        std::cout << "      Wave 2 model / kuota 1: groups=" << wres.value.execution_groups_count
+                  << " multi_seq=" << wres.value.multi_seq_groups_count << "\n";
+    }
+}
+
+} // namespace
+
+int main() {
+    try {
+        std::cout << "== runtime-engine: usage tests ==\n";
+
+        // Bagian yang tidak butuh model (selalu jalan)
+        {
+            Runtime rt;
+            usage_configure_and_errors(rt);
+        }
+        usage_shutdown();
+
+        // Bagian yang butuh model GGUF
+        auto models = find_models();
+        if (models.llm.empty()) {
+            std::cout << "[2-5] SKIP: tidak ada model LLM GGUF di ./model\n";
+        } else {
+            std::cout << "      Model LLM: " << models.llm << "\n";
+            usage_generate_sync(models.llm);
+            usage_streaming_chat(models.llm);
+            usage_async_and_cancel(models.llm);
+            usage_sessions(models.llm);
+            const char* second_env = std::getenv("LAM_TEST_MODEL2");
+            usage_batch_generation(models.llm, second_env ? second_env : "");
+        }
+
+        // Embedding: demo struktur request selalu jalan (di atas), bagian model opsional
+        if (models.embedding.empty()) {
+            std::cout << "[6]   SKIP jalur model embedding (struktur request tetap diuji)\n";
+        }
+        // jalankan demo struktur embedding (tidak butuh model nyata)
+        {
+            std::cout << "[6/7] (struktur) ";
+        }
+        usage_embedding(models.embedding);
+
+        std::cout << "\n==> SEMUA USAGE TESTS LULUS\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "\n[ERROR] " << e.what() << "\n";
+        return 1;
+    }
+}
+
+```
+
 ## File: modules/runtime-engine/tests/test_fixes.cpp
 ```
 #include "runtime-engine/runtime.hpp"
@@ -1011,1096 +1564,1171 @@ int main() {
 
 ```
 
-## File: modules/runtime-engine/tests/test_usage.cpp
+## File: modules/runtime-engine/include/runtime-engine/embedding_request.hpp
 ```
-// Contoh & tes penggunaan runtime-engine (API publik).
-// Menunjukkan: konfigurasi engine, generate sinkron/async, streaming,
-// manajemen sesi, embedding, serta penanganan error/shutdown.
-//
-// Tes yang memerlukan model akan di-skip otomatis bila file model tidak ada,
-// sehingga tetap aman dijalankan di lingkungan tanpa model GGUF.
+#pragma once
 
-#include "runtime-engine/runtime.hpp"
-#include "runtime-engine/engine_config.hpp"
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace simulacrum::engine {
+
+struct EmbeddingRequest {
+    std::string text;
+    std::string prompt;
+    std::unordered_map<std::string, std::string> variables;
+
+    std::string render() const {
+        if (prompt.empty()) return text;
+
+        std::string result;
+        result.reserve(prompt.size() + text.size());
+
+        size_t i = 0;
+        while (i < prompt.size()) {
+            if (prompt[i] == '{') {
+                const size_t close = prompt.find('}', i + 1);
+                if (close != std::string::npos) {
+                    const std::string key = prompt.substr(i + 1, close - (i + 1));
+                    if (key == "text") {
+                        result += text;
+                        i = close + 1;
+                        continue;
+                    }
+                    auto it = variables.find(key);
+                    if (it != variables.end()) {
+                        result += it->second;
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+            result.push_back(prompt[i]);
+            ++i;
+        }
+
+        return result;
+    }
+
+    bool valid() const { return !text.empty(); }
+};
+
+struct BatchEmbeddingRequest {
+    std::vector<EmbeddingRequest> requests;
+    bool valid() const { return !requests.empty(); }
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/batch_generation.hpp
+```
+// modules/runtime-engine/include/runtime-engine/batch_generation.hpp
+#pragma once
+
+#include "runtime-engine/generation_request.hpp"
+#include "runtime-engine/generation_result.hpp"
 #include "runtime-engine/runtime_config.hpp"
+#include "runtime-engine/runtime_status.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <future>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace simulacrum::engine {
+
+// Satu item dalam batch. Konfigurasi bisa berasal dari file JSON atau struct.
+struct BatchGenerationItem {
+    std::string              config_path;
+    std::optional<LlmConfig> llm_config;
+
+    GenerationRequest        request;
+
+    bool has_override_config() const {
+        return !config_path.empty() || llm_config.has_value();
+    }
+};
+
+struct BatchGenerationRequest {
+    std::vector<BatchGenerationItem> items;
+
+    // Item stateless dengan (Model + Context signature) yang sama otomatis digabung
+    // menjadi satu grup Multi-Sequence (Continuous Batching) pada 1 ExecutionContext.
+    bool auto_multi_sequence = true;
+
+    // Dipakai bila n_seq_max == 1 dan auto_multi_sequence aktif.
+    // 0 = gunakan jumlah item di grup (maksimal 8).
+    uint32_t default_max_seq_per_context = 4;
+
+    // Batas paralelisme antar-grup (0 = ikuti EngineConfig::execution_mode / max_concurrency).
+    size_t max_parallel_groups = 0;
+
+    // true = kegagalan satu item membatalkan item lain yang belum selesai.
+    bool fail_fast = false;
+
+    bool valid() const { return !items.empty(); }
+};
+
+struct BatchGenerationResult {
+    struct Item {
+        size_t           input_index = 0;
+        OperationStatus  status = OperationStatus::Success;
+        GenerationResult generation;
+        std::string      error_message;
+
+        bool ok() const { return status == OperationStatus::Success; }
+    };
+
+    std::vector<Item> items;
+    size_t            execution_groups_count = 0;
+    size_t            multi_seq_groups_count = 0;
+    double            total_elapsed_ms = 0.0;
+
+    size_t successful_count() const {
+        size_t n = 0;
+        for (const auto& item : items) if (item.ok()) ++n;
+        return n;
+    }
+    size_t failed_count() const { return items.size() - successful_count(); }
+    bool valid() const { return !items.empty(); }
+};
+
+class BatchGenerationHandle {
+public:
+    BatchGenerationHandle(std::future<Result<BatchGenerationResult>> future,
+                          std::shared_ptr<std::atomic<bool>> abort_signal)
+        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
+
+    bool is_done() const {
+        if (!future_.valid()) return true;
+        return future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+
+    void cancel() {
+        if (abort_signal_) abort_signal_->store(true, std::memory_order_relaxed);
+    }
+
+    bool is_cancelled() const {
+        return abort_signal_ && abort_signal_->load(std::memory_order_relaxed);
+    }
+
+    void wait() const {
+        if (future_.valid()) future_.wait();
+    }
+
+    bool wait_for(std::chrono::milliseconds timeout) const {
+        if (!future_.valid()) return true;
+        return future_.wait_for(timeout) == std::future_status::ready;
+    }
+
+    Result<BatchGenerationResult> get() {
+        if (!future_.valid()) {
+            return Result<BatchGenerationResult>::error(
+                OperationStatus::ErrorInternal, "Batch handle sudah diambil atau tidak valid");
+        }
+        return future_.get();
+    }
+
+private:
+    mutable std::future<Result<BatchGenerationResult>> future_;
+    std::shared_ptr<std::atomic<bool>> abort_signal_;
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/runtime_status.hpp
+```
+#pragma once
+
+#include <string>
+
+namespace simulacrum::engine {
+
+enum class RuntimeStatus {
+    Uninitialized,
+    Loading,
+    Ready,
+    Busy,
+    Error,
+    Shutdown
+};
+
+inline const char* status_name(RuntimeStatus s) {
+    switch (s) {
+        case RuntimeStatus::Uninitialized: return "uninitialized";
+        case RuntimeStatus::Loading:       return "loading";
+        case RuntimeStatus::Ready:         return "ready";
+        case RuntimeStatus::Busy:          return "busy";
+        case RuntimeStatus::Error:         return "error";
+        case RuntimeStatus::Shutdown:      return "shutdown";
+    }
+    return "unknown";
+}
+
+enum class OperationStatus {
+    Success,
+    ErrorInvalidConfig,
+    ErrorModelNotFound,
+    ErrorModelLoadFailed,
+    ErrorContextCreateFailed,
+    ErrorNotReady,
+    ErrorShutdown,
+    ErrorTokenLimit,
+    ErrorEmbeddingNotSupported,
+    ErrorBusy,      // Antrean penuh / sistem sibuk
+    ErrorTimeout,   // Timeout saat menunggu giliran di antrean
+    ErrorBackendNotAvailable,   // Backend tidak terkompilasi / tidak ditemukan
+    ErrorUnsupportedModality,   // Backend ada, tetapi tidak mendukung modality ini
+    ErrorInvalidInput,          // Input audio/teks tidak valid
+    ErrorInternal
+};
+
+inline const char* operation_status_name(OperationStatus s) {
+    switch (s) {
+        case OperationStatus::Success:                  return "success";
+        case OperationStatus::ErrorInvalidConfig:       return "error_invalid_config";
+        case OperationStatus::ErrorModelNotFound:       return "error_model_not_found";
+        case OperationStatus::ErrorModelLoadFailed:     return "error_model_load_failed";
+        case OperationStatus::ErrorContextCreateFailed: return "error_context_create_failed";
+        case OperationStatus::ErrorNotReady:            return "error_not_ready";
+        case OperationStatus::ErrorShutdown:            return "error_shutdown";
+        case OperationStatus::ErrorTokenLimit:          return "error_token_limit";
+        case OperationStatus::ErrorEmbeddingNotSupported: return "error_embedding_not_supported";
+        case OperationStatus::ErrorBusy:                return "error_busy";
+        case OperationStatus::ErrorTimeout:             return "error_timeout";
+        case OperationStatus::ErrorBackendNotAvailable:  return "error_backend_not_available";
+        case OperationStatus::ErrorUnsupportedModality:  return "error_unsupported_modality";
+        case OperationStatus::ErrorInvalidInput:         return "error_invalid_input";
+        case OperationStatus::ErrorInternal:            return "error_internal";
+    }
+    return "unknown";
+}
+
+template<typename T>
+struct Result {
+    T               value;
+    OperationStatus status = OperationStatus::Success;
+    std::string     error_message;
+
+    bool ok() const { return status == OperationStatus::Success; }
+    explicit operator bool() const { return ok(); }
+
+    static Result success(T v) {
+        return {std::move(v), OperationStatus::Success, ""};
+    }
+    static Result error(OperationStatus s, std::string msg) {
+        return {T{}, s, std::move(msg)};
+    }
+};
+
+} // namespace simulacrum::engine
+```
+
+## File: modules/runtime-engine/include/runtime-engine/runtime_config.hpp
+```
+// modules/runtime-engine/include/runtime-engine/runtime_config.hpp
+#pragma once
+
+#include <string>
+#include <cstdint>
+
+namespace simulacrum::engine {
+
+struct SessionConfig {
+    std::string default_session_id = "default";
+    size_t max_active_sessions = 3;
+    enum class EvictionPolicy { LRU, FIFO, None };
+    EvictionPolicy eviction = EvictionPolicy::LRU;
+    uint32_t idle_timeout_sec = 0;
+};
+
+struct LlmConfig {
+    struct Backend {
+        std::string plugins_path;
+        bool        enable_npu = true;
+        bool        verbose_logging = false;
+    } backend_options;
+
+    std::string backend = "auto";   // "auto" | "llama_cpp" | ...
+    bool        pin_in_memory = false; // true = tidak dieviksi LRU, tetap dihitung di kuota
+
+    struct Model {
+        std::string path;
+        int32_t     n_gpu_layers = 0;
+        int32_t     main_gpu = 0;
+        bool        check_tensors = false;
+        bool        use_extra_bufts = false;
+        bool        vocab_only = false;
+        bool        no_host = false;
+        bool        no_alloc = false;
+        bool        load_mtp = false;
+    } model;
+
+    std::string system_prompt;
+    std::string chat_template = "model";
+    std::string thinking_mode = "auto";
+    std::string reasoning_format = "none";
+    std::string session_id;
+    bool persistent_cache = false;
+
+    struct Context {
+        uint32_t n_ctx = 4096;
+        uint32_t n_batch = 512;
+        uint32_t n_ubatch = 512;
+        int32_t  n_threads = 4;
+        int32_t  n_threads_batch = 4;
+        bool     embeddings = false;
+        bool     offload_kqv = true;
+        bool     op_offload = true;
+        bool     swa_full = true;
+        bool     kv_unified = true;
+        bool     no_perf = false;
+        std::string flash_attn = "auto";
+        std::string pooling = "unspecified";
+        int32_t type_k = -1;
+        int32_t type_v = -1;
+        std::string ctx_type = "default";
+        std::string rope_scaling_type = "unspecified";
+        std::string attention_type = "unspecified";
+        float rope_freq_base = 0.0f;
+        float rope_freq_scale = 0.0f;
+        float yarn_ext_factor = -1.0f;
+        float yarn_attn_factor = 1.0f;
+        float yarn_beta_fast = 32.0f;
+        float yarn_beta_slow = 1.0f;
+        uint32_t yarn_orig_ctx = 0;
+        float defrag_thold = -1.0f;
+        uint32_t n_seq_max = 1;
+        uint32_t n_rs_seq = 0;
+        size_t moe_cache_size = 0;
+    } context;
+
+    struct Sampler {
+        std::string mode = "standard";
+        float    temperature = 0.6f;
+        float    top_p = 0.95f;
+        float    min_p = 0.0f;
+        int32_t  top_k = 20;
+        int32_t  penalty_last_n = 64;
+        float    penalty_repeat = 1.15f;
+        float    penalty_freq = 0.35f;
+        float    penalty_present = 0.30f;
+        uint32_t seed = 42;
+        float    mirostat_tau = 5.0f;
+        float    mirostat_eta = 0.1f;
+        float    dry_multiplier = 0.8f;
+        float    dry_base = 1.75f;
+        int32_t  dry_allowed_length = 2;
+        int32_t  dry_penalty_last_n = 64;
+        float    banned_token_bias = -100.0f;
+    } sampler;
+
+    struct Generation {
+        int32_t grace_tokens = 100;
+        int32_t max_token_repeat_streak = 4;
+    } generation;
+
+};
+
+struct EmbeddingConfig {
+    std::string backend = "auto";   // "auto" | "llama_cpp" | ...
+    bool        pin_in_memory = false;
+
+    struct Model {
+        std::string path;
+        uint32_t    n_ctx = 2048;
+        uint32_t    n_batch = 128;
+        std::string n_threads = "auto";
+    } model;
+
+    struct Embedding {
+        std::string pooling = "auto";
+        bool        normalize = true;
+        int32_t     dimensions = 0;
+    } embedding;
+
+    struct Processing {
+        int32_t batch_size = 16;
+    } processing;
+};
+
+LlmConfig       load_llm_config(const std::string& path);
+EmbeddingConfig load_embedding_config(const std::string& path);
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/generation_handle.hpp
+```
+#pragma once
+
+#include "runtime-engine/generation_result.hpp"
+#include "runtime-engine/runtime_status.hpp"
+
+#include <future>
+#include <memory>
+#include <atomic>
+#include <chrono>
+
+namespace simulacrum::engine {
+
+class GenerationHandle {
+public:
+    GenerationHandle(std::future<Result<GenerationResult>> future,
+                     std::shared_ptr<std::atomic<bool>> abort_signal)
+        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
+
+    // 1. Cek apakah proses sudah selesai tanpa memblokir
+    bool is_done() const {
+        if (!future_.valid()) return true;
+        return future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+
+    // 2. Batalkan generasi secara instan dari thread luar
+    void cancel() {
+        if (abort_signal_) {
+            abort_signal_->store(true, std::memory_order_relaxed);
+        }
+    }
+
+    // 3. Cek apakah request telah dibatalkan
+    bool is_cancelled() const {
+        return abort_signal_ && abort_signal_->load(std::memory_order_relaxed);
+    }
+
+    // 4. Tunggu sampai selesai (blocking)
+    void wait() const {
+        if (future_.valid()) {
+            future_.wait();
+        }
+    }
+
+    // 5. Tunggu dengan batas waktu (misal: cek selama 50ms)
+    bool wait_for(std::chrono::milliseconds timeout) const {
+        if (!future_.valid()) return true;
+        return future_.wait_for(timeout) == std::future_status::ready;
+    }
+
+    // 6. Ambil hasil generasi (akan menunggu jika belum selesai)
+    Result<GenerationResult> get() {
+        if (!future_.valid()) {
+            return Result<GenerationResult>::error(
+                OperationStatus::ErrorInternal, "Handle sudah diambil atau tidak valid");
+        }
+        return future_.get();
+    }
+
+private:
+    mutable std::future<Result<GenerationResult>> future_;
+    std::shared_ptr<std::atomic<bool>> abort_signal_;
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/engine_config.hpp
+```
+#pragma once
+
+#include <string>
+#include <cstdint>
+#include "runtime-engine/runtime_config.hpp"
+
+namespace simulacrum::engine {
+
+enum class LoadStrategy {
+    Lazy,
+    Sequential,
+    Parallel
+};
+
+inline const char* load_strategy_name(LoadStrategy s) {
+    switch (s) {
+        case LoadStrategy::Lazy:       return "lazy";
+        case LoadStrategy::Sequential: return "sequential";
+        case LoadStrategy::Parallel:   return "parallel";
+    }
+    return "unknown";
+}
+
+inline LoadStrategy parse_load_strategy(const std::string& s) {
+    if (s == "sequential") return LoadStrategy::Sequential;
+    if (s == "parallel")   return LoadStrategy::Parallel;
+    return LoadStrategy::Lazy;
+}
+
+enum class ExecutionMode {
+    PerSession,  // Paralel antar sesi, serial per sesi (default)
+    Sequential,  // 1-per-1 global untuk seluruh engine (hemat RAM/CPU)
+    Pooled       // Dibatasi maksimal N slot konkruensi
+};
+
+inline const char* execution_mode_name(ExecutionMode m) {
+    switch (m) {
+        case ExecutionMode::PerSession: return "per_session";
+        case ExecutionMode::Sequential: return "sequential";
+        case ExecutionMode::Pooled:     return "pooled";
+    }
+    return "per_session";
+}
+
+inline ExecutionMode parse_execution_mode(const std::string& s) {
+    if (s == "sequential") return ExecutionMode::Sequential;
+    if (s == "pooled")     return ExecutionMode::Pooled;
+    return ExecutionMode::PerSession;
+}
+
+struct DefaultBackendsConfig {
+    std::string llm       = "llama_cpp";
+    std::string embedding = "llama_cpp";
+    std::string stt       = "sherpa_onnx";
+    std::string tts       = "sherpa_onnx";
+};
+
+struct EngineConfig {
+    LoadStrategy load_strategy = LoadStrategy::Lazy;
+    ExecutionMode execution_mode = ExecutionMode::PerSession;
+    uint32_t max_concurrency = 0;   // Digunakan pada mode 'pooled' (0 = hardware_concurrency)
+    uint32_t max_queue_size = 0;    // 0 = tanpa batas; > 0 tolak dengan ErrorBusy jika antrean penuh
+    uint32_t queue_timeout_ms = 0;  // 0 = tunggu tanpa batas; > 0 timeout jika terlalu lama antre
+    uint32_t max_loaded_models = 0; // 0 = tanpa batas; > 0 batas keras model unik di RAM
+
+    DefaultBackendsConfig default_backends;
+
+    std::string load_mode = "auto";
+    std::string lazy_mode = "auto";
+    std::string session_cache_path = ".cache/simulacrum/session-cache";
+    SessionConfig session;
+    bool verbose = false;
+    std::string backend_plugins_path;
+    bool enable_npu = true;
+};
+
+EngineConfig load_engine_config(const std::string& path);
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/runtime.hpp
+```
+// modules/runtime-engine/include/runtime-engine/runtime.hpp
+#pragma once
+
+#include "runtime-engine/runtime_status.hpp"
 #include "runtime-engine/generation_request.hpp"
 #include "runtime-engine/generation_result.hpp"
 #include "runtime-engine/embedding_request.hpp"
 #include "runtime-engine/embedding_result.hpp"
+#include "runtime-engine/embedding_identity.hpp"
+#include "runtime-engine/engine_config.hpp"
+#include "runtime-engine/runtime_config.hpp"
 #include "runtime-engine/generation_handle.hpp"
+#include "runtime-engine/batch_generation.hpp"
+#include "runtime-engine/stt_types.hpp"
+#include "runtime-engine/tts_types.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace simulacrum::engine {
+
+class RuntimeImpl;
+
+class Runtime {
+public:
+    Runtime();
+    ~Runtime();
+
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
+
+    void configure_engine(const std::string& engine_config_path);
+    void configure_engine(const EngineConfig& config);
+
+    // API Non-blocking (Asynchronous)
+    GenerationHandle generate_async(
+        const std::string& config_path,
+        GenerationRequest request,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    // API Sinkron tetap ada sebagai wrapper praktis
+    Result<GenerationResult> generate(
+        const std::string& config_path,
+        const GenerationRequest& request,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    // ================= GENERATION: VIA IN-MEMORY STRUCT =================
+    Result<GenerationResult> generate(
+        const LlmConfig& config,
+        const GenerationRequest& request,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    GenerationHandle generate_async(
+        const LlmConfig& config,
+        GenerationRequest request,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    Result<EmbeddingResult> embed(
+        const std::string& config_path,
+        const EmbeddingRequest& request
+    );
+
+    Result<EmbeddingResult> embed(
+        const std::string& config_path,
+        const std::string& text
+    );
+
+    Result<BatchEmbeddingResult> embed_batch(
+        const std::string& config_path,
+        const BatchEmbeddingRequest& request
+    );
+
+    // ================= BATCH GENERATION (HYBRID: MULTI-CONTEXT + MULTI-SEQUENCE) =================
+    // Satu entry point: item stateless dengan Model+Context sama otomatis digabung
+    // menjadi satu grup continuous-batching; item stateful/reuse KV tetap memakai sesi sendiri.
+    Result<BatchGenerationResult> generate_batch(
+        const BatchGenerationRequest& request,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    BatchGenerationHandle generate_batch_async(
+        BatchGenerationRequest request,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    // Convenience wrapper: membangun BatchGenerationRequest dari satu config + banyak request.
+    Result<BatchGenerationResult> generate_batch(
+        const std::string& config_path,
+        const std::vector<GenerationRequest>& requests,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    Result<BatchGenerationResult> generate_batch(
+        const LlmConfig& config,
+        const std::vector<GenerationRequest>& requests,
+        bool stream = false,
+        bool collect_metrics = false
+    );
+
+    // ================= STT =================
+    Result<SttResult> transcribe(const std::string& config_path, const SttRequest& request);
+    Result<SttResult> transcribe(const SttConfig& config, const SttRequest& request);
+    SttHandle         transcribe_async(const std::string& config_path, SttRequest request);
+    SttHandle         transcribe_async(const SttConfig& config, SttRequest request);
+
+    // ================= TTS =================
+    Result<TtsResult> synthesize(const std::string& config_path, const TtsRequest& request, bool stream = false);
+    Result<TtsResult> synthesize(const TtsConfig& config, const TtsRequest& request, bool stream = false);
+    TtsHandle         synthesize_async(const std::string& config_path, TtsRequest request, bool stream = false);
+    TtsHandle         synthesize_async(const TtsConfig& config, TtsRequest request, bool stream = false);
+
+    // ================= MODEL RESIDENCY CONTROL =================
+    // Lepas pin_in_memory agar model bisa dieviksi LRU.
+    void unpin_model(const std::string& model_path_or_key);
+
+    void reset_session(const std::string& config_path, const std::string& session_id);
+    void reset_session(const std::string& session_id);
+    void reset_all_sessions(const std::string& config_path);
+
+    void preload(const std::vector<std::string>& config_paths);
+    void preload(const std::string& config_path);
+
+    void shutdown();
+
+private:
+    std::unique_ptr<RuntimeImpl> impl_;
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/embedding_identity.hpp
+```
+#pragma once
+
+#include <string>
+#include <cstdint>
+
+namespace simulacrum::engine {
+
+enum class EmbeddingPooling {
+    Unspecified = -1,
+    None        = 0,
+    Mean        = 1,
+    Cls         = 2,
+    Last        = 3,
+    Rank        = 4
+};
+
+inline const char* pooling_name(EmbeddingPooling p) {
+    switch (p) {
+        case EmbeddingPooling::None: return "none";
+        case EmbeddingPooling::Mean: return "mean";
+        case EmbeddingPooling::Cls:  return "cls";
+        case EmbeddingPooling::Last: return "last";
+        case EmbeddingPooling::Rank: return "rank";
+        default:                     return "unspecified";
+    }
+}
+
+struct EmbeddingIdentity {
+    std::string      model_id;
+    std::string      model_version;
+    int32_t          dimension = 0;
+    EmbeddingPooling pooling = EmbeddingPooling::Unspecified;
+    bool             normalize = false;
+    std::string      preprocessing_version;
+
+    bool compatible_with(const EmbeddingIdentity& other) const {
+        return model_id == other.model_id
+            && model_version == other.model_version
+            && dimension == other.dimension
+            && pooling == other.pooling
+            && normalize == other.normalize
+            && preprocessing_version == other.preprocessing_version;
+    }
+
+    std::string to_string() const {
+        return model_id + "@" + model_version + " (dim=" + std::to_string(dimension) +
+               ", pool=" + pooling_name(pooling) +
+               ", norm=" + (normalize ? "true" : "false") +
+               ", preprocessing=" + preprocessing_version + ")";
+    }
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/generation_result.hpp
+```
+#pragma once
+
+#include <string>
+#include <vector>
+#include <cstdint>
+
+namespace simulacrum::engine {
+
+enum class FinishReason {
+    Unknown,
+    EOG,            // Model selesai secara alami (EOS token)
+    Length,         // Terhenti karena batas max_tokens tercapai
+    StopString,     // Terhenti karena menemukan salah satu stop_strings
+    ContextLimit,   // Konteks KV n_ctx penuh
+    Cancelled       // Dibatalkan oleh pengguna / abort signal
+};
+
+inline const char* finish_reason_name(FinishReason r) {
+    switch (r) {
+        case FinishReason::EOG:          return "stop";
+        case FinishReason::Length:       return "length";
+        case FinishReason::StopString:   return "stop_string";
+        case FinishReason::ContextLimit: return "context_limit";
+        case FinishReason::Cancelled:    return "cancelled";
+        default:                         return "unknown";
+    }
+}
+
+struct GenerationMetrics {
+    int32_t prompt_tokens    = 0;
+    double  prompt_time_ms   = 0.0;
+    double  prefill_tps      = 0.0;
+
+    int32_t gen_tokens       = 0;
+    double  gen_time_ms      = 0.0;
+    double  generation_tps   = 0.0;
+    double  ttft_ms          = 0.0; // Time-to-First-Token (milidetik)
+
+    double  total_time_ms    = 0.0;
+
+    bool    cache_hit        = false;
+    size_t  reused_tokens    = 0;
+    double  reuse_time_ms    = 0.0;
+    double  reuse_tps        = 0.0;
+
+    size_t  context_size     = 0;
+    double  context_usage_percent = 0.0;
+};
+
+struct GenerationResult {
+    std::string          text;                // Hasil teks utama (bersih)
+    std::string          reasoning_text;      // Teks proses penalaran (<think>) jika ada
+    FinishReason         finish_reason = FinishReason::Unknown;
+    std::string          matched_stop_string; // Stop string spesifik yang memicu terminasi (bila ada)
+    std::vector<int32_t> generated_tokens;    // Daftar ID token yang dihasilkan
+
+    GenerationMetrics    metrics;
+    bool                 success = false;
+    std::string          error_message;
+};
+
+} // namespace simulacrum::engine
+```
+
+## File: modules/runtime-engine/include/runtime-engine/generation_request.hpp
+```
+// modules/runtime-engine/include/runtime-engine/generation_request.hpp
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <functional>
+#include <map>
+#include <atomic>
+#include <memory>
+#include <optional>
+
+namespace simulacrum::engine {
+
+struct GenerationRequest {
+    std::string session_id;
+
+    std::string prompt;
+
+    int32_t max_tokens = 256;
+    std::vector<std::string> stop_strings;
+    std::string grammar_gbnf;
+    std::string grammar_root = "root";
+    std::vector<std::string> banned_tokens;
+
+    struct ChatMessage {
+        struct ToolCall {
+            std::string name;
+            std::string arguments;
+            std::string id;
+        };
+        std::string role;
+        std::string content;
+        std::string reasoning_content;
+        std::string tool_name;
+        std::string tool_call_id;
+        std::vector<ToolCall> tool_calls;
+    };
+    struct ChatTool {
+        std::string name;
+        std::string description;
+        std::string parameters = "{}";
+    };
+    std::vector<ChatMessage> messages;
+    std::vector<ChatTool> tools;
+    std::string tool_choice = "auto";
+    bool parallel_tool_calls = false;
+    std::map<std::string, std::string> chat_template_kwargs;
+    std::string continue_final_message = "none";
+    bool force_pure_content = false;
+
+    std::function<void(const std::string& piece)> on_token;
+    std::function<void(const std::string& log)> on_log;
+    std::function<void(size_t prompt_tokens)> on_prompt_ready;
+
+    // Callback khusus saat model berada dalam fase penalaran (blok thinking).
+    std::function<void(const std::string& piece)> on_reasoning;
+
+    bool strip_thinking = true;
+
+    // Fleksibilitas: Izinkan override sampler per-request (tanpa perlu reload file JSON)
+    std::optional<float>    temperature_override;
+    std::optional<float>    top_p_override;
+    std::optional<int32_t>  top_k_override;
+
+    // Controls how much prior KV state is retained before this generation.
+    // anchor_turn=0 clears all KV; positive values retain tokens before that
+    // 1-based user turn. Positive anchors require chat messages.
+    bool reset_generate = true;
+    uint32_t anchor_turn = 0;
+
+    // Internal signal untuk menghentikan proses generasi di tengah jalan
+    std::shared_ptr<std::atomic<bool>> abort_signal = nullptr;
+
+    bool valid() const {
+        return !prompt.empty() || !messages.empty();
+    }
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/include/runtime-engine/embedding_result.hpp
+```
+#pragma once
+
+#include "runtime-engine/embedding_identity.hpp"
 #include "runtime-engine/runtime_status.hpp"
 
-#include <chrono>
-#include <cstdlib>
-#include <filesystem>
-#include <iostream>
-#include <stdexcept>
+#include <cstddef>
 #include <string>
-#include <thread>
 #include <vector>
-
-using namespace simulacrum::engine;
-
-namespace {
-
-void require(bool condition, const std::string& msg) {
-    if (!condition) throw std::runtime_error("TEST GAGAL: " + msg);
-}
-
-// --- Util: cari model kecil yang tersedia untuk demo ---
-struct ModelPaths {
-    std::string llm;
-    std::string embedding;
-};
-
-ModelPaths find_models() {
-    ModelPaths m;
-    if (const char* env = std::getenv("LAM_TEST_MODEL")) {
-        if (std::filesystem::is_regular_file(env)) m.llm = env;
-    }
-    const std::vector<std::string> llm_candidates = {
-        "model/josiefied-qwen3-0.6b-abliterated-v1.q8_0/josiefied-qwen3-0.6b-abliterated-v1.q8_0.gguf",
-        "model/MiniCPM5-1B-Q4_K_M/MiniCPM5-1B-Q4_K_M.gguf",
-    };
-    const std::vector<std::string> emb_candidates = {
-        "model/embeddinggemma-300m-Q4_0/embeddinggemma-300m-Q4_0.gguf",
-        "model/embeddinggemma-2-Q8_0/embeddinggemma-2-Q8_0.gguf",
-    };
-    for (const auto& p : llm_candidates) {
-        if (std::filesystem::is_regular_file(p)) { m.llm = p; break; }
-    }
-    for (const auto& p : emb_candidates) {
-        if (std::filesystem::is_regular_file(p)) { m.embedding = p; break; }
-    }
-    return m;
-}
-
-// ============================================================================
-// 1) Konfigurasi engine & penanganan error dasar
-// ============================================================================
-void usage_configure_and_errors(Runtime& rt) {
-    std::cout << "[1/7] Konfigurasi EngineConfig & validasi error...\n";
-
-    // Konfigurasi engine secara in-memory (tanpa file JSON).
-    EngineConfig ecfg;
-    ecfg.execution_mode = ExecutionMode::PerSession; // paralel antar sesi
-    ecfg.max_queue_size = 0;      // 0 = antrean tanpa batas
-    ecfg.queue_timeout_ms = 0;    // 0 = tunggu tanpa batas
-    ecfg.load_strategy = LoadStrategy::Lazy;
-    ecfg.verbose = false;
-    rt.configure_engine(ecfg);
-
-    // Request tidak valid (prompt & messages kosong) -> ErrorInvalidConfig.
-    GenerationRequest bad;
-    bad.max_tokens = 8;
-    auto res = rt.generate("nonexistent-config.json", bad);
-    require(!res.ok(), "Request kosong harus gagal");
-    require(res.status == OperationStatus::ErrorInvalidConfig ||
-            res.status == OperationStatus::ErrorNotReady ||
-            res.status == OperationStatus::ErrorInternal,
-            "Status error tak terduga: " + std::string(operation_status_name(res.status)));
-
-    // Config path tidak ada -> error terkontrol (bukan crash).
-    GenerationRequest req;
-    req.prompt = "Halo";
-    req.max_tokens = 8;
-    auto res2 = rt.generate("path/yang/tidak/ada.json", req);
-    require(!res2.ok(), "Config tidak ada harus mengembalikan error");
-
-    std::cout << "      -> error path/config ditangani: "
-              << operation_status_name(res2.status) << "\n";
-}
-
-// ============================================================================
-// 2) Generasi sinkron dengan LlmConfig in-memory (tanpa file JSON)
-// ============================================================================
-void usage_generate_sync(const std::string& model_path) {
-    std::cout << "[2/7] Generasi sinkron (LlmConfig in-memory)...\n";
-
-    Runtime rt;
-    EngineConfig ecfg;
-    ecfg.execution_mode = ExecutionMode::PerSession;
-    rt.configure_engine(ecfg);
-
-    // Bangun konfigurasi LLM langsung di memori.
-    LlmConfig llm;
-    llm.model.path = model_path;
-    llm.model.n_gpu_layers = 0;          // CPU-only contoh
-    llm.context.n_ctx = 512;
-    llm.context.n_batch = 256;
-    llm.context.n_threads = std::max(1, (int)std::thread::hardware_concurrency());
-    llm.sampler.mode = "standard";
-    llm.sampler.temperature = 0.7f;
-    llm.sampler.top_p = 0.95f;
-    llm.sampler.top_k = 20;
-    llm.sampler.seed = 42;
-    llm.session_id = "demo-sync";
-    llm.system_prompt = "You are a helpful assistant. Answer briefly.";
-
-    GenerationRequest req;
-    req.prompt = "Sebutkan satu warna primer.";
-    req.max_tokens = 32;
-    req.reset_generate = true; // mulai bersih untuk sesi ini
-
-    auto result = rt.generate(llm, req, /*stream=*/false, /*collect_metrics=*/true);
-    if (!result.ok()) {
-        throw std::runtime_error(std::string("generate gagal: ") +
-                                 operation_status_name(result.status) + " - " + result.error_message);
-    }
-
-    std::cout << "      Teks      : \"" << result.value.text << "\"\n";
-    std::cout << "      Finish    : " << finish_reason_name(result.value.finish_reason) << "\n";
-    std::cout << "      Gen token : " << result.value.metrics.gen_tokens << "\n";
-    std::cout << "      TTFT (ms) : " << result.value.metrics.ttft_ms << "\n";
-    std::cout << "      TPS       : " << result.value.metrics.generation_tps << "\n";
-
-    require(result.value.success, "result.success harus true");
-}
-
-// ============================================================================
-// 3) Streaming token & callback reasoning (chat messages)
-// ============================================================================
-void usage_streaming_chat(const std::string& model_path) {
-    std::cout << "[3/7] Streaming + chat messages...\n";
-
-    Runtime rt;
-    rt.configure_engine(EngineConfig{});
-
-    // 3a. Thinking disabled -> jawaban harus langsung keluar ke on_token & text
-    {
-        LlmConfig llm;
-        llm.model.path = model_path;
-        llm.context.n_ctx = 512;
-        llm.context.n_batch = 256;
-        llm.session_id = "demo-stream-nothink";
-        llm.chat_template = "model";
-        llm.thinking_mode = "disabled";
-        llm.system_prompt = "You are a helpful assistant.";
-
-        GenerationRequest req;
-        req.messages.push_back({"user", "Jawab dengan satu kata: ibu kota Indonesia?"});
-        req.max_tokens = 32;
-        req.strip_thinking = true;
-
-        std::string streamed;
-        req.on_token = [&streamed](const std::string& piece) {
-            streamed += piece;
-        };
-
-        auto result = rt.generate(llm, req, /*stream=*/true, /*collect_metrics=*/true);
-        if (!result.ok()) {
-            throw std::runtime_error(std::string("streaming gagal: ") +
-                                     operation_status_name(result.status) + " - " + result.error_message);
-        }
-
-        std::cout << "      [no-think] Streamed  : \"" << streamed << "\"\n";
-        std::cout << "      [no-think] Final text: \"" << result.value.text << "\"\n";
-        require(result.value.success, "Streaming result.success harus true");
-        require(streamed == result.value.text, "Streamed harus sama persis dengan Final text");
-        require(!result.value.text.empty(), "Final text tidak boleh kosong saat thinking_mode=disabled");
-    }
-
-    // 3b. Thinking auto + max_tokens cukup -> reasoning & final text terpisah bersih
-    {
-        LlmConfig llm;
-        llm.model.path = model_path;
-        llm.context.n_ctx = 1024;
-        llm.context.n_batch = 256;
-        llm.session_id = "demo-stream-think";
-        llm.chat_template = "model";
-        llm.thinking_mode = "auto";
-        llm.system_prompt = "You are a helpful assistant.";
-
-        GenerationRequest req;
-        req.messages.push_back({"user", "Jawab dengan satu kata: ibu kota Indonesia?"});
-        req.max_tokens = 1024; // cukup untuk menyelesaikan <think>...</think> + jawaban
-        req.strip_thinking = true;
-
-        std::string streamed;
-        std::string streamed_reasoning;
-        req.on_token = [&streamed](const std::string& piece) {
-            streamed += piece;
-        };
-        req.on_reasoning = [&streamed_reasoning](const std::string& piece) {
-            streamed_reasoning += piece;
-        };
-        req.on_prompt_ready = [](size_t prompt_tokens) {
-            std::cout << "      [think] Prompt tokens siap: " << prompt_tokens << "\n";
-        };
-
-        auto result = rt.generate(llm, req, /*stream=*/true, /*collect_metrics=*/true);
-        if (!result.ok()) {
-            throw std::runtime_error(std::string("streaming think gagal: ") +
-                                     operation_status_name(result.status) + " - " + result.error_message);
-        }
-
-        std::cout << "      [think] Reasoning : \"" << result.value.reasoning_text << "\"\n";
-        std::cout << "      [think] Final text: \"" << result.value.text << "\"\n";
-        std::cout << "      [think] Finish    : " << finish_reason_name(result.value.finish_reason) << "\n";
-
-        require(result.value.success, "Streaming think result.success harus true");
-        require(streamed == result.value.text, "Streamed content harus sama dengan result.text");
-        require(streamed_reasoning == result.value.reasoning_text,
-                "Streamed reasoning harus sama dengan result.reasoning_text");
-        require(result.value.text.find("</think>") == std::string::npos,
-                "Tag </think> tidak boleh bocor ke Final text");
-    }
-}
-// ============================================================================
-// 4) Generasi asynchronous + cancel
-// ============================================================================
-void usage_async_and_cancel(const std::string& model_path) {
-    std::cout << "[4/7] Generasi async & cancel...\n";
-
-    Runtime rt;
-    rt.configure_engine(EngineConfig{});
-
-    LlmConfig llm;
-    llm.model.path = model_path;
-    llm.context.n_ctx = 512;
-    llm.context.n_batch = 256;
-    llm.session_id = "demo-async";
-
-    // 4a. Async normal: get() memblokir hingga selesai.
-    {
-        GenerationRequest req;
-        req.prompt = "Hitung 1+1 =";
-        req.max_tokens = 16;
-        GenerationHandle handle = rt.generate_async(llm, std::move(req), false, false);
-
-        // Polling non-blocking opsional:
-        while (!handle.is_done()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        auto res = handle.get();
-        if (!res.ok()) {
-            throw std::runtime_error(std::string("async gagal: ") + res.error_message);
-        }
-        std::cout << "      Async result: \"" << res.value.text << "\"\n";
-    }
-
-    // 4b. Cancel: batalkan request yang sedang/akan berjalan.
-    {
-        GenerationRequest req;
-        req.prompt = "Tuliskan cerita panjang tentang samudra.";
-        req.max_tokens = 256;
-        GenerationHandle handle = rt.generate_async(llm, std::move(req));
-
-        // Minta pembatalan; cancel() aman dipanggil kapan saja.
-        handle.cancel();
-        auto res = handle.get(); // menunggu hingga worker benar-benar berhenti
-        std::cout << "      Cancelled -> ok=" << res.ok()
-                  << " finish=" << finish_reason_name(res.value.finish_reason) << "\n";
-        // Setelah cancel, hasil bisa Cancelled/sukses-tercancel/error tergantung timing.
-        // Yang penting handle selesai dengan aman (get() mengembalikan) tanpa crash/hang.
-        (void)res;
-    }
-}
-
-// ============================================================================
-// 5) Sesi, reset KV, dan reuse konteks
-// ============================================================================
-void usage_sessions(const std::string& model_path) {
-    std::cout << "[5/7] Manajemen sesi & reset KV...\n";
-
-    Runtime rt;
-    EngineConfig ecfg;
-    ecfg.session.default_session_id = "default";
-    ecfg.session.max_active_sessions = 3;
-    rt.configure_engine(ecfg);
-
-    LlmConfig llm;
-    llm.model.path = model_path;
-    llm.context.n_ctx = 512;
-    llm.session_id = "sess-A";
-
-    // Turn 1 pada sesi A
-    GenerationRequest r1;
-    r1.session_id = "sess-A";
-    r1.prompt = "Ingat kata: MERAH.";
-    r1.max_tokens = 16;
-    r1.reset_generate = true; // hapus KV sesi sebelum request ini
-    auto res1 = rt.generate(llm, r1);
-    require(res1.ok(), "turn 1 gagal: " + res1.error_message);
-
-    // Reset eksplisit sesi
-    rt.reset_session(llm.model.path, "sess-A"); // atau rt.reset_session("sess-A")
-    rt.reset_all_sessions(llm.model.path);
-
-    std::cout << "      Sesi di-reset tanpa error.\n";
-}
-
-// ============================================================================
-// 6) Embedding (single & batch) dengan EmbeddingConfig in-memory
-// ============================================================================
-void usage_embedding(const std::string& emb_model_path) {
-    std::cout << "[6/7] Embedding single & batch...\n";
-
-    Runtime rt;
-    rt.configure_engine(EngineConfig{});
-
-    // Untuk embedding in-memory config via file path tidak tersedia di API
-    // (embed menerima config_path). Kita demonstrasikan penanganan error
-    // dan bentuk request yang benar; jalur sukses butuh file embedding.json.
-    // Di sini kita bangun request batch yang valid secara struktur.
-    BatchEmbeddingRequest batch;
-    EmbeddingRequest a; a.text = "dokumen pertama";
-    EmbeddingRequest b; b.text = "dokumen kedua";
-    b.prompt = "passage: {text}"; // contoh preprocessing template
-    batch.requests = {a, b};
-    require(batch.valid(), "batch request harus valid");
-    require(a.render() == "dokumen pertama", "render tanpa template = text");
-    require(b.render() == "passage: dokumen kedua", "render template salah");
-
-    // Panggilan dengan path config yang tidak ada -> error terkontrol.
-    // (API dapat mengembalikan error batch-level atau per-item tergantung jalur kegagalan;
-    //  yang penting tidak crash dan status dapat diperiksa.)
-    auto bad = rt.embed_batch("nonexistent-embedding.json", batch);
-    if (!bad.ok()) {
-        std::cout << "      Struktur batch & render OK; error embed: "
-                  << operation_status_name(bad.status) << "\n";
-    } else {
-        std::cout << "      Struktur batch & render OK; batch ok, item gagal="
-                  << bad.value.failed_count() << "\n";
-    }
-
-    (void)emb_model_path; // model embedding dapat dipakai bila ada embedding.json
-}
-
-// ============================================================================
-// 7) Shutdown eksplisit & perilaku setelah shutdown
-// ============================================================================
-void usage_shutdown() {
-    std::cout << "[7/7] Shutdown & lifecycle...\n";
-
-    Runtime rt;
-    rt.configure_engine(EngineConfig{});
-
-    // shutdown() idempotent dan aman dipanggil berkali-kali.
-    rt.shutdown();
-    rt.shutdown();
-
-    GenerationRequest req;
-    req.prompt = "setelah shutdown";
-    req.max_tokens = 4;
-    auto res = rt.generate("apa-saja.json", req);
-    require(!res.ok(), "generate setelah shutdown harus gagal");
-    std::cout << "      Setelah shutdown -> " << operation_status_name(res.status) << "\n";
-}
-
-// ============================================================================
-// 8) Batch Generation: Mode A (multi-context) & Mode B (multi-sequence)
-// ============================================================================
-void usage_batch_generation(const std::string& model_path,
-                            const std::string& second_model_path) {
-    std::cout << "[8/8] Batch generation (multi-context + multi-sequence)...\n";
-
-    Runtime rt;
-    EngineConfig ecfg;
-    ecfg.execution_mode = ExecutionMode::PerSession;
-    rt.configure_engine(ecfg);
-
-    LlmConfig cfg;
-    cfg.model.path = model_path;
-    cfg.context.n_ctx = 1024;
-    cfg.context.n_batch = 128;
-    cfg.context.n_ubatch = 128;
-    cfg.context.n_seq_max = 2;   // 3 request > 2 slot -> harus daur ulang seq_id
-    cfg.context.kv_unified = true;
-    cfg.sampler.temperature = 0.1f;
-
-    // Mode B: 3 request dalam 1 ExecutionContext dengan 2 slot seq.
-    std::vector<GenerationRequest> reqs(3);
-    reqs[0].prompt = "Sebutkan satu huruf: ";
-    reqs[1].prompt = "Sebutkan satu angka: ";
-    reqs[2].prompt = "Sebutkan satu warna: ";
-    for (auto& r : reqs) r.max_tokens = 8;
-
-    auto seq_res = rt.generate_batch(cfg, reqs, /*stream=*/false, /*collect_metrics=*/true);
-    require(seq_res.ok(), "Mode B batch harus sukses: " + seq_res.error_message);
-    require(seq_res.value.items.size() == 3, "Mode B harus mengembalikan 3 item");
-    require(seq_res.value.successful_count() == 3,
-            "Mode B semua item harus sukses (got=" + std::to_string(seq_res.value.successful_count()) + ")");
-    for (const auto& item : seq_res.value.items) {
-        require(item.ok(), "Item Mode B gagal: " + item.error_message);
-        require(!item.generation.text.empty(), "Item Mode B harus menghasilkan teks");
-        std::cout << "      seq[" << item.input_index << "] finish="
-                  << finish_reason_name(item.generation.finish_reason)
-                  << " tokens=" << item.generation.generated_tokens.size() << "\n";
-    }
-
-    // Mode A: 1 item dengan config valid + 1 item tanpa config -> error terisolasi.
-    BatchGenerationRequest mixed;
-    BatchGenerationItem good;
-    good.llm_config = cfg;
-    good.request.prompt = "Balas sangat singkat.";
-    good.request.max_tokens = 4;
-    mixed.items.push_back(std::move(good));
-
-    BatchGenerationItem bad;
-    bad.request.prompt = "Tanpa konfigurasi.";
-    bad.request.max_tokens = 4;
-    mixed.items.push_back(std::move(bad));
-
-    auto ctx_res = rt.generate_batch(mixed, /*stream=*/false, /*collect_metrics=*/false);
-    require(ctx_res.ok(), "Mode A batch harus mengembalikan hasil");
-    require(ctx_res.value.items.size() == 2, "Mode A harus mengembalikan 2 item");
-    require(ctx_res.value.items[0].ok(), "Item Mode A dengan config harus sukses: " +
-            ctx_res.value.items[0].error_message);
-    require(!ctx_res.value.items[1].ok(), "Item Mode A tanpa config harus gagal");
-    std::cout << "      Mode A: successful=" << ctx_res.value.successful_count()
-              << " failed=" << ctx_res.value.failed_count() << "\n";
-
-    // Kuota keras model: generate + batch tetap aman dengan max_loaded_models = 1.
-    {
-        Runtime quota_rt;
-        EngineConfig qcfg;
-        qcfg.execution_mode = ExecutionMode::PerSession;
-        qcfg.max_loaded_models = 1;
-        quota_rt.configure_engine(qcfg);
-
-        GenerationRequest qreq;
-        qreq.prompt = "Balas sangat singkat.";
-        qreq.max_tokens = 4;
-        auto qres = quota_rt.generate(cfg, qreq, /*stream=*/false, /*collect_metrics=*/false);
-        require(qres.ok(), "generate dengan max_loaded_models=1 harus sukses: " + qres.error_message);
-
-        auto qbatch = quota_rt.generate_batch(cfg, reqs, /*stream=*/false, /*collect_metrics=*/false);
-        require(qbatch.ok(), "batch dengan max_loaded_models=1 harus sukses: " + qbatch.error_message);
-        require(qbatch.value.successful_count() == 3,
-                "batch dengan max_loaded_models=1 harus menyelesaikan 3 item");
-        std::cout << "      Kuota max_loaded_models=1: generate + batch OK\n";
-    }
-
-    // Dua model berbeda dengan kuota 1 -> dua gelombang Model Bucket.
-    if (!second_model_path.empty() && std::filesystem::is_regular_file(second_model_path)) {
-        Runtime wave_rt;
-        EngineConfig wcfg;
-        wcfg.execution_mode = ExecutionMode::PerSession;
-        wcfg.max_loaded_models = 1;
-        wave_rt.configure_engine(wcfg);
-
-        LlmConfig cfg_b;
-        cfg_b.model.path = second_model_path;
-        cfg_b.context.n_ctx = 1024;
-        cfg_b.context.n_batch = 128;
-        cfg_b.context.n_ubatch = 128;
-        cfg_b.context.n_seq_max = 2;
-        cfg_b.context.kv_unified = true;
-        cfg_b.sampler.temperature = 0.1f;
-
-        BatchGenerationRequest wave;
-        for (int i = 0; i < 2; ++i) {
-            BatchGenerationItem item;
-            item.llm_config = cfg;
-            item.request.prompt = "Sebutkan satu huruf: ";
-            item.request.max_tokens = 4;
-            wave.items.push_back(std::move(item));
-        }
-        BatchGenerationItem item_b;
-        item_b.llm_config = cfg_b;
-        item_b.request.prompt = "Sebutkan satu angka: ";
-        item_b.request.max_tokens = 4;
-        wave.items.push_back(std::move(item_b));
-
-        auto wres = wave_rt.generate_batch(wave, /*stream=*/false, /*collect_metrics=*/false);
-        require(wres.ok(), "wave batch harus sukses: " + wres.error_message);
-        require(wres.value.successful_count() == 3,
-                "semua item wave harus sukses (got=" +
-                std::to_string(wres.value.successful_count()) + ")");
-        require(wres.value.execution_groups_count == 2,
-                "wave harus membentuk 2 grup model");
-        require(wres.value.multi_seq_groups_count == 1,
-                "hanya grup model pertama yang multi-sequence");
-        std::cout << "      Wave 2 model / kuota 1: groups=" << wres.value.execution_groups_count
-                  << " multi_seq=" << wres.value.multi_seq_groups_count << "\n";
-    }
-}
-
-} // namespace
-
-int main() {
-    try {
-        std::cout << "== runtime-engine: usage tests ==\n";
-
-        // Bagian yang tidak butuh model (selalu jalan)
-        {
-            Runtime rt;
-            usage_configure_and_errors(rt);
-        }
-        usage_shutdown();
-
-        // Bagian yang butuh model GGUF
-        auto models = find_models();
-        if (models.llm.empty()) {
-            std::cout << "[2-5] SKIP: tidak ada model LLM GGUF di ./model\n";
-        } else {
-            std::cout << "      Model LLM: " << models.llm << "\n";
-            usage_generate_sync(models.llm);
-            usage_streaming_chat(models.llm);
-            usage_async_and_cancel(models.llm);
-            usage_sessions(models.llm);
-            const char* second_env = std::getenv("LAM_TEST_MODEL2");
-            usage_batch_generation(models.llm, second_env ? second_env : "");
-        }
-
-        // Embedding: demo struktur request selalu jalan (di atas), bagian model opsional
-        if (models.embedding.empty()) {
-            std::cout << "[6]   SKIP jalur model embedding (struktur request tetap diuji)\n";
-        }
-        // jalankan demo struktur embedding (tidak butuh model nyata)
-        {
-            std::cout << "[6/7] (struktur) ";
-        }
-        usage_embedding(models.embedding);
-
-        std::cout << "\n==> SEMUA USAGE TESTS LULUS\n";
-        return 0;
-    } catch (const std::exception& e) {
-        std::cerr << "\n[ERROR] " << e.what() << "\n";
-        return 1;
-    }
-}
-
-```
-
-## File: modules/runtime-engine/src/backend/backend_manager.cpp
-```
-#include "backend/backend_manager.hpp"
-
-#include "llama.h"
-#include "ggml-backend.h"
-
-#include <mutex>
-#include <cstdlib>
-#include <algorithm>
-#include <string>
+#include <cstdint>
 
 namespace simulacrum::engine {
 
-namespace {
-std::recursive_mutex g_mutex;
-bool g_initialized = false;
-size_t g_clients = 0;
-BackendConfig g_config{};
-}
+struct EmbeddingResult {
+    std::vector<float> values;
+    int32_t            dimension = 0;
+    EmbeddingIdentity  identity;
+    bool valid() const { return !values.empty(); }
+};
 
-static void silent_llama_log(enum ggml_log_level level, const char* text, void* user_data) {
-    (void)level;
-    (void)text;
-    (void)user_data;
-}
+struct BatchEmbeddingResult {
+    struct Item {
+        size_t input_index = 0;
+        OperationStatus status = OperationStatus::Success;
+        EmbeddingResult embedding;
+        std::string error_message;
 
-void BackendManager::initialize(const BackendConfig& config) {
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    g_config = config;
-    set_verbose(config.verbose_logging);
+        bool ok() const { return status == OperationStatus::Success; }
+    };
 
-    if (g_initialized) {
-        return; // idempotent
+    std::vector<Item> items;
+
+    size_t successful_count() const {
+        size_t count = 0;
+        for (const auto& item : items) if (item.ok()) ++count;
+        return count;
     }
-
-    if (!config.backend_plugins_path.empty()) {
-        setenv("GGML_BACKEND_PATH", config.backend_plugins_path.c_str(), 1);
-    }
-
-    llama_backend_init();
-    ggml_backend_load_all();
-    g_initialized = true;
-}
-
-void BackendManager::shutdown() {
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    g_clients = 0;
-    if (!g_initialized) {
-        return; // idempotent
-    }
-    llama_backend_free();
-    g_initialized = false;
-}
-
-void BackendManager::retain() {
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    ++g_clients;
-}
-
-void BackendManager::release() {
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    if (g_clients > 0) {
-        --g_clients;
-    }
-    if (g_clients == 0 && g_initialized) {
-        llama_backend_free();
-        g_initialized = false;
-    }
-}
-
-void BackendManager::set_verbose(bool enable) {
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    if (enable) {
-        llama_log_set(nullptr, nullptr);
-    } else {
-        llama_log_set(silent_llama_log, nullptr);
-    }
-}
-
-std::vector<std::string> BackendManager::get_available_devices() {
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    if (!g_initialized) {
-        initialize();
-    }
-    std::vector<std::string> devices;
-    const size_t count = ggml_backend_dev_count();
-    for (size_t i = 0; i < count; ++i) {
-        const char* name = ggml_backend_dev_name(ggml_backend_dev_get(i));
-        if (name && *name) {
-            devices.emplace_back(name);
-        }
-    }
-    return devices;
-}
-
-bool BackendManager::is_npu_available() {
-    auto devices = get_available_devices();
-    for (const auto& dev : devices) {
-        std::string low = dev;
-        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
-        if (low.find("rocket") != std::string::npos) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool BackendManager::is_initialized() {
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    return g_initialized;
-}
+    size_t failed_count() const { return items.size() - successful_count(); }
+    bool valid() const { return !items.empty(); }
+};
 
 } // namespace simulacrum::engine
 
 ```
 
-## File: modules/runtime-engine/src/backend/backend_manager.hpp
+## File: modules/runtime-engine/include/runtime-engine/stt_types.hpp
 ```
+// modules/runtime-engine/include/runtime-engine/stt_types.hpp
 #pragma once
 
-#include <cstdint>
-#include <string>
-#include <vector>
+#include "runtime-engine/runtime_status.hpp"
 
-namespace simulacrum::engine {
-
-struct BackendConfig {
-    std::string backend_plugins_path = "";
-    bool        enable_npu           = true;
-    bool        verbose_logging      = false;
-};
-
-class BackendManager {
-public:
-    static void initialize(const BackendConfig& config = {});
-    static void shutdown();
-
-    // Reference counting untuk mendukung multi-instance Runtime
-    static void retain();
-    static void release();
-
-    static void set_verbose(bool enable);
-
-    static std::vector<std::string> get_available_devices();
-    static bool is_npu_available();
-
-    static bool is_initialized();
-
-private:
-    BackendManager() = delete;
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/cache/prompt_cache_manager.cpp
-```
-#include "cache/prompt_cache_manager.hpp"
-#include "config/json_parser.hpp"
-
-#include <algorithm>
+#include <atomic>
 #include <chrono>
-#include <cmath>
-#include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <iomanip>
-#include <limits>
-#include <mutex>
-#include <sstream>
-#include <stdexcept>
+#include <cstdint>
+#include <functional>
+#include <future>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace simulacrum::engine {
 
-namespace {
-std::mutex g_mtx;
+struct AudioBuffer {
+    std::vector<float> samples; // PCM mono float32, rentang [-1.0, 1.0]
+    int32_t            sample_rate = 16000;
 
-constexpr uint32_t kCacheVersion = 2;
-constexpr char     kMagicBytes[4] = {'S', 'M', 'C', 'C'}; // Simulacrum Model Cache
-constexpr uint64_t kMaxCacheStateBytes = 2048ull * 1024ull * 1024ull; // 2 GB max KV
-constexpr uint64_t kMaxCacheTokens = 16ull * 1024ull * 1024ull;
-constexpr uint64_t kMaxCacheJsonBytes = 10ull * 1024ull * 1024ull;   // 10 MB max metadata
-
-#pragma pack(push, 1)
-struct CacheContainerHeader {
-    char     magic[4];       // "LSMC"
-    uint32_t version;        // format version
-    uint64_t json_size;      // ukuran metadata JSON (byte)
-    uint64_t state_size;     // ukuran payload KV (byte)
+    bool empty() const { return samples.empty() || sample_rate <= 0; }
+    double duration_sec() const {
+        return sample_rate > 0 ? static_cast<double>(samples.size()) / sample_rate : 0.0;
+    }
 };
-#pragma pack(pop)
 
-uint64_t checksum(const std::vector<int32_t>& tokens, const std::vector<uint8_t>& state) {
-    uint64_t hash = 14695981039346656037ull;
-    auto add = [&hash](const uint8_t* bytes, size_t size) {
-        for (size_t i = 0; i < size; ++i) {
-            hash ^= bytes[i];
-            hash *= 1099511628211ull;
+struct SttConfig {
+    std::string backend = "auto"; // "auto" -> sesuai engine.default_backends.stt
+    bool        pin_in_memory = false;
+
+    struct Model {
+        std::string type = "whisper"; // "whisper" | "transducer" | "paraformer" | "sense_voice"
+        std::string model_dir;
+        std::string encoder_path;
+        std::string decoder_path;
+        std::string joiner_path;
+        std::string tokens_path;
+        std::string vad_model_path;
+        std::string language = "auto";
+        std::string task = "transcribe";
+        int32_t     n_threads = 4;
+        std::string provider = "cpu";
+    } model;
+
+    struct Decoding {
+        std::string method = "greedy_search";
+        int32_t     max_active_paths = 4;
+        bool        enable_vad = false;
+        float       vad_threshold = 0.5f;
+    } decoding;
+};
+
+struct SttRequest {
+    AudioBuffer audio;
+    std::string wav_path;
+    std::string language_override;
+    std::function<void(const std::string& partial_text)> on_partial;
+    std::shared_ptr<std::atomic<bool>> abort_signal = nullptr;
+
+    bool valid() const { return !audio.empty() || !wav_path.empty(); }
+};
+
+struct SttSegment {
+    double      start_sec = 0.0;
+    double      end_sec = 0.0;
+    std::string text;
+};
+
+struct SttResult {
+    std::string             text;
+    std::string             detected_language;
+    std::vector<SttSegment> segments;
+    double                  audio_duration_sec = 0.0;
+    double                  elapsed_ms = 0.0;
+    bool                    cancelled = false;
+    bool                    success = false;
+};
+
+class SttHandle {
+public:
+    SttHandle(std::future<Result<SttResult>> future,
+              std::shared_ptr<std::atomic<bool>> abort_signal)
+        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
+
+    bool is_done() const {
+        return !future_.valid() ||
+               future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+    void cancel() {
+        if (abort_signal_) abort_signal_->store(true, std::memory_order_relaxed);
+    }
+    Result<SttResult> get() {
+        if (!future_.valid()) {
+            return Result<SttResult>::error(OperationStatus::ErrorInternal, "SttHandle tidak valid");
         }
-    };
-    if (!tokens.empty()) add(reinterpret_cast<const uint8_t*>(tokens.data()), tokens.size() * sizeof(int32_t));
-    if (!state.empty()) add(state.data(), state.size());
-    return hash;
-}
-
-std::string checksum_hex(uint64_t hash) {
-    std::ostringstream out;
-    out << std::hex << std::setw(16) << std::setfill('0') << hash;
-    return out.str();
-}
-
-std::string json_escape(const std::string& value) {
-    std::ostringstream out;
-    for (unsigned char c : value) {
-        switch (c) {
-            case '"': out << "\\\""; break;
-            case '\\': out << "\\\\"; break;
-            case '\b': out << "\\b"; break;
-            case '\f': out << "\\f"; break;
-            case '\n': out << "\\n"; break;
-            case '\r': out << "\\r"; break;
-            case '\t': out << "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
-                        << static_cast<unsigned int>(c) << std::dec;
-                } else out << static_cast<char>(c);
-        }
-    }
-    return out.str();
-}
-
-bool metadata_matches(const json::Value::Object& obj, const PersistentCacheMetadata& expected) {
-    const auto* version = json::find(obj, "version");
-    const auto* session = json::find(obj, "session_id");
-    const auto* model = json::find(obj, "model_path");
-    const auto* model_size = json::find(obj, "model_size");
-    const auto* model_mtime = json::find(obj, "model_mtime");
-    const auto* system = json::find(obj, "system_prompt");
-    const auto* chat_template = json::find(obj, "chat_template");
-    const auto* thinking = json::find(obj, "thinking_mode");
-    const auto* reasoning = json::find(obj, "reasoning_format");
-    const auto* context_size = json::find(obj, "context_size");
-    const auto* type_k = json::find(obj, "type_k");
-    const auto* type_v = json::find(obj, "type_v");
-    const auto* flash_attn = json::find(obj, "flash_attn");
-    const auto* anchor_turn = json::find(obj, "anchor_turn");
-
-    // 1. Validasi versi dan sesi
-    if (!version || !version->is_number() || version->as_number() != kCacheVersion ||
-        !session || !session->is_string() || session->as_string() != expected.session_id) {
-        return false;
+        return future_.get();
     }
 
-    // 2. Validasi file model (path, ukuran, mtime)
-    if (!model || !model->is_string() || model->as_string() != expected.model_path ||
-        !model_size || !model_size->is_number() || model_size->as_number() != static_cast<double>(expected.model_size) ||
-        !model_mtime || !model_mtime->is_number() || model_mtime->as_number() != static_cast<double>(expected.model_mtime)) {
-        return false;
-    }
+private:
+    mutable std::future<Result<SttResult>> future_;
+    std::shared_ptr<std::atomic<bool>> abort_signal_;
+};
 
-    // 3. Validasi prompt, template, dan format reasoning
-    if (!system || !system->is_string() || system->as_string() != expected.system_prompt ||
-        !chat_template || !chat_template->is_string() || chat_template->as_string() != expected.chat_template ||
-        !thinking || !thinking->is_string() || thinking->as_string() != expected.thinking_mode) {
-        return false;
-    }
-    if (!reasoning || !reasoning->is_string() || reasoning->as_string() != expected.reasoning_format) {
-        return false;
-    }
-
-    // 4. Validasi arsitektur KV cache (mencegah mismatch memori/segfault)
-    if (!context_size || !context_size->is_number() || context_size->as_number() != expected.context_size) return false;
-    if (!type_k || !type_k->is_number() || static_cast<int32_t>(type_k->as_number()) != expected.type_k) return false;
-    if (!type_v || !type_v->is_number() || static_cast<int32_t>(type_v->as_number()) != expected.type_v) return false;
-    if (!flash_attn || !flash_attn->is_string() || flash_attn->as_string() != expected.flash_attn) return false;
-    if (!anchor_turn || !anchor_turn->is_number() || anchor_turn->as_number() != expected.anchor_turn) return false;
-
-    return true;
-}
-}
-
-PromptCacheManager& PromptCacheManager::instance() {
-    static PromptCacheManager inst;
-    return inst;
-}
-
-bool PromptCacheManager::has(const CacheKey& key) const {
-    std::lock_guard<std::mutex> l(g_mtx);
-    std::string k = key.model_path + "::" + key.prompt_prefix;
-    return store_.count(k) > 0;
-}
-
-bool PromptCacheManager::save(const CacheKey& key, const std::vector<uint8_t>& state) {
-    std::lock_guard<std::mutex> l(g_mtx);
-    std::string k = key.model_path + "::" + key.prompt_prefix;
-    store_[k] = state;
-    return true;
-}
-
-bool PromptCacheManager::restore(const CacheKey& key, std::vector<uint8_t>& out) const {
-    std::lock_guard<std::mutex> l(g_mtx);
-    std::string k = key.model_path + "::" + key.prompt_prefix;
-    auto it = store_.find(k);
-    if (it == store_.end()) return false;
-    out = it->second;
-    return true;
-}
-
-void PromptCacheManager::clear() {
-    std::lock_guard<std::mutex> l(g_mtx);
-    store_.clear();
-}
-
-bool PromptCacheManager::load_persistent(const std::string& cache_file_path,
-                                         const PersistentCacheMetadata& metadata,
-                                         const std::vector<int32_t>& expected_tokens,
-                                         PersistentCacheEntry& out) const {
-    if (cache_file_path.empty() || !std::filesystem::is_regular_file(cache_file_path)) {
-        return false;
-    }
-
-    std::ifstream file(cache_file_path, std::ios::binary);
-    if (!file) return false;
-
-    // 1. Header kontainer tunggal
-    CacheContainerHeader header;
-    if (!file.read(reinterpret_cast<char*>(&header), sizeof(header))) return false;
-
-    // 2. Verifikasi magic dan versi format
-    if (std::memcmp(header.magic, kMagicBytes, sizeof(kMagicBytes)) != 0 ||
-        header.version != kCacheVersion) {
-        return false;
-    }
-    if (header.json_size == 0 || header.json_size > kMaxCacheJsonBytes ||
-        header.state_size == 0 || header.state_size > kMaxCacheStateBytes) {
-        return false;
-    }
-
-    // 3. Metadata JSON
-    std::string json_str(static_cast<size_t>(header.json_size), '\0');
-    if (!file.read(&json_str[0], static_cast<std::streamsize>(header.json_size))) return false;
-
-    json::Value parsed;
-    try {
-        parsed = json::parse_file(json_str);
-        if (!metadata_matches(json::as_object(parsed, "cache metadata"), metadata)) return false;
-    } catch (...) {
-        return false;
-    }
-
-    const auto& obj = parsed.as_object();
-    const auto* token_value = json::find(obj, "prefix_tokens");
-    const auto* state_checksum_value = json::find(obj, "kv_state_checksum");
-    if (!token_value || !token_value->is_array() ||
-        !state_checksum_value || !state_checksum_value->is_string() ||
-        token_value->as_array().size() != expected_tokens.size() ||
-        expected_tokens.size() > kMaxCacheTokens) {
-        return false;
-    }
-
-    PersistentCacheEntry entry;
-    entry.tokens.reserve(token_value->as_array().size());
-    for (const auto& token : token_value->as_array()) {
-        if (!token.is_number() || std::floor(token.as_number()) != token.as_number() ||
-            token.as_number() < std::numeric_limits<int32_t>::min() ||
-            token.as_number() > std::numeric_limits<int32_t>::max()) return false;
-        entry.tokens.push_back(static_cast<int32_t>(token.as_number()));
-    }
-    if (entry.tokens != expected_tokens) return false;
-
-    // 4. Payload biner KV
-    entry.state.resize(static_cast<size_t>(header.state_size));
-    if (!file.read(reinterpret_cast<char*>(entry.state.data()),
-                   static_cast<std::streamsize>(entry.state.size()))) {
-        return false;
-    }
-    if (file.peek() != std::char_traits<char>::eof()) return false;
-
-    // 5. Verifikasi checksum integritas
-    if (checksum_hex(checksum(entry.tokens, entry.state)) != state_checksum_value->as_string()) {
-        return false;
-    }
-
-    out = std::move(entry);
-    return true;
-}
-
-void PromptCacheManager::save_persistent(const std::string& cache_file_path,
-                                         const PersistentCacheMetadata& metadata,
-                                         const PersistentCacheEntry& entry) const {
-    if (cache_file_path.empty()) throw std::runtime_error("cache file path is empty");
-    if (entry.tokens.size() > kMaxCacheTokens ||
-        entry.state.empty() || entry.state.size() > kMaxCacheStateBytes) {
-        throw std::runtime_error("persistent cache entry exceeds supported size");
-    }
-
-    const std::filesystem::path target_path(cache_file_path);
-    std::error_code ec;
-    if (!target_path.parent_path().empty()) {
-        std::filesystem::create_directories(target_path.parent_path(), ec);
-        if (ec) throw std::runtime_error("cannot create cache directory: " + ec.message());
-    }
-
-    // Metadata JSON (header file)
-    std::ostringstream json_out;
-    json_out << "{\n"
-        << "  \"version\": " << kCacheVersion << ",\n"
-        << "  \"session_id\": \"" << json_escape(metadata.session_id) << "\",\n"
-        << "  \"model_path\": \"" << json_escape(metadata.model_path) << "\",\n"
-        << "  \"model_size\": " << metadata.model_size << ",\n"
-        << "  \"model_mtime\": " << metadata.model_mtime << ",\n"
-        << "  \"system_prompt\": \"" << json_escape(metadata.system_prompt) << "\",\n"
-        << "  \"chat_template\": \"" << json_escape(metadata.chat_template) << "\",\n"
-        << "  \"thinking_mode\": \"" << json_escape(metadata.thinking_mode) << "\",\n"
-        << "  \"reasoning_format\": \"" << json_escape(metadata.reasoning_format) << "\",\n"
-        << "  \"context_size\": " << metadata.context_size << ",\n"
-        << "  \"type_k\": " << metadata.type_k << ",\n"
-        << "  \"type_v\": " << metadata.type_v << ",\n"
-        << "  \"flash_attn\": \"" << json_escape(metadata.flash_attn) << "\",\n"
-        << "  \"anchor_turn\": " << metadata.anchor_turn << ",\n"
-        << "  \"kv_state_checksum\": \"" << checksum_hex(checksum(entry.tokens, entry.state)) << "\",\n"
-        << "  \"prefix_tokens\": [";
-    for (size_t i = 0; i < entry.tokens.size(); ++i) {
-        if (i) json_out << ", ";
-        json_out << entry.tokens[i];
-    }
-    json_out << "]\n}\n";
-
-    const std::string json_str = json_out.str();
-    if (json_str.size() > kMaxCacheJsonBytes) {
-        throw std::runtime_error("persistent cache metadata exceeds supported size");
-    }
-
-    CacheContainerHeader header;
-    std::memcpy(header.magic, kMagicBytes, sizeof(kMagicBytes));
-    header.version = kCacheVersion;
-    header.json_size = json_str.size();
-    header.state_size = entry.state.size();
-
-    // Atomic write: tulis ke file sementara lalu rename.
-    const auto suffix = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    const auto temp_path = target_path.string() + ".tmp." + suffix;
-
-    std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
-    if (!out) throw std::runtime_error("cannot create temporary cache file: " + temp_path);
-
-    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
-    out.write(json_str.data(), static_cast<std::streamsize>(json_str.size()));
-    out.write(reinterpret_cast<const char*>(entry.state.data()),
-              static_cast<std::streamsize>(entry.state.size()));
-    out.flush();
-    if (!out) {
-        out.close();
-        std::filesystem::remove(temp_path, ec);
-        throw std::runtime_error("failed to write cache container: " + temp_path);
-    }
-    out.close();
-
-    std::filesystem::rename(temp_path, target_path, ec);
-    if (ec) {
-        std::filesystem::remove(temp_path, ec);
-        throw std::runtime_error("cannot replace cache file: " + ec.message());
-    }
-}
+SttConfig load_stt_config(const std::string& path);
 
 } // namespace simulacrum::engine
 
 ```
 
-## File: modules/runtime-engine/src/cache/prompt_cache_manager.hpp
+## File: modules/runtime-engine/include/runtime-engine/tts_types.hpp
 ```
+// modules/runtime-engine/include/runtime-engine/tts_types.hpp
 #pragma once
+
+#include "runtime-engine/runtime_status.hpp"
+#include "runtime-engine/stt_types.hpp" // AudioBuffer
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <future>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
-#include <unordered_map>
 
 namespace simulacrum::engine {
 
-struct CacheKey {
-    std::string model_path;
-    std::string prompt_prefix;
+struct TtsConfig {
+    std::string backend = "auto"; // "auto" -> sesuai engine.default_backends.tts
+    bool        pin_in_memory = false;
+
+    struct Model {
+        std::string type = "vits"; // "vits" (Piper) | "kokoro" | "matcha"
+        std::string model_path;
+        std::string tokens_path;
+        std::string lexicon_path;
+        std::string data_dir;
+        std::string voices_path;
+        std::string vocoder_path;
+        int32_t     n_threads = 2;
+        std::string provider = "cpu";
+    } model;
+
+    struct Synthesis {
+        int32_t default_speaker_id = 0;
+        float   default_speed = 1.0f;
+        float   noise_scale = 0.667f;
+        float   noise_scale_w = 0.8f;
+        float   length_scale = 1.0f;
+    } synthesis;
 };
 
-struct PersistentCacheEntry {
-    std::vector<int32_t> tokens;
-    std::vector<uint8_t> state;
+struct TtsRequest {
+    std::string            text;
+    std::optional<int32_t> speaker_id;
+    std::optional<float>   speed;
+
+    // Streaming audio per kalimat/segmen (PCM float mono + sample_rate).
+    std::function<void(const float* samples, size_t count, int32_t sample_rate)> on_audio_chunk;
+    std::shared_ptr<std::atomic<bool>> abort_signal = nullptr;
+
+    bool valid() const { return !text.empty(); }
 };
 
-struct PersistentCacheMetadata {
-    // Identitas Sesi & Model
-    std::string session_id;
-    std::string model_path;
-    uint64_t    model_size = 0;
-    int64_t     model_mtime = 0;
-
-    // Prompt & Formatting
-    std::string system_prompt;
-    std::string chat_template;
-    std::string thinking_mode;
-    std::string reasoning_format;
-
-    // Spesifikasi Arsitektur KV Cache (mencegah mismatch memori/segfault)
-    uint32_t    context_size = 0;     // n_ctx
-    int32_t     type_k = -1;          // kuantisasi K
-    int32_t     type_v = -1;          // kuantisasi V
-    std::string flash_attn = "auto";
-
-    // Anchor
-    uint32_t    anchor_turn = 0;
+struct TtsResult {
+    AudioBuffer audio;
+    double      elapsed_ms = 0.0;
+    double      rtf = 0.0; // < 1.0 berarti lebih cepat dari real-time
+    bool        cancelled = false;
+    bool        success = false;
 };
 
-class PromptCacheManager {
+class TtsHandle {
 public:
-    static PromptCacheManager& instance();
-    bool has(const CacheKey& key) const;
-    bool save(const CacheKey& key, const std::vector<uint8_t>& state);
-    bool restore(const CacheKey& key, std::vector<uint8_t>& out) const;
-    void clear();
+    TtsHandle(std::future<Result<TtsResult>> future,
+              std::shared_ptr<std::atomic<bool>> abort_signal)
+        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
 
-    // Menerima path file kontainer tunggal (.llmcache)
-    bool load_persistent(const std::string& cache_file_path,
-                         const PersistentCacheMetadata& metadata,
-                         const std::vector<int32_t>& expected_tokens,
-                         PersistentCacheEntry& out) const;
+    bool is_done() const {
+        return !future_.valid() ||
+               future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+    void cancel() {
+        if (abort_signal_) abort_signal_->store(true, std::memory_order_relaxed);
+    }
+    Result<TtsResult> get() {
+        if (!future_.valid()) {
+            return Result<TtsResult>::error(OperationStatus::ErrorInternal, "TtsHandle tidak valid");
+        }
+        return future_.get();
+    }
 
-    void save_persistent(const std::string& cache_file_path,
-                         const PersistentCacheMetadata& metadata,
-                         const PersistentCacheEntry& entry) const;
 private:
-    PromptCacheManager() = default;
-    // minimal in-memory map
-    std::unordered_map<std::string, std::vector<uint8_t>> store_;
+    mutable std::future<Result<TtsResult>> future_;
+    std::shared_ptr<std::atomic<bool>> abort_signal_;
 };
+
+TtsConfig load_tts_config(const std::string& path);
 
 } // namespace simulacrum::engine
 
@@ -2773,6 +3401,777 @@ inline Value parse_file(const std::string& content) { return Parser(content).par
 } // namespace simulacrum::engine::json
 ```
 
+## File: modules/runtime-engine/src/embedding/embedding_engine.cpp
+```
+#include "embedding/embedding_engine.hpp"
+#include "model/tokenizer.hpp"
+
+#include "llama.h"
+
+#include <cmath>
+#include <algorithm>
+#include <sstream>
+#include <filesystem>
+#include <thread>
+
+namespace simulacrum::engine {
+
+namespace {
+
+std::string embedding_preprocessing_fingerprint(const EmbeddingRequest& request) {
+    std::vector<std::string> variable_names;
+    variable_names.reserve(request.variables.size());
+    for (const auto& variable : request.variables) variable_names.push_back(variable.first);
+    std::sort(variable_names.begin(), variable_names.end());
+
+    uint64_t hash = 14695981039346656037ull;
+    auto add = [&hash](const std::string& value) {
+        for (unsigned char c : value) {
+            hash ^= c;
+            hash *= 1099511628211ull;
+        }
+        hash ^= 0xff;
+        hash *= 1099511628211ull;
+    };
+    add("runtime-engine-embedding-preprocess-v1");
+    add(request.prompt);
+    for (const auto& name : variable_names) add(name);
+
+    std::ostringstream out;
+    out << "runtime-engine-embedding-preprocess-v1:" << std::hex << hash;
+    return out.str();
+}
+
+EmbeddingPooling embedding_pooling_from_llama(enum llama_pooling_type pooling) {
+    switch (pooling) {
+        case LLAMA_POOLING_TYPE_NONE: return EmbeddingPooling::None;
+        case LLAMA_POOLING_TYPE_MEAN: return EmbeddingPooling::Mean;
+        case LLAMA_POOLING_TYPE_CLS: return EmbeddingPooling::Cls;
+        case LLAMA_POOLING_TYPE_LAST: return EmbeddingPooling::Last;
+        case LLAMA_POOLING_TYPE_RANK: return EmbeddingPooling::Rank;
+        default: return EmbeddingPooling::Unspecified;
+    }
+}
+
+} // anonymous namespace
+
+Result<EmbeddingResult> EmbeddingEngine::embed(const std::string& config_path,
+                                              const EmbeddingRequest& request,
+                                              const EngineConfig& engine_cfg) {
+    if (!request.valid()) {
+        return Result<EmbeddingResult>::error(OperationStatus::ErrorInvalidConfig, "Text tidak boleh kosong");
+    }
+
+    try {
+        auto session = get_or_create_session(config_path, engine_cfg);
+        struct EmbeddingUseGuard {
+            std::shared_ptr<EmbeddingSession> s;
+            explicit EmbeddingUseGuard(std::shared_ptr<EmbeddingSession> sess) : s(std::move(sess)) {
+                if (s) s->active_users.fetch_add(1, std::memory_order_acq_rel);
+            }
+            ~EmbeddingUseGuard() {
+                if (s) s->active_users.fetch_sub(1, std::memory_order_acq_rel);
+            }
+        } use_guard(session);
+
+        // Kunci eksklusif HANYA untuk sesi embedding ini saat decode
+        std::lock_guard<std::mutex> lock(session->mutex);
+
+        if (!session->valid()) {
+            return Result<EmbeddingResult>::error(session->load_status, session->load_error);
+        }
+        session->last_used = std::chrono::steady_clock::now();
+
+        std::string text = request.render();
+        auto tokens = Tokenizer(session->model).tokenize(text, true, true);
+        if (tokens.empty()) {
+            return Result<EmbeddingResult>::error(OperationStatus::ErrorInternal, "Tokenisasi embedding 0 token");
+        }
+        if (tokens.size() > session->config.model.n_ctx) {
+            return Result<EmbeddingResult>::error(OperationStatus::ErrorTokenLimit,
+                "Embedding input has " + std::to_string(tokens.size()) +
+                " tokens, exceeding model.n_ctx=" +
+                std::to_string(session->config.model.n_ctx) +
+                "; input was not truncated");
+        }
+        if (tokens.size() > session->config.model.n_batch) {
+            return Result<EmbeddingResult>::error(OperationStatus::ErrorTokenLimit,
+                "Embedding input has " + std::to_string(tokens.size()) +
+                " tokens, exceeding model.n_batch=" +
+                std::to_string(session->config.model.n_batch) +
+                "; encoder pooling requires the complete sequence in one decode, input was not truncated");
+        }
+
+        const int32_t decode_status = session->context->decode_embedding(tokens);
+        if (decode_status != 0) {
+            if (decode_status == 1) {
+                return Result<EmbeddingResult>::error(OperationStatus::ErrorTokenLimit,
+                    "Embedding batch does not fit the context KV cache; reduce input tokens or increase model.n_ctx");
+            }
+            return Result<EmbeddingResult>::error(OperationStatus::ErrorInternal,
+                "llama_decode failed for embedding input (status " + std::to_string(decode_status) + ")");
+        }
+
+        llama_context* raw_ctx = session->context->raw_ctx();
+        const float* embd = llama_get_embeddings_seq(raw_ctx, 0);
+        if (!embd) {
+            return Result<EmbeddingResult>::error(OperationStatus::ErrorEmbeddingNotSupported,
+                "Model/context tidak menghasilkan embedding sequence; pastikan model mendukung pooling untuk embedding");
+        }
+
+        const int n_embd = session->embedding_dimension;
+        if (n_embd <= 0) {
+            return Result<EmbeddingResult>::error(OperationStatus::ErrorEmbeddingNotSupported,
+                "Model melaporkan dimensi embedding yang tidak valid");
+        }
+
+        EmbeddingResult result;
+        result.values.assign(embd, embd + n_embd);
+        result.dimension = n_embd;
+        result.identity = session->identity;
+        result.identity.preprocessing_version = embedding_preprocessing_fingerprint(request);
+
+        if (session->config.embedding.normalize) {
+            float norm = 0.0f;
+            for (float v : result.values) norm += v * v;
+            norm = std::sqrt(norm);
+            if (norm > 1e-10f) {
+                for (float& v : result.values) v /= norm;
+            }
+        }
+
+        return Result<EmbeddingResult>::success(std::move(result));
+    } catch (const std::exception& e) {
+        return Result<EmbeddingResult>::error(OperationStatus::ErrorInternal, std::string("Embed failed: ") + e.what());
+    }
+}
+
+Result<BatchEmbeddingResult> EmbeddingEngine::embed_batch(const std::string& config_path,
+                                                          const BatchEmbeddingRequest& request,
+                                                          const EngineConfig& engine_cfg) {
+    if (!request.valid()) {
+        return Result<BatchEmbeddingResult>::error(
+            OperationStatus::ErrorInvalidConfig, "BatchEmbeddingRequest tidak boleh kosong");
+    }
+
+    BatchEmbeddingResult batch_result;
+    batch_result.items.reserve(request.requests.size());
+    for (size_t i = 0; i < request.requests.size(); ++i) {
+        auto result = embed(config_path, request.requests[i], engine_cfg);
+        BatchEmbeddingResult::Item item;
+        item.input_index = i;
+        item.status = result.status;
+        item.embedding = std::move(result.value);
+        item.error_message = std::move(result.error_message);
+        batch_result.items.push_back(std::move(item));
+    }
+    return Result<BatchEmbeddingResult>::success(std::move(batch_result));
+}
+
+void EmbeddingEngine::preload(const std::string& config_path, const EngineConfig& engine_cfg) {
+    get_or_create_session(config_path, engine_cfg);
+}
+
+void EmbeddingEngine::evict_idle_models_except(
+    const std::unordered_set<std::string>& keep_model_keys,
+    size_t max_idle_other_models) {
+
+    std::vector<std::shared_ptr<EmbeddingSession>> evicted;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        std::unordered_set<std::string> kept_idle;
+
+        for (auto it = sessions_.begin(); it != sessions_.end();) {
+            auto& sess = it->second;
+            if (!sess || !sess->model || sess->is_in_use() || sess.use_count() > 1) {
+                ++it;
+                continue;
+            }
+            const std::string mkey = utils::canonical_model_key(sess->model->path());
+            if (keep_model_keys.count(mkey)) {
+                ++it;
+                continue;
+            }
+            if (kept_idle.count(mkey) || kept_idle.size() < max_idle_other_models) {
+                kept_idle.insert(mkey);
+                ++it;
+                continue;
+            }
+            evicted.push_back(std::move(sess));
+            it = sessions_.erase(it);
+        }
+    }
+
+    for (auto& sess : evicted) {
+        std::lock_guard<std::mutex> s_lock(sess->mutex);
+        sess->context.reset();
+        sess->model.reset();
+    }
+}
+
+std::vector<ResidentModelInfo> EmbeddingEngine::resident_models() const {
+    std::lock_guard<std::mutex> lock(registry_mutex_);
+    std::vector<ResidentModelInfo> out;
+    out.reserve(sessions_.size());
+    for (const auto& kv : sessions_) {
+        const auto& sess = kv.second;
+        if (!sess || !sess->model) continue;
+        ResidentModelInfo info;
+        info.model_key = utils::canonical_model_key(sess->model->path());
+        info.modality = ModelModality::Embedding;
+        info.in_use = sess->is_in_use() || sess.use_count() > 1;
+        info.last_used = sess->last_used;
+        out.push_back(info);
+    }
+    return out;
+}
+
+void EmbeddingEngine::evict_idle_model(const std::string& model_key) {
+    std::vector<std::shared_ptr<EmbeddingSession>> evicted;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        for (auto it = sessions_.begin(); it != sessions_.end();) {
+            auto& sess = it->second;
+            if (sess && sess->model && !sess->is_in_use() && sess.use_count() <= 1 &&
+                utils::canonical_model_key(sess->model->path()) == model_key) {
+                evicted.push_back(std::move(sess));
+                it = sessions_.erase(it);
+                continue;
+            }
+            ++it;
+        }
+    }
+    for (auto& sess : evicted) {
+        std::lock_guard<std::mutex> s_lock(sess->mutex);
+        sess->context.reset();
+        sess->model.reset();
+    }
+}
+
+void EmbeddingEngine::shutdown() {
+    std::unordered_map<std::string, std::shared_ptr<EmbeddingSession>> old_sessions;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        old_sessions = std::move(sessions_);
+    }
+    for (auto& kv : old_sessions) {
+        if (kv.second) {
+            std::lock_guard<std::mutex> lock(kv.second->mutex);
+            kv.second->context.reset();
+            kv.second->model.reset();
+        }
+    }
+}
+
+std::shared_ptr<EmbeddingSession> EmbeddingEngine::get_or_create_session(const std::string& config_path,
+                                                                         const EngineConfig& engine_cfg) {
+    std::shared_ptr<EmbeddingSession> session;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        auto it = sessions_.find(config_path);
+        if (it != sessions_.end()) {
+            session = it->second;
+        } else {
+            session = std::make_shared<EmbeddingSession>();
+            sessions_[config_path] = session;
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(session->mutex);
+    if (!session->valid() || session->config_changed()) {
+        load_session(config_path, *session, engine_cfg);
+    }
+    return session;
+}
+
+void EmbeddingEngine::load_session(const std::string& config_path,
+                                   EmbeddingSession& session,
+                                   const EngineConfig& engine_cfg) {
+    session.context.reset();
+    session.model.reset();
+    session.load_status = OperationStatus::ErrorInvalidConfig;
+    session.load_error.clear();
+    try {
+        session.config = load_embedding_config(config_path);
+        session.config_path = config_path;
+        session.config_mtime = utils::file_mtime(config_path);
+        session.config_fingerprint = utils::file_fingerprint(config_path);
+
+        ModelConfig mcfg;
+        mcfg.model_path   = session.config.model.path;
+        mcfg.n_gpu_layers = 0;
+        mcfg.load_mode    = engine_cfg.load_mode;
+        mcfg.lazy_mode    = engine_cfg.lazy_mode;
+
+        std::error_code path_error;
+        if (!std::filesystem::is_regular_file(mcfg.model_path, path_error)) {
+            session.load_status = OperationStatus::ErrorModelNotFound;
+            session.load_error = "Model file is missing or is not a regular file: " + mcfg.model_path;
+            return;
+        }
+
+        session.model = ModelManager::acquire(mcfg);
+        if (!session.model) {
+            session.load_status = OperationStatus::ErrorModelLoadFailed;
+            session.load_error = "llama.cpp failed to load model: " + mcfg.model_path;
+            return;
+        }
+
+        int32_t resolved_threads = 4;
+        if (session.config.model.n_threads == "auto" || session.config.model.n_threads.empty()) {
+            const unsigned int hw = std::thread::hardware_concurrency();
+            resolved_threads = hw > 0 ? static_cast<int32_t>(hw) : 4;
+        } else {
+            resolved_threads = std::max(1, std::stoi(session.config.model.n_threads));
+        }
+
+        ContextConfig ccfg;
+        ccfg.n_ctx           = session.config.model.n_ctx;
+        ccfg.n_batch         = session.config.model.n_batch;
+        ccfg.n_ubatch        = session.config.model.n_batch;
+        ccfg.n_threads       = resolved_threads;
+        ccfg.n_threads_batch = resolved_threads;
+        ccfg.embeddings      = true;
+        ccfg.pooling = session.config.embedding.pooling == "auto" ?
+            "unspecified" : session.config.embedding.pooling;
+
+        session.context = std::make_unique<ExecutionContext>(session.model, ccfg, SamplerConfig{}, GenerationConfig{});
+        if (!session.context->raw_ctx()) {
+            session.load_status = OperationStatus::ErrorContextCreateFailed;
+            session.load_error = "Failed to create embedding context for model: " + mcfg.model_path;
+            session.context.reset();
+            return;
+        }
+
+        session.embedding_dimension = llama_model_n_embd_out(session.model->raw());
+        if (session.config.embedding.dimensions > 0 &&
+            session.config.embedding.dimensions != session.embedding_dimension) {
+            session.load_error = "embedding.dimensions=" +
+                std::to_string(session.config.embedding.dimensions) +
+                " does not match model output dimension " +
+                std::to_string(session.embedding_dimension) +
+                "; dimension reduction is not performed implicitly";
+            session.context.reset();
+            session.model.reset();
+            session.load_status = OperationStatus::ErrorInvalidConfig;
+            return;
+        }
+
+        session.identity.model_id = session.model->metadata("general.name");
+        if (session.identity.model_id.empty()) {
+            std::error_code canonical_error;
+            const auto canonical_path = std::filesystem::weakly_canonical(
+                session.model->path(), canonical_error);
+            session.identity.model_id = canonical_error ?
+                session.model->path() : canonical_path.string();
+        }
+
+        const std::string declared_model_version = session.model->metadata("general.version");
+        std::error_code size_error;
+        const auto model_file_size = std::filesystem::file_size(session.model->path(), size_error);
+        session.identity.model_version =
+            (declared_model_version.empty() ? "gguf-version=unknown" :
+                "gguf-version=" + declared_model_version) +
+            ";file-size=" +
+            (size_error ? std::string("unknown") : std::to_string(model_file_size)) +
+            ";mtime=" + std::to_string(utils::file_mtime(session.model->path()));
+        session.identity.dimension = session.embedding_dimension;
+        session.identity.pooling = embedding_pooling_from_llama(
+            llama_pooling_type(session.context->raw_ctx()));
+        session.identity.normalize = session.config.embedding.normalize;
+        session.identity.preprocessing_version =
+            embedding_preprocessing_fingerprint(EmbeddingRequest{});
+        session.load_status = OperationStatus::Success;
+    } catch (const std::exception& e) {
+        session.load_error = e.what();
+        session.context.reset();
+        session.model.reset();
+    }
+}
+
+} // namespace simulacrum::engine
+```
+
+## File: modules/runtime-engine/src/embedding/embedding_engine.hpp
+```
+#pragma once
+
+#include "runtime-engine/embedding_request.hpp"
+#include "runtime-engine/embedding_result.hpp"
+#include "runtime-engine/embedding_identity.hpp"
+#include "runtime-engine/runtime_config.hpp"
+#include "runtime-engine/engine_config.hpp"
+#include "core/backend_interface.hpp"
+#include "model/model_manager.hpp"
+#include "context/execution_context.hpp"
+#include "utils/file_utils.hpp"
+
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <mutex>
+#include <atomic>
+#include <chrono>
+
+namespace simulacrum::engine {
+
+struct EmbeddingSession {
+    std::mutex  mutex; // Lock per sesi embedding
+    std::string config_path;
+    int64_t     config_mtime = -1;
+    uint64_t    config_fingerprint = 0;
+    EmbeddingConfig config;
+    std::shared_ptr<Model> model;
+    std::unique_ptr<ExecutionContext> context;
+    int embedding_dimension = 0;
+    EmbeddingIdentity identity;
+    OperationStatus load_status = OperationStatus::ErrorModelLoadFailed;
+    std::string load_error;
+    std::atomic<int32_t> active_users{0};
+    std::chrono::steady_clock::time_point last_used = std::chrono::steady_clock::now();
+
+    bool valid() const { return model && context; }
+    bool config_changed() const { return utils::file_fingerprint(config_path) != config_fingerprint; }
+    bool is_in_use() const { return active_users.load(std::memory_order_acquire) > 0; }
+};
+
+class EmbeddingEngine {
+public:
+    EmbeddingEngine() = default;
+    ~EmbeddingEngine() { shutdown(); }
+
+    Result<EmbeddingResult> embed(const std::string& config_path,
+                                  const EmbeddingRequest& request,
+                                  const EngineConfig& engine_cfg);
+
+    Result<BatchEmbeddingResult> embed_batch(const std::string& config_path,
+                                              const BatchEmbeddingRequest& request,
+                                              const EngineConfig& engine_cfg);
+
+    void preload(const std::string& config_path, const EngineConfig& engine_cfg);
+    void evict_idle_models_except(const std::unordered_set<std::string>& keep_model_keys,
+                                  size_t max_idle_other_models);
+
+    std::vector<ResidentModelInfo> resident_models() const;
+    void evict_idle_model(const std::string& model_key);
+
+    void shutdown();
+
+private:
+    std::shared_ptr<EmbeddingSession> get_or_create_session(const std::string& config_path, const EngineConfig& engine_cfg);
+    void load_session(const std::string& config_path, EmbeddingSession& session, const EngineConfig& engine_cfg);
+
+    mutable std::mutex registry_mutex_;
+    std::unordered_map<std::string, std::shared_ptr<EmbeddingSession>> sessions_;
+};
+
+} // namespace simulacrum::engine
+```
+
+## File: modules/runtime-engine/src/backend/backend_manager.cpp
+```
+#include "backend/backend_manager.hpp"
+
+#include "llama.h"
+#include "ggml-backend.h"
+
+#include <mutex>
+#include <cstdlib>
+#include <algorithm>
+#include <string>
+
+namespace simulacrum::engine {
+
+namespace {
+std::recursive_mutex g_mutex;
+bool g_initialized = false;
+size_t g_clients = 0;
+BackendConfig g_config{};
+}
+
+static void silent_llama_log(enum ggml_log_level level, const char* text, void* user_data) {
+    (void)level;
+    (void)text;
+    (void)user_data;
+}
+
+void BackendManager::initialize(const BackendConfig& config) {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    g_config = config;
+    set_verbose(config.verbose_logging);
+
+    if (g_initialized) {
+        return; // idempotent
+    }
+
+    if (!config.backend_plugins_path.empty()) {
+        setenv("GGML_BACKEND_PATH", config.backend_plugins_path.c_str(), 1);
+    }
+
+    llama_backend_init();
+    ggml_backend_load_all();
+    g_initialized = true;
+}
+
+void BackendManager::shutdown() {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    g_clients = 0;
+    if (!g_initialized) {
+        return; // idempotent
+    }
+    llama_backend_free();
+    g_initialized = false;
+}
+
+void BackendManager::retain() {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    ++g_clients;
+}
+
+void BackendManager::release() {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    if (g_clients > 0) {
+        --g_clients;
+    }
+    if (g_clients == 0 && g_initialized) {
+        llama_backend_free();
+        g_initialized = false;
+    }
+}
+
+void BackendManager::set_verbose(bool enable) {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    if (enable) {
+        llama_log_set(nullptr, nullptr);
+    } else {
+        llama_log_set(silent_llama_log, nullptr);
+    }
+}
+
+std::vector<std::string> BackendManager::get_available_devices() {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    if (!g_initialized) {
+        initialize();
+    }
+    std::vector<std::string> devices;
+    const size_t count = ggml_backend_dev_count();
+    for (size_t i = 0; i < count; ++i) {
+        const char* name = ggml_backend_dev_name(ggml_backend_dev_get(i));
+        if (name && *name) {
+            devices.emplace_back(name);
+        }
+    }
+    return devices;
+}
+
+bool BackendManager::is_npu_available() {
+    auto devices = get_available_devices();
+    for (const auto& dev : devices) {
+        std::string low = dev;
+        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+        if (low.find("rocket") != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool BackendManager::is_initialized() {
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    return g_initialized;
+}
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/backend/backend_manager.hpp
+```
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace simulacrum::engine {
+
+struct BackendConfig {
+    std::string backend_plugins_path = "";
+    bool        enable_npu           = true;
+    bool        verbose_logging      = false;
+};
+
+class BackendManager {
+public:
+    static void initialize(const BackendConfig& config = {});
+    static void shutdown();
+
+    // Reference counting untuk mendukung multi-instance Runtime
+    static void retain();
+    static void release();
+
+    static void set_verbose(bool enable);
+
+    static std::vector<std::string> get_available_devices();
+    static bool is_npu_available();
+
+    static bool is_initialized();
+
+private:
+    BackendManager() = delete;
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/context/execution_context.hpp
+```
+#pragma once
+
+#include "model/model_manager.hpp"
+#include "model/tokenizer.hpp"
+
+#include "llama.h"
+
+#include <atomic>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct llama_context;
+
+namespace simulacrum::engine {
+
+struct ContextConfig {
+    uint32_t n_ctx = 4096;
+    uint32_t n_batch = 512;
+    uint32_t n_ubatch = 512;
+    uint32_t n_seq_max = 1;
+    int32_t  n_threads = 4;
+    int32_t  n_threads_batch = 4;
+    bool     embeddings = false;
+    bool     offload_kqv = true;
+    bool     op_offload = true;
+    bool     swa_full = true;
+    bool     kv_unified = true;
+    bool     no_perf = false;
+    std::string ctx_type = "default";
+    std::string rope_scaling_type = "unspecified";
+    std::string attention_type = "unspecified";
+    float rope_freq_base = 0.0f;
+    float rope_freq_scale = 0.0f;
+    float yarn_ext_factor = -1.0f;
+    float yarn_attn_factor = 1.0f;
+    float yarn_beta_fast = 32.0f;
+    float yarn_beta_slow = 1.0f;
+    uint32_t yarn_orig_ctx = 0;
+    float defrag_thold = -1.0f;
+    uint32_t n_rs_seq = 0;
+    size_t moe_cache_size = 0;
+    std::string flash_attn = "auto";
+    std::string pooling = "unspecified";
+    std::string type_k = "";
+    std::string type_v = "";
+};
+
+struct SamplerConfig {
+    std::string mode = "standard";
+    float temperature = 0.6f;
+    int32_t top_k = 20;
+    float top_p = 0.95f;
+    float min_p = 0.0f;
+    uint32_t seed = 42;
+    float penalty_repeat = 1.0f;
+    float penalty_freq = 0.0f;
+    float penalty_present = 0.0f;
+    int32_t penalty_last_n = 64;
+    float mirostat_tau = 5.0f;
+    float mirostat_eta = 0.1f;
+    float dry_multiplier = 0.8f;
+    float dry_base = 1.75f;
+    int32_t dry_allowed_length = 2;
+    int32_t dry_penalty_last_n = 64;
+    float banned_token_bias = -100.0f;
+};
+
+struct GenerationConfig {
+    int32_t max_tokens = 256;
+};
+
+// Satu token per-sequence untuk 1 panggilan llama_decode pada multi-sequence batch.
+struct BatchTokenItem {
+    int32_t token = 0;
+    int32_t pos = 0;
+    int32_t seq_id = 0;
+    bool    want_logits = false;
+};
+
+class ExecutionContext {
+public:
+    ExecutionContext(std::shared_ptr<Model> model, const ContextConfig& cfg,
+                     const SamplerConfig& scfg, const GenerationConfig& gcfg);
+    ~ExecutionContext();
+
+    // KV Cache & State Management
+    void clear_kv();
+    void reset();
+    bool save_state(std::vector<uint8_t>& out) const;
+    bool restore_state(const std::vector<uint8_t>& in);
+
+    // LLM Decoding (mendukung auto-chunking jika tokens > n_batch)
+    bool decode_tokens(const std::vector<int32_t>& tokens, int32_t pos0 = 0,
+                       const std::atomic<bool>* abort_signal = nullptr,
+                       const std::atomic<bool>* secondary_abort = nullptr);
+    bool prefill(const std::vector<int32_t>& tokens);
+
+    // Multi-sequence batch: satu llama_decode untuk banyak sequence sekaligus.
+    bool decode_multi_seq(const std::vector<BatchTokenItem>& items);
+    bool remove_seq_kv(int32_t seq_id, int32_t p0 = -1, int32_t p1 = -1);
+
+    // Embedding Decoding (non-chunked, 1 forward pass sequence)
+    int32_t decode_embedding(const std::vector<int32_t>& tokens);
+
+    // Accessors
+    llama_context* raw_ctx() const { return ctx_; }
+    llama_context* raw() const { return ctx_; }
+    uint32_t n_batch() const { return cfg_.n_batch; }
+    uint32_t n_ctx() const { return cfg_.n_ctx; }
+    uint32_t n_seq_max() const { return cfg_.n_seq_max; }
+    bool kv_unified() const { return cfg_.kv_unified; }
+
+private:
+    std::shared_ptr<Model> model_;
+    ContextConfig cfg_;
+    llama_context* ctx_ = nullptr;
+    llama_batch batch_{};
+    size_t batch_capacity_ = 0;
+};
+
+class SamplerPipeline {
+public:
+    SamplerPipeline(const SamplerConfig& cfg, const llama_vocab* vocab,
+                    const std::string& grammar_gbnf = {}, const std::string& grammar_root = "root",
+                    const std::vector<llama_token>& banned_tokens = {});
+    ~SamplerPipeline();
+
+    int32_t sample(llama_context* ctx, int32_t idx = -1);
+    void accept_prompt(const std::vector<int32_t>& tokens);
+    void reset();
+
+private:
+    void build_chain(const llama_vocab* vocab, const std::string& grammar_gbnf,
+                     const std::string& grammar_root, const std::vector<llama_token>& banned_tokens);
+    SamplerConfig cfg_;
+    llama_sampler* sampler_ = nullptr;
+    std::vector<llama_sampler*> prompt_history_samplers_;
+};
+
+} // namespace simulacrum::engine
+
+```
+
 ## File: modules/runtime-engine/src/context/execution_context.cpp
 ```
 #include "context/execution_context.hpp"
@@ -3134,146 +4533,2617 @@ void SamplerPipeline::reset() {
 
 ```
 
-## File: modules/runtime-engine/src/context/execution_context.hpp
+## File: modules/runtime-engine/src/cache/prompt_cache_manager.cpp
+```
+#include "cache/prompt_cache_manager.hpp"
+#include "config/json_parser.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <mutex>
+#include <sstream>
+#include <stdexcept>
+
+namespace simulacrum::engine {
+
+namespace {
+std::mutex g_mtx;
+
+constexpr uint32_t kCacheVersion = 2;
+constexpr char     kMagicBytes[4] = {'S', 'M', 'C', 'C'}; // Simulacrum Model Cache
+constexpr uint64_t kMaxCacheStateBytes = 2048ull * 1024ull * 1024ull; // 2 GB max KV
+constexpr uint64_t kMaxCacheTokens = 16ull * 1024ull * 1024ull;
+constexpr uint64_t kMaxCacheJsonBytes = 10ull * 1024ull * 1024ull;   // 10 MB max metadata
+
+#pragma pack(push, 1)
+struct CacheContainerHeader {
+    char     magic[4];       // "LSMC"
+    uint32_t version;        // format version
+    uint64_t json_size;      // ukuran metadata JSON (byte)
+    uint64_t state_size;     // ukuran payload KV (byte)
+};
+#pragma pack(pop)
+
+uint64_t checksum(const std::vector<int32_t>& tokens, const std::vector<uint8_t>& state) {
+    uint64_t hash = 14695981039346656037ull;
+    auto add = [&hash](const uint8_t* bytes, size_t size) {
+        for (size_t i = 0; i < size; ++i) {
+            hash ^= bytes[i];
+            hash *= 1099511628211ull;
+        }
+    };
+    if (!tokens.empty()) add(reinterpret_cast<const uint8_t*>(tokens.data()), tokens.size() * sizeof(int32_t));
+    if (!state.empty()) add(state.data(), state.size());
+    return hash;
+}
+
+std::string checksum_hex(uint64_t hash) {
+    std::ostringstream out;
+    out << std::hex << std::setw(16) << std::setfill('0') << hash;
+    return out.str();
+}
+
+std::string json_escape(const std::string& value) {
+    std::ostringstream out;
+    for (unsigned char c : value) {
+        switch (c) {
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
+            case '\b': out << "\\b"; break;
+            case '\f': out << "\\f"; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+                        << static_cast<unsigned int>(c) << std::dec;
+                } else out << static_cast<char>(c);
+        }
+    }
+    return out.str();
+}
+
+bool metadata_matches(const json::Value::Object& obj, const PersistentCacheMetadata& expected) {
+    const auto* version = json::find(obj, "version");
+    const auto* session = json::find(obj, "session_id");
+    const auto* model = json::find(obj, "model_path");
+    const auto* model_size = json::find(obj, "model_size");
+    const auto* model_mtime = json::find(obj, "model_mtime");
+    const auto* system = json::find(obj, "system_prompt");
+    const auto* chat_template = json::find(obj, "chat_template");
+    const auto* thinking = json::find(obj, "thinking_mode");
+    const auto* reasoning = json::find(obj, "reasoning_format");
+    const auto* context_size = json::find(obj, "context_size");
+    const auto* type_k = json::find(obj, "type_k");
+    const auto* type_v = json::find(obj, "type_v");
+    const auto* flash_attn = json::find(obj, "flash_attn");
+    const auto* anchor_turn = json::find(obj, "anchor_turn");
+
+    // 1. Validasi versi dan sesi
+    if (!version || !version->is_number() || version->as_number() != kCacheVersion ||
+        !session || !session->is_string() || session->as_string() != expected.session_id) {
+        return false;
+    }
+
+    // 2. Validasi file model (path, ukuran, mtime)
+    if (!model || !model->is_string() || model->as_string() != expected.model_path ||
+        !model_size || !model_size->is_number() || model_size->as_number() != static_cast<double>(expected.model_size) ||
+        !model_mtime || !model_mtime->is_number() || model_mtime->as_number() != static_cast<double>(expected.model_mtime)) {
+        return false;
+    }
+
+    // 3. Validasi prompt, template, dan format reasoning
+    if (!system || !system->is_string() || system->as_string() != expected.system_prompt ||
+        !chat_template || !chat_template->is_string() || chat_template->as_string() != expected.chat_template ||
+        !thinking || !thinking->is_string() || thinking->as_string() != expected.thinking_mode) {
+        return false;
+    }
+    if (!reasoning || !reasoning->is_string() || reasoning->as_string() != expected.reasoning_format) {
+        return false;
+    }
+
+    // 4. Validasi arsitektur KV cache (mencegah mismatch memori/segfault)
+    if (!context_size || !context_size->is_number() || context_size->as_number() != expected.context_size) return false;
+    if (!type_k || !type_k->is_number() || static_cast<int32_t>(type_k->as_number()) != expected.type_k) return false;
+    if (!type_v || !type_v->is_number() || static_cast<int32_t>(type_v->as_number()) != expected.type_v) return false;
+    if (!flash_attn || !flash_attn->is_string() || flash_attn->as_string() != expected.flash_attn) return false;
+    if (!anchor_turn || !anchor_turn->is_number() || anchor_turn->as_number() != expected.anchor_turn) return false;
+
+    return true;
+}
+}
+
+PromptCacheManager& PromptCacheManager::instance() {
+    static PromptCacheManager inst;
+    return inst;
+}
+
+bool PromptCacheManager::has(const CacheKey& key) const {
+    std::lock_guard<std::mutex> l(g_mtx);
+    std::string k = key.model_path + "::" + key.prompt_prefix;
+    return store_.count(k) > 0;
+}
+
+bool PromptCacheManager::save(const CacheKey& key, const std::vector<uint8_t>& state) {
+    std::lock_guard<std::mutex> l(g_mtx);
+    std::string k = key.model_path + "::" + key.prompt_prefix;
+    store_[k] = state;
+    return true;
+}
+
+bool PromptCacheManager::restore(const CacheKey& key, std::vector<uint8_t>& out) const {
+    std::lock_guard<std::mutex> l(g_mtx);
+    std::string k = key.model_path + "::" + key.prompt_prefix;
+    auto it = store_.find(k);
+    if (it == store_.end()) return false;
+    out = it->second;
+    return true;
+}
+
+void PromptCacheManager::clear() {
+    std::lock_guard<std::mutex> l(g_mtx);
+    store_.clear();
+}
+
+bool PromptCacheManager::load_persistent(const std::string& cache_file_path,
+                                         const PersistentCacheMetadata& metadata,
+                                         const std::vector<int32_t>& expected_tokens,
+                                         PersistentCacheEntry& out) const {
+    if (cache_file_path.empty() || !std::filesystem::is_regular_file(cache_file_path)) {
+        return false;
+    }
+
+    std::ifstream file(cache_file_path, std::ios::binary);
+    if (!file) return false;
+
+    // 1. Header kontainer tunggal
+    CacheContainerHeader header;
+    if (!file.read(reinterpret_cast<char*>(&header), sizeof(header))) return false;
+
+    // 2. Verifikasi magic dan versi format
+    if (std::memcmp(header.magic, kMagicBytes, sizeof(kMagicBytes)) != 0 ||
+        header.version != kCacheVersion) {
+        return false;
+    }
+    if (header.json_size == 0 || header.json_size > kMaxCacheJsonBytes ||
+        header.state_size == 0 || header.state_size > kMaxCacheStateBytes) {
+        return false;
+    }
+
+    // 3. Metadata JSON
+    std::string json_str(static_cast<size_t>(header.json_size), '\0');
+    if (!file.read(&json_str[0], static_cast<std::streamsize>(header.json_size))) return false;
+
+    json::Value parsed;
+    try {
+        parsed = json::parse_file(json_str);
+        if (!metadata_matches(json::as_object(parsed, "cache metadata"), metadata)) return false;
+    } catch (...) {
+        return false;
+    }
+
+    const auto& obj = parsed.as_object();
+    const auto* token_value = json::find(obj, "prefix_tokens");
+    const auto* state_checksum_value = json::find(obj, "kv_state_checksum");
+    if (!token_value || !token_value->is_array() ||
+        !state_checksum_value || !state_checksum_value->is_string() ||
+        token_value->as_array().size() != expected_tokens.size() ||
+        expected_tokens.size() > kMaxCacheTokens) {
+        return false;
+    }
+
+    PersistentCacheEntry entry;
+    entry.tokens.reserve(token_value->as_array().size());
+    for (const auto& token : token_value->as_array()) {
+        if (!token.is_number() || std::floor(token.as_number()) != token.as_number() ||
+            token.as_number() < std::numeric_limits<int32_t>::min() ||
+            token.as_number() > std::numeric_limits<int32_t>::max()) return false;
+        entry.tokens.push_back(static_cast<int32_t>(token.as_number()));
+    }
+    if (entry.tokens != expected_tokens) return false;
+
+    // 4. Payload biner KV
+    entry.state.resize(static_cast<size_t>(header.state_size));
+    if (!file.read(reinterpret_cast<char*>(entry.state.data()),
+                   static_cast<std::streamsize>(entry.state.size()))) {
+        return false;
+    }
+    if (file.peek() != std::char_traits<char>::eof()) return false;
+
+    // 5. Verifikasi checksum integritas
+    if (checksum_hex(checksum(entry.tokens, entry.state)) != state_checksum_value->as_string()) {
+        return false;
+    }
+
+    out = std::move(entry);
+    return true;
+}
+
+void PromptCacheManager::save_persistent(const std::string& cache_file_path,
+                                         const PersistentCacheMetadata& metadata,
+                                         const PersistentCacheEntry& entry) const {
+    if (cache_file_path.empty()) throw std::runtime_error("cache file path is empty");
+    if (entry.tokens.size() > kMaxCacheTokens ||
+        entry.state.empty() || entry.state.size() > kMaxCacheStateBytes) {
+        throw std::runtime_error("persistent cache entry exceeds supported size");
+    }
+
+    const std::filesystem::path target_path(cache_file_path);
+    std::error_code ec;
+    if (!target_path.parent_path().empty()) {
+        std::filesystem::create_directories(target_path.parent_path(), ec);
+        if (ec) throw std::runtime_error("cannot create cache directory: " + ec.message());
+    }
+
+    // Metadata JSON (header file)
+    std::ostringstream json_out;
+    json_out << "{\n"
+        << "  \"version\": " << kCacheVersion << ",\n"
+        << "  \"session_id\": \"" << json_escape(metadata.session_id) << "\",\n"
+        << "  \"model_path\": \"" << json_escape(metadata.model_path) << "\",\n"
+        << "  \"model_size\": " << metadata.model_size << ",\n"
+        << "  \"model_mtime\": " << metadata.model_mtime << ",\n"
+        << "  \"system_prompt\": \"" << json_escape(metadata.system_prompt) << "\",\n"
+        << "  \"chat_template\": \"" << json_escape(metadata.chat_template) << "\",\n"
+        << "  \"thinking_mode\": \"" << json_escape(metadata.thinking_mode) << "\",\n"
+        << "  \"reasoning_format\": \"" << json_escape(metadata.reasoning_format) << "\",\n"
+        << "  \"context_size\": " << metadata.context_size << ",\n"
+        << "  \"type_k\": " << metadata.type_k << ",\n"
+        << "  \"type_v\": " << metadata.type_v << ",\n"
+        << "  \"flash_attn\": \"" << json_escape(metadata.flash_attn) << "\",\n"
+        << "  \"anchor_turn\": " << metadata.anchor_turn << ",\n"
+        << "  \"kv_state_checksum\": \"" << checksum_hex(checksum(entry.tokens, entry.state)) << "\",\n"
+        << "  \"prefix_tokens\": [";
+    for (size_t i = 0; i < entry.tokens.size(); ++i) {
+        if (i) json_out << ", ";
+        json_out << entry.tokens[i];
+    }
+    json_out << "]\n}\n";
+
+    const std::string json_str = json_out.str();
+    if (json_str.size() > kMaxCacheJsonBytes) {
+        throw std::runtime_error("persistent cache metadata exceeds supported size");
+    }
+
+    CacheContainerHeader header;
+    std::memcpy(header.magic, kMagicBytes, sizeof(kMagicBytes));
+    header.version = kCacheVersion;
+    header.json_size = json_str.size();
+    header.state_size = entry.state.size();
+
+    // Atomic write: tulis ke file sementara lalu rename.
+    const auto suffix = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto temp_path = target_path.string() + ".tmp." + suffix;
+
+    std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
+    if (!out) throw std::runtime_error("cannot create temporary cache file: " + temp_path);
+
+    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    out.write(json_str.data(), static_cast<std::streamsize>(json_str.size()));
+    out.write(reinterpret_cast<const char*>(entry.state.data()),
+              static_cast<std::streamsize>(entry.state.size()));
+    out.flush();
+    if (!out) {
+        out.close();
+        std::filesystem::remove(temp_path, ec);
+        throw std::runtime_error("failed to write cache container: " + temp_path);
+    }
+    out.close();
+
+    std::filesystem::rename(temp_path, target_path, ec);
+    if (ec) {
+        std::filesystem::remove(temp_path, ec);
+        throw std::runtime_error("cannot replace cache file: " + ec.message());
+    }
+}
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/cache/prompt_cache_manager.hpp
+```
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <unordered_map>
+
+namespace simulacrum::engine {
+
+struct CacheKey {
+    std::string model_path;
+    std::string prompt_prefix;
+};
+
+struct PersistentCacheEntry {
+    std::vector<int32_t> tokens;
+    std::vector<uint8_t> state;
+};
+
+struct PersistentCacheMetadata {
+    // Identitas Sesi & Model
+    std::string session_id;
+    std::string model_path;
+    uint64_t    model_size = 0;
+    int64_t     model_mtime = 0;
+
+    // Prompt & Formatting
+    std::string system_prompt;
+    std::string chat_template;
+    std::string thinking_mode;
+    std::string reasoning_format;
+
+    // Spesifikasi Arsitektur KV Cache (mencegah mismatch memori/segfault)
+    uint32_t    context_size = 0;     // n_ctx
+    int32_t     type_k = -1;          // kuantisasi K
+    int32_t     type_v = -1;          // kuantisasi V
+    std::string flash_attn = "auto";
+
+    // Anchor
+    uint32_t    anchor_turn = 0;
+};
+
+class PromptCacheManager {
+public:
+    static PromptCacheManager& instance();
+    bool has(const CacheKey& key) const;
+    bool save(const CacheKey& key, const std::vector<uint8_t>& state);
+    bool restore(const CacheKey& key, std::vector<uint8_t>& out) const;
+    void clear();
+
+    // Menerima path file kontainer tunggal (.llmcache)
+    bool load_persistent(const std::string& cache_file_path,
+                         const PersistentCacheMetadata& metadata,
+                         const std::vector<int32_t>& expected_tokens,
+                         PersistentCacheEntry& out) const;
+
+    void save_persistent(const std::string& cache_file_path,
+                         const PersistentCacheMetadata& metadata,
+                         const PersistentCacheEntry& entry) const;
+private:
+    PromptCacheManager() = default;
+    // minimal in-memory map
+    std::unordered_map<std::string, std::vector<uint8_t>> store_;
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/generation/session_manager.cpp
+```
+#include "generation/session_manager.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <system_error>
+
+namespace simulacrum::engine {
+
+namespace {
+
+ModelConfig to_agent_model(const LlmConfig::Model& m, const EngineConfig& runtime) {
+    ModelConfig cfg;
+    cfg.model_path      = m.path;
+    cfg.n_gpu_layers    = 0;
+    cfg.check_tensors   = m.check_tensors;
+    cfg.vocab_only      = m.vocab_only;
+    cfg.use_extra_bufts = m.use_extra_bufts;
+    cfg.no_host         = m.no_host;
+    cfg.no_alloc        = m.no_alloc;
+    cfg.load_mtp        = m.load_mtp;
+    cfg.load_mode       = runtime.load_mode;
+    cfg.lazy_mode       = runtime.lazy_mode;
+    return cfg;
+}
+
+ContextConfig to_agent_context(const LlmConfig::Context& c) {
+    ContextConfig cfg;
+    cfg.n_ctx           = c.n_ctx;
+    cfg.n_batch         = c.n_batch;
+    cfg.n_ubatch        = c.n_ubatch;
+    cfg.n_threads       = c.n_threads;
+    cfg.n_threads_batch = c.n_threads_batch;
+    cfg.embeddings      = c.embeddings;
+    cfg.offload_kqv     = c.offload_kqv;
+    cfg.op_offload      = c.op_offload;
+    cfg.swa_full        = c.swa_full;
+    cfg.kv_unified      = c.kv_unified;
+    cfg.no_perf         = c.no_perf;
+    cfg.n_seq_max       = c.n_seq_max;
+    cfg.n_rs_seq        = c.n_rs_seq;
+    cfg.flash_attn      = c.flash_attn;
+    cfg.pooling         = c.pooling;
+    cfg.type_k          = c.type_k < 0 ? "" : std::to_string(c.type_k);
+    cfg.type_v          = c.type_v < 0 ? "" : std::to_string(c.type_v);
+    cfg.ctx_type        = c.ctx_type;
+    cfg.rope_scaling_type = c.rope_scaling_type;
+    cfg.attention_type  = c.attention_type;
+    cfg.rope_freq_base  = c.rope_freq_base;
+    cfg.rope_freq_scale = c.rope_freq_scale;
+    cfg.yarn_ext_factor = c.yarn_ext_factor;
+    cfg.yarn_attn_factor= c.yarn_attn_factor;
+    cfg.yarn_beta_fast  = c.yarn_beta_fast;
+    cfg.yarn_beta_slow  = c.yarn_beta_slow;
+    cfg.yarn_orig_ctx   = c.yarn_orig_ctx;
+    cfg.defrag_thold    = c.defrag_thold;
+    cfg.moe_cache_size  = c.moe_cache_size;
+    return cfg;
+}
+
+bool same_model_and_context(const LlmConfig& a, const LlmConfig& b) {
+    const auto& am = a.model;
+    const auto& bm = b.model;
+    const auto& ac = a.context;
+    const auto& bc = b.context;
+    return am.path == bm.path && am.check_tensors == bm.check_tensors &&
+        am.use_extra_bufts == bm.use_extra_bufts && am.vocab_only == bm.vocab_only &&
+        am.no_host == bm.no_host && am.no_alloc == bm.no_alloc && am.load_mtp == bm.load_mtp &&
+        ac.n_ctx == bc.n_ctx && ac.n_batch == bc.n_batch && ac.n_ubatch == bc.n_ubatch &&
+        ac.n_threads == bc.n_threads && ac.n_threads_batch == bc.n_threads_batch &&
+        ac.embeddings == bc.embeddings && ac.offload_kqv == bc.offload_kqv &&
+        ac.op_offload == bc.op_offload && ac.swa_full == bc.swa_full &&
+        ac.kv_unified == bc.kv_unified && ac.no_perf == bc.no_perf &&
+        ac.flash_attn == bc.flash_attn &&
+        ac.pooling == bc.pooling && ac.type_k == bc.type_k && ac.type_v == bc.type_v &&
+        ac.ctx_type == bc.ctx_type && ac.rope_scaling_type == bc.rope_scaling_type &&
+        ac.attention_type == bc.attention_type && ac.rope_freq_base == bc.rope_freq_base &&
+        ac.rope_freq_scale == bc.rope_freq_scale && ac.yarn_ext_factor == bc.yarn_ext_factor &&
+        ac.yarn_attn_factor == bc.yarn_attn_factor && ac.yarn_beta_fast == bc.yarn_beta_fast &&
+        ac.yarn_beta_slow == bc.yarn_beta_slow && ac.yarn_orig_ctx == bc.yarn_orig_ctx &&
+        ac.defrag_thold == bc.defrag_thold && ac.n_seq_max == bc.n_seq_max &&
+        ac.n_rs_seq == bc.n_rs_seq && ac.moe_cache_size == bc.moe_cache_size;
+}
+
+std::string make_dynamic_session_key(const LlmConfig& cfg, const std::string& session_id) {
+    return cfg.model.path + "::" + session_id;
+}
+
+} // anonymous namespace
+
+std::shared_ptr<GenerationSession> GenerationSessionManager::get_or_create(
+    const std::string& config_path,
+    const std::string& session_id,
+    const EngineConfig& engine_cfg) {
+
+    std::shared_ptr<GenerationSession> session;
+    const std::string key = utils::make_session_key(config_path, session_id);
+
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        evict_expired_locked(engine_cfg);
+        auto it = sessions_.find(key);
+        bool is_new = (it == sessions_.end());
+        if (!is_new) {
+            session = it->second;
+        } else {
+            evict_lru_if_needed_locked(engine_cfg);
+            session = std::make_shared<GenerationSession>();
+            sessions_[key] = session;
+        }
+        record_access_locked(key, is_new, engine_cfg);
+    }
+
+    // Lakukan inisialisasi/reload dengan mengunci session mutex, bukan registry mutex
+    std::lock_guard<std::mutex> s_lock(session->mutex);
+    if (!session->valid()) {
+        load_session(config_path, session_id, *session, engine_cfg);
+    } else if (session->config_changed()) {
+        try {
+            auto updated = load_llm_config(config_path);
+            if (same_model_and_context(session->config, updated)) {
+                session->config = std::move(updated);
+                session->config_mtime = utils::file_mtime(config_path);
+                session->config_fingerprint = utils::file_fingerprint(config_path);
+                session->load_status = OperationStatus::Success;
+                session->load_error.clear();
+            } else {
+                load_session(config_path, session_id, *session, engine_cfg);
+            }
+        } catch (const std::exception& e) {
+            session->load_status = OperationStatus::ErrorInvalidConfig;
+            session->load_error = e.what();
+        }
+    }
+
+    session->last_used = std::chrono::steady_clock::now();
+    return session;
+}
+
+std::shared_ptr<GenerationSession> GenerationSessionManager::get_or_create(
+    const LlmConfig& config,
+    const std::string& session_id,
+    const EngineConfig& engine_cfg) {
+
+    std::shared_ptr<GenerationSession> session;
+    const std::string key = make_dynamic_session_key(config, session_id);
+
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        evict_expired_locked(engine_cfg);
+        auto it = sessions_.find(key);
+        bool is_new = (it == sessions_.end());
+        if (!is_new) {
+            session = it->second;
+        } else {
+            evict_lru_if_needed_locked(engine_cfg);
+            session = std::make_shared<GenerationSession>();
+            sessions_[key] = session;
+        }
+        record_access_locked(key, is_new, engine_cfg);
+    }
+
+    std::lock_guard<std::mutex> s_lock(session->mutex);
+    if (!session->valid()) {
+        load_session_from_struct(config, session_id, *session, engine_cfg);
+    } else if (!same_model_and_context(session->config, config)) {
+        // Parameter berat (model/context) berubah: recreate context & KV.
+        load_session_from_struct(config, session_id, *session, engine_cfg);
+    } else {
+        // Parameter ringan (sampler, prompt, template): timpa config saja,
+        // model dan KV-cache tetap utuh.
+        session->config = config;
+        session->session_id = session_id;
+        session->load_status = OperationStatus::Success;
+        session->load_error.clear();
+    }
+
+    session->last_used = std::chrono::steady_clock::now();
+    return session;
+}
+
+void GenerationSessionManager::load_session(const std::string& config_path,
+                                            const std::string& session_id,
+                                            GenerationSession& session,
+                                            const EngineConfig& engine_cfg) {
+    session.context.reset();
+    session.model.reset();
+    session.kv_tokens.clear();
+    session.load_status = OperationStatus::ErrorInvalidConfig;
+    session.load_error.clear();
+
+    try {
+        session.config = load_llm_config(config_path);
+        session.config_path = config_path;
+        session.session_id = session_id;
+        session.config_mtime = utils::file_mtime(config_path);
+        session.config_fingerprint = utils::file_fingerprint(config_path);
+
+        auto model_cfg = to_agent_model(session.config.model, engine_cfg);
+        std::error_code path_error;
+        if (!std::filesystem::is_regular_file(model_cfg.model_path, path_error)) {
+            session.load_status = OperationStatus::ErrorModelNotFound;
+            session.load_error = "Model file is missing or is not a regular file: " + model_cfg.model_path;
+            return;
+        }
+
+        session.model = ModelManager::acquire(model_cfg);
+        if (!session.model) {
+            session.load_status = OperationStatus::ErrorModelLoadFailed;
+            session.load_error = "llama.cpp failed to load model: " + model_cfg.model_path;
+            return;
+        }
+
+        auto ctx_cfg = to_agent_context(session.config.context);
+        session.context = std::make_unique<ExecutionContext>(session.model, ctx_cfg, SamplerConfig{}, GenerationConfig{});
+        if (!session.context->raw_ctx()) {
+            session.load_status = OperationStatus::ErrorContextCreateFailed;
+            session.load_error = "Failed to create inference context for model: " + model_cfg.model_path;
+            session.context.reset();
+            return;
+        }
+
+        session.load_status = OperationStatus::Success;
+    } catch (const std::exception& e) {
+        session.load_error = e.what();
+        session.context.reset();
+        session.model.reset();
+    }
+}
+
+void GenerationSessionManager::load_session_from_struct(
+    const LlmConfig& config,
+    const std::string& session_id,
+    GenerationSession& session,
+    const EngineConfig& engine_cfg) {
+
+    session.context.reset();
+    session.model.reset();
+    session.kv_tokens.clear();
+    session.load_status = OperationStatus::ErrorInvalidConfig;
+    session.load_error.clear();
+
+    session.config = config;
+    session.session_id = session_id;
+    session.config_path = config.model.path;
+    session.config_mtime = -1;
+    session.config_fingerprint = 0;
+
+    try {
+        if (config.model.path.empty()) {
+            session.load_status = OperationStatus::ErrorInvalidConfig;
+            session.load_error = "required config field 'model.path' is missing or empty";
+            return;
+        }
+        if (config.thinking_mode != "auto" && config.thinking_mode != "enabled" &&
+            config.thinking_mode != "disabled") {
+            session.load_status = OperationStatus::ErrorInvalidConfig;
+            session.load_error = "config field 'thinking_mode' must be 'auto', 'enabled', or 'disabled'";
+            return;
+        }
+        if (config.reasoning_format != "none" && config.reasoning_format != "auto" &&
+            config.reasoning_format != "deepseek" && config.reasoning_format != "deepseek-legacy") {
+            session.load_status = OperationStatus::ErrorInvalidConfig;
+            session.load_error = "config field 'reasoning_format' must be 'none', 'auto', 'deepseek', or 'deepseek-legacy'";
+            return;
+        }
+        if (config.context.n_ctx == 0 || config.context.n_batch == 0 || config.context.n_seq_max == 0) {
+            session.load_status = OperationStatus::ErrorInvalidConfig;
+            session.load_error = "context.n_ctx, n_batch, and n_seq_max must be greater than zero";
+            return;
+        }
+        const auto& sc = config.sampler;
+        if ((sc.mode != "standard" && sc.mode != "greedy" && sc.mode != "mirostat_v2" && sc.mode != "dry") ||
+            !std::isfinite(sc.temperature) || !std::isfinite(sc.top_p) || !std::isfinite(sc.min_p) ||
+            !std::isfinite(sc.banned_token_bias) || sc.banned_token_bias >= 0.0f ||
+            ((sc.mode == "standard" || sc.mode == "dry") &&
+                (sc.top_k < 1 || sc.top_p <= 0.0f || sc.top_p > 1.0f || sc.min_p < 0.0f || sc.min_p > 1.0f)) ||
+            (sc.mode == "standard" && sc.temperature <= 0.0f)) {
+            session.load_status = OperationStatus::ErrorInvalidConfig;
+            session.load_error = "one or more sampler parameters are outside their valid range";
+            return;
+        }
+        auto model_cfg = to_agent_model(config.model, engine_cfg);
+        std::error_code path_error;
+        if (!std::filesystem::is_regular_file(model_cfg.model_path, path_error)) {
+            session.load_status = OperationStatus::ErrorModelNotFound;
+            session.load_error = "Model file is missing or is not a regular file: " + model_cfg.model_path;
+            return;
+        }
+
+        session.model = ModelManager::acquire(model_cfg);
+        if (!session.model) {
+            session.load_status = OperationStatus::ErrorModelLoadFailed;
+            session.load_error = "llama.cpp failed to load model: " + model_cfg.model_path;
+            return;
+        }
+
+        auto ctx_cfg = to_agent_context(config.context);
+        session.context = std::make_unique<ExecutionContext>(session.model, ctx_cfg, SamplerConfig{}, GenerationConfig{});
+        if (!session.context->raw_ctx()) {
+            session.load_status = OperationStatus::ErrorContextCreateFailed;
+            session.load_error = "Failed to create inference context for model: " + model_cfg.model_path;
+            session.context.reset();
+            return;
+        }
+
+        session.load_status = OperationStatus::Success;
+    } catch (const std::exception& e) {
+        session.load_error = e.what();
+        session.context.reset();
+        session.model.reset();
+    }
+}
+
+void GenerationSessionManager::touch_lru_locked(const std::string& key) {
+    auto it = lru_map_.find(key);
+    if (it != lru_map_.end()) lru_list_.erase(it->second);
+    lru_list_.push_front(key);
+    lru_map_[key] = lru_list_.begin();
+}
+
+void GenerationSessionManager::record_access_locked(const std::string& key,
+                                                    bool is_new,
+                                                    const EngineConfig& engine_cfg) {
+    if (engine_cfg.session.eviction == SessionConfig::EvictionPolicy::FIFO && !is_new) {
+        // FIFO hanya mencatat urutan saat pertama kali masuk, tidak dipindahkan saat diakses ulang
+        return;
+    }
+    touch_lru_locked(key);
+}
+
+void GenerationSessionManager::evict_expired_locked(const EngineConfig& engine_cfg) {
+    if (engine_cfg.session.idle_timeout_sec == 0) return;
+    const auto now = std::chrono::steady_clock::now();
+    const auto timeout = std::chrono::seconds(engine_cfg.session.idle_timeout_sec);
+
+    for (auto it = sessions_.begin(); it != sessions_.end();) {
+        auto& sess = it->second;
+        if (sess && !sess->is_in_use() && sess.use_count() <= 1 &&
+            (now - sess->last_used) >= timeout) {
+            auto lru_it = lru_map_.find(it->first);
+            if (lru_it != lru_map_.end()) {
+                lru_list_.erase(lru_it->second);
+                lru_map_.erase(lru_it);
+            }
+            it = sessions_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void GenerationSessionManager::evict_lru_if_needed_locked(const EngineConfig& engine_cfg) {
+    if (engine_cfg.session.eviction == SessionConfig::EvictionPolicy::None) {
+        return;
+    }
+    size_t max_sessions = engine_cfg.session.max_active_sessions;
+    if (max_sessions == 0) max_sessions = 3;
+
+    while (sessions_.size() >= max_sessions) {
+        // Cari kandidat korban dari urutan terbelakang (paling lama tidak dipakai)
+        auto victim_it = lru_list_.end();
+        for (auto it = lru_list_.end(); it != lru_list_.begin();) {
+            --it;
+            const std::string& key = *it;
+            auto sit = sessions_.find(key);
+            if (sit != sessions_.end()) {
+                // Sesi AMAN dieviksi HANYA jika tidak ada thread lain yang sedang menggunakannya:
+                // 1. active_users == 0 (tidak ada loop inferensi yang memegang sesi)
+                // 2. use_count <= 1 (hanya map registry yang menyimpan referensi pointer)
+                if (!sit->second->is_in_use() && sit->second.use_count() <= 1) {
+                    victim_it = it;
+                    break;
+                }
+            }
+        }
+
+        // Jika semua sesi di memori sedang aktif digunakan, hentikan eviksi
+        if (victim_it == lru_list_.end()) {
+            break;
+        }
+
+        std::string victim_key = *victim_it;
+        lru_list_.erase(victim_it);
+        lru_map_.erase(victim_key);
+        sessions_.erase(victim_key);
+    }
+}
+
+void GenerationSessionManager::reset_session(const std::string& config_path, const std::string& session_id) {
+    std::shared_ptr<GenerationSession> session;
+    const std::string key = utils::make_session_key(config_path, session_id);
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        auto it = sessions_.find(key);
+        if (it != sessions_.end()) session = it->second;
+    }
+    if (session) {
+        std::lock_guard<std::mutex> lock(session->mutex);
+        if (session->context) {
+            session->context->clear_kv();
+            session->kv_tokens.clear();
+        }
+    }
+}
+
+void GenerationSessionManager::reset_session(const std::string& session_id) {
+    std::vector<std::shared_ptr<GenerationSession>> targets;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        for (auto& kv : sessions_) {
+            if (kv.second && kv.second->session_id == session_id) {
+                targets.push_back(kv.second);
+            }
+        }
+    }
+    for (auto& session : targets) {
+        std::lock_guard<std::mutex> lock(session->mutex);
+        if (session->context) {
+            session->context->clear_kv();
+            session->kv_tokens.clear();
+        }
+    }
+}
+
+void GenerationSessionManager::reset_all_sessions(const std::string& config_path) {
+    std::vector<std::shared_ptr<GenerationSession>> targets;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        for (auto& kv : sessions_) {
+            if (kv.second && kv.second->config_path == config_path) {
+                targets.push_back(kv.second);
+            }
+        }
+    }
+    for (auto& session : targets) {
+        std::lock_guard<std::mutex> lock(session->mutex);
+        if (session->context) {
+            session->context->clear_kv();
+            session->kv_tokens.clear();
+        }
+    }
+}
+
+void GenerationSessionManager::evict_idle_models_except(
+    const std::unordered_set<std::string>& keep_model_keys,
+    size_t max_idle_other_models) {
+
+    std::vector<std::shared_ptr<GenerationSession>> evicted_sessions;
+
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+
+        std::unordered_set<std::string> busy_models;
+        for (const auto& kv : sessions_) {
+            const auto& sess = kv.second;
+            if (!sess || !sess->model) continue;
+            const std::string mkey = utils::canonical_model_key(sess->model->path());
+            if (sess->is_in_use() || sess.use_count() > 1) busy_models.insert(mkey);
+        }
+
+        // lru_list_: terbaru di depan, paling lama dipakai di ekor.
+        std::vector<std::string> idle_other_models_mru;
+        std::unordered_set<std::string> seen_models;
+        for (const auto& skey : lru_list_) {
+            auto sit = sessions_.find(skey);
+            if (sit == sessions_.end() || !sit->second || !sit->second->model) continue;
+            const std::string mkey = utils::canonical_model_key(sit->second->model->path());
+            if (keep_model_keys.count(mkey) || busy_models.count(mkey)) continue;
+            if (seen_models.insert(mkey).second) idle_other_models_mru.push_back(mkey);
+        }
+
+        if (idle_other_models_mru.size() <= max_idle_other_models) return;
+
+        std::unordered_set<std::string> models_to_evict;
+        for (size_t i = max_idle_other_models; i < idle_other_models_mru.size(); ++i) {
+            models_to_evict.insert(idle_other_models_mru[i]);
+        }
+
+        for (auto it = sessions_.begin(); it != sessions_.end();) {
+            auto& sess = it->second;
+            if (sess && sess->model && !sess->is_in_use() && sess.use_count() <= 1) {
+                const std::string mkey = utils::canonical_model_key(sess->model->path());
+                if (models_to_evict.count(mkey)) {
+                    auto lru_it = lru_map_.find(it->first);
+                    if (lru_it != lru_map_.end()) {
+                        lru_list_.erase(lru_it->second);
+                        lru_map_.erase(lru_it);
+                    }
+                    evicted_sessions.push_back(std::move(sess));
+                    it = sessions_.erase(it);
+                    continue;
+                }
+            }
+            ++it;
+        }
+    }
+
+    // Lepaskan context/model di luar registry_mutex_ agar thread lain tidak menunggu.
+    for (auto& sess : evicted_sessions) {
+        std::lock_guard<std::mutex> s_lock(sess->mutex);
+        sess->context.reset();
+        sess->model.reset();
+    }
+}
+
+std::vector<ResidentModelInfo> GenerationSessionManager::resident_models() const {
+    std::lock_guard<std::mutex> lock(registry_mutex_);
+    std::vector<ResidentModelInfo> out;
+    out.reserve(sessions_.size());
+    for (const auto& kv : sessions_) {
+        const auto& sess = kv.second;
+        if (!sess || !sess->model) continue;
+        ResidentModelInfo info;
+        info.model_key = utils::canonical_model_key(sess->model->path());
+        info.modality = ModelModality::Llm;
+        info.in_use = sess->is_in_use() || sess.use_count() > 1;
+        info.last_used = sess->last_used;
+        out.push_back(info);
+    }
+    return out;
+}
+
+void GenerationSessionManager::evict_idle_model(const std::string& model_key) {
+    std::vector<std::shared_ptr<GenerationSession>> evicted;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        for (auto it = sessions_.begin(); it != sessions_.end();) {
+            auto& sess = it->second;
+            if (sess && sess->model && !sess->is_in_use() && sess.use_count() <= 1 &&
+                utils::canonical_model_key(sess->model->path()) == model_key) {
+                auto lru_it = lru_map_.find(it->first);
+                if (lru_it != lru_map_.end()) {
+                    lru_list_.erase(lru_it->second);
+                    lru_map_.erase(lru_it);
+                }
+                evicted.push_back(std::move(sess));
+                it = sessions_.erase(it);
+                continue;
+            }
+            ++it;
+        }
+    }
+    for (auto& sess : evicted) {
+        std::lock_guard<std::mutex> s_lock(sess->mutex);
+        sess->context.reset();
+        sess->model.reset();
+    }
+}
+
+void GenerationSessionManager::shutdown() {
+    std::unordered_map<std::string, std::shared_ptr<GenerationSession>> old_sessions;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        old_sessions = std::move(sessions_);
+        lru_list_.clear();
+        lru_map_.clear();
+    }
+    for (auto& kv : old_sessions) {
+        if (kv.second) {
+            std::lock_guard<std::mutex> lock(kv.second->mutex);
+            kv.second->context.reset();
+            kv.second->model.reset();
+        }
+    }
+}
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/generation/generation_pipeline.hpp
 ```
 #pragma once
 
-#include "model/model_manager.hpp"
+#include "runtime-engine/runtime_status.hpp"
+#include "runtime-engine/generation_request.hpp"
+#include "runtime-engine/generation_result.hpp"
+#include "runtime-engine/engine_config.hpp"
+#include "generation/session_manager.hpp"
+
+#include <atomic>
+#include <string>
+#include <vector>
+
+namespace simulacrum::engine {
+
+class GenerationPipeline {
+public:
+    static Result<GenerationResult> execute(
+        GenerationSession& session,
+        const std::string& config_path,
+        const GenerationRequest& request,
+        const EngineConfig& engine_cfg,
+        bool stream,
+        bool collect_metrics,
+        const std::atomic<bool>* runtime_abort = nullptr
+    );
+
+    static std::string apply_chat_template(
+        const GenerationSession& session,
+        const std::vector<GenerationRequest::ChatMessage>& messages,
+        const GenerationRequest& request,
+        bool add_assistant
+    );
+
+    // Dipakai continuous batching: tiap slot bisa punya chat_template / thinking /
+    // reasoning_format sendiri walau berbagi satu ExecutionContext.
+    static std::string apply_chat_template(
+        const std::shared_ptr<Model>& model,
+        const LlmConfig& config,
+        const std::vector<GenerationRequest::ChatMessage>& messages,
+        const GenerationRequest& request,
+        bool add_assistant
+    );
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/generation/stream_buffer.hpp
+```
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace simulacrum::engine {
+
+class StreamBuffer {
+public:
+    StreamBuffer(const std::vector<std::string>& stop_strings,
+                 std::function<void(const std::string&)> on_token_cb)
+        : on_token_cb_(std::move(on_token_cb)) {
+        stop_strings_.reserve(stop_strings.size());
+        for (const auto& s : stop_strings) {
+            if (!s.empty()) stop_strings_.push_back(s);
+        }
+        for (const auto& s : stop_strings_) {
+            if (s.size() > max_stop_len_) max_stop_len_ = s.size();
+        }
+    }
+
+    bool process_piece(const std::string& piece, std::string& full_output,
+                       std::string& matched_stop) {
+        full_output_ = &full_output;
+        pending_ += piece;
+
+        // 1. Cari stop string yang posisinya paling awal (earliest occurrence)
+        size_t earliest_pos = std::string::npos;
+        std::string earliest_stop;
+
+        for (const auto& s : stop_strings_) {
+            const size_t pos = pending_.find(s);
+            if (pos != std::string::npos) {
+                if (earliest_pos == std::string::npos || pos < earliest_pos) {
+                    earliest_pos = pos;
+                    earliest_stop = s;
+                }
+            }
+        }
+
+        if (earliest_pos != std::string::npos) {
+            matched_stop = earliest_stop;
+            emit(pending_.substr(0, earliest_pos), full_output);
+            pending_.clear();
+            return true;
+        }
+
+        // 2. Pancarkan byte yang pasti aman (bukan kandidat stop string & bukan UTF-8 terpotong)
+        const size_t safe_len = safe_prefix_len(pending_);
+        if (safe_len > 0) {
+            emit(pending_.substr(0, safe_len), full_output);
+            pending_.erase(0, safe_len);
+        }
+        return false;
+    }
+
+    void flush_remaining() {
+        if (pending_.empty() || full_output_ == nullptr) return;
+        emit(pending_, *full_output_);
+        pending_.clear();
+    }
+
+private:
+    void emit(const std::string& text, std::string& full_output) {
+        if (text.empty()) return;
+        full_output += text;
+        if (on_token_cb_) on_token_cb_(text);
+    }
+
+    size_t safe_prefix_len(const std::string& s) const {
+        size_t safe = s.size();
+        for (const auto& stop : stop_strings_) {
+            if (stop.empty()) continue;
+            const size_t max_len = std::min(s.size(), stop.size() - 1);
+            for (size_t len = max_len; len >= 1; --len) {
+                if (s.compare(s.size() - len, len, stop, 0, len) == 0) {
+                    safe = std::min(safe, s.size() - len);
+                    break;
+                }
+            }
+        }
+        // Validasi UTF-8 dievaluasi SETELAH pemotongan batas stop string
+        // agar tidak memotong di tengah karakter multibyte
+        return utf8_safe_len(s.substr(0, safe));
+    }
+
+    static size_t utf8_safe_len(const std::string& s) {
+        const size_t n = s.size();
+        size_t i = n;
+        size_t continuation = 0;
+        while (i > 0 && continuation < 4) {
+            const unsigned char c = static_cast<unsigned char>(s[i - 1]);
+            if ((c & 0xC0) != 0x80) break;
+            --i;
+            ++continuation;
+        }
+        if (i == 0) return 0;
+
+        const unsigned char lead = static_cast<unsigned char>(s[i - 1]);
+        size_t needed = 1;
+        if ((lead & 0x80) == 0x00) {
+            needed = 1;
+        } else if ((lead & 0xE0) == 0xC0) {
+            needed = 2;
+        } else if ((lead & 0xF0) == 0xE0) {
+            needed = 3;
+        } else if ((lead & 0xF8) == 0xF0) {
+            needed = 4;
+        } else {
+            return n;
+        }
+
+        const size_t have = n - (i - 1);
+        return have < needed ? i - 1 : n;
+    }
+
+    std::vector<std::string> stop_strings_;
+    std::function<void(const std::string&)> on_token_cb_;
+    std::string pending_;
+    std::string* full_output_ = nullptr;
+    size_t max_stop_len_ = 0;
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/generation/batch_generation_pipeline.cpp
+```
+// modules/runtime-engine/src/generation/batch_generation_pipeline.cpp
+#include "generation/batch_generation_pipeline.hpp"
+#include "generation/generation_pipeline.hpp"
+#include "generation/stream_buffer.hpp"
 #include "model/tokenizer.hpp"
 
 #include "llama.h"
 
-#include <atomic>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <memory>
+#include <queue>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
-
-struct llama_context;
 
 namespace simulacrum::engine {
 
-struct ContextConfig {
-    uint32_t n_ctx = 4096;
-    uint32_t n_batch = 512;
-    uint32_t n_ubatch = 512;
-    uint32_t n_seq_max = 1;
-    int32_t  n_threads = 4;
-    int32_t  n_threads_batch = 4;
-    bool     embeddings = false;
-    bool     offload_kqv = true;
-    bool     op_offload = true;
-    bool     swa_full = true;
-    bool     kv_unified = true;
-    bool     no_perf = false;
-    std::string ctx_type = "default";
-    std::string rope_scaling_type = "unspecified";
-    std::string attention_type = "unspecified";
-    float rope_freq_base = 0.0f;
-    float rope_freq_scale = 0.0f;
-    float yarn_ext_factor = -1.0f;
-    float yarn_attn_factor = 1.0f;
-    float yarn_beta_fast = 32.0f;
-    float yarn_beta_slow = 1.0f;
-    uint32_t yarn_orig_ctx = 0;
-    float defrag_thold = -1.0f;
-    uint32_t n_rs_seq = 0;
-    size_t moe_cache_size = 0;
-    std::string flash_attn = "auto";
-    std::string pooling = "unspecified";
-    std::string type_k = "";
-    std::string type_v = "";
+namespace {
+
+const std::string kThinkOpen  = std::string("<") + "think>";
+const std::string kThinkClose = std::string("</") + "think>";
+
+SamplerConfig resolve_item_sampler(const LlmConfig::Sampler& s, const GenerationRequest& req) {
+    SamplerConfig cfg;
+    cfg.mode               = s.mode;
+    cfg.temperature        = req.temperature_override.value_or(s.temperature);
+    cfg.top_p              = req.top_p_override.value_or(s.top_p);
+    cfg.min_p              = s.min_p;
+    cfg.top_k              = req.top_k_override.value_or(s.top_k);
+    cfg.penalty_last_n     = s.penalty_last_n;
+    cfg.penalty_repeat     = s.penalty_repeat;
+    cfg.penalty_freq       = s.penalty_freq;
+    cfg.penalty_present    = s.penalty_present;
+    cfg.seed               = s.seed;
+    cfg.mirostat_tau       = s.mirostat_tau;
+    cfg.mirostat_eta       = s.mirostat_eta;
+    cfg.dry_multiplier     = s.dry_multiplier;
+    cfg.dry_base           = s.dry_base;
+    cfg.dry_allowed_length = s.dry_allowed_length;
+    cfg.dry_penalty_last_n = s.dry_penalty_last_n;
+    cfg.banned_token_bias  = s.banned_token_bias;
+    return cfg;
+}
+
+bool sampler_config_valid(const SamplerConfig& cfg) {
+    return std::isfinite(cfg.temperature) && std::isfinite(cfg.top_p) &&
+           std::isfinite(cfg.min_p) && std::isfinite(cfg.banned_token_bias) &&
+           cfg.banned_token_bias < 0.0f &&
+           !((cfg.mode == "standard" || cfg.mode == "dry") &&
+             (cfg.top_k < 1 || cfg.top_p <= 0.0f || cfg.top_p > 1.0f)) &&
+           !(cfg.mode == "standard" && cfg.temperature <= 0.0f);
+}
+
+bool ends_with_open_think(const std::string& text) {
+    size_t end = text.size();
+    while (end > 0 && (text[end - 1] == ' ' || text[end - 1] == '\n' ||
+                       text[end - 1] == '\r' || text[end - 1] == '\t')) {
+        --end;
+    }
+    if (end < kThinkOpen.size()) return false;
+    return text.compare(end - kThinkOpen.size(), kThinkOpen.size(), kThinkOpen) == 0;
+}
+
+struct ActiveSlot {
+    enum class Phase { Prefilling, Decoding };
+
+    size_t                   input_index = 0;
+    int32_t                  seq_id = 0;
+    Phase                    phase = Phase::Prefilling;
+    LlmConfig                item_config;
+    const GenerationRequest* req = nullptr;
+
+    std::vector<int32_t>     prompt_tokens;
+    size_t                   prompt_offset = 0;
+    int32_t                  pos = 0;
+    size_t                   kv_tokens_used = 0;
+    int32_t                  pending_token = -1;
+    int32_t                  generated_count = 0;
+    int32_t                  last_token = -1;
+    int32_t                  repeat_streak = 0;
+    int32_t                  batch_logit_idx = -1;
+
+    // Stateful <think> parser per slot.
+    std::string              tag_buf;
+    bool                     in_thinking = false;
+    bool                     stream_enabled = false;
+
+    std::unique_ptr<SamplerPipeline> sampler;
+    std::unique_ptr<StreamBuffer>    stream_buf;
+    GenerationResult                 result;
+
+    std::chrono::steady_clock::time_point start_time;
+    std::chrono::steady_clock::time_point gen_start_time;
+    std::chrono::steady_clock::time_point first_token_time;
+    bool                     first_token_recorded = false;
+
+    bool emit_content(const std::string& seg) {
+        std::string matched;
+        if (stream_buf->process_piece(seg, result.text, matched)) {
+            result.finish_reason = FinishReason::StopString;
+            result.matched_stop_string = matched;
+            return true;
+        }
+        return false;
+    }
+
+    bool emit_reasoning(const std::string& seg) {
+        result.reasoning_text += seg;
+        if (stream_enabled && req->on_reasoning) req->on_reasoning(seg);
+        if (!req->strip_thinking) return emit_content(seg);
+        return false;
+    }
+
+    // Mengembalikan true bila stop string terpicu.
+    bool process_piece(const std::string& piece) {
+        tag_buf += piece;
+        while (!tag_buf.empty()) {
+            if (!in_thinking) {
+                const size_t tag_pos = tag_buf.find(kThinkOpen);
+                if (tag_pos != std::string::npos) {
+                    if (tag_pos > 0 && emit_content(tag_buf.substr(0, tag_pos))) return true;
+                    in_thinking = true;
+                    if (!req->strip_thinking && emit_content(kThinkOpen)) return true;
+                    tag_buf.erase(0, tag_pos + kThinkOpen.size());
+                    continue;
+                }
+                size_t hold_len = 0;
+                const size_t max_check = std::min(tag_buf.size(), kThinkOpen.size() - 1);
+                for (size_t len = max_check; len >= 1; --len) {
+                    if (tag_buf.compare(tag_buf.size() - len, len, kThinkOpen, 0, len) == 0) {
+                        hold_len = len;
+                        break;
+                    }
+                }
+                if (tag_buf.size() > hold_len) {
+                    const size_t emit_len = tag_buf.size() - hold_len;
+                    if (emit_content(tag_buf.substr(0, emit_len))) return true;
+                    tag_buf.erase(0, emit_len);
+                }
+                break;
+            }
+
+            const size_t tag_pos = tag_buf.find(kThinkClose);
+            if (tag_pos != std::string::npos) {
+                if (tag_pos > 0 && emit_reasoning(tag_buf.substr(0, tag_pos))) return true;
+                in_thinking = false;
+                if (!req->strip_thinking && emit_content(kThinkClose)) return true;
+                tag_buf.erase(0, tag_pos + kThinkClose.size());
+                continue;
+            }
+            size_t hold_len = 0;
+            const size_t max_check = std::min(tag_buf.size(), kThinkClose.size() - 1);
+            for (size_t len = max_check; len >= 1; --len) {
+                if (tag_buf.compare(tag_buf.size() - len, len, kThinkClose, 0, len) == 0) {
+                    hold_len = len;
+                    break;
+                }
+            }
+            if (tag_buf.size() > hold_len) {
+                const size_t emit_len = tag_buf.size() - hold_len;
+                if (emit_reasoning(tag_buf.substr(0, emit_len))) return true;
+                tag_buf.erase(0, emit_len);
+            }
+            break;
+        }
+        return false;
+    }
 };
 
-struct SamplerConfig {
-    std::string mode = "standard";
-    float temperature = 0.6f;
-    int32_t top_k = 20;
-    float top_p = 0.95f;
-    float min_p = 0.0f;
-    uint32_t seed = 42;
-    float penalty_repeat = 1.0f;
-    float penalty_freq = 0.0f;
-    float penalty_present = 0.0f;
-    int32_t penalty_last_n = 64;
-    float mirostat_tau = 5.0f;
-    float mirostat_eta = 0.1f;
-    float dry_multiplier = 0.8f;
-    float dry_base = 1.75f;
-    int32_t dry_allowed_length = 2;
-    int32_t dry_penalty_last_n = 64;
-    float banned_token_bias = -100.0f;
-};
+} // namespace
 
-struct GenerationConfig {
-    int32_t max_tokens = 256;
-};
+void BatchGenerationPipeline::execute_multi_sequence(
+    GenerationSession& session,
+    const std::vector<MultiSeqSlotInput>& inputs,
+    bool stream,
+    bool collect_metrics,
+    bool fail_fast,
+    std::vector<BatchGenerationResult::Item>& out_items,
+    const std::shared_ptr<std::atomic<bool>>& batch_abort,
+    const std::atomic<bool>* runtime_abort) {
 
-// Satu token per-sequence untuk 1 panggilan llama_decode pada multi-sequence batch.
-struct BatchTokenItem {
-    int32_t token = 0;
-    int32_t pos = 0;
-    int32_t seq_id = 0;
-    bool    want_logits = false;
-};
+    using Clock = std::chrono::steady_clock;
 
-class ExecutionContext {
+    auto mark_error = [&](size_t idx, OperationStatus st, const std::string& msg) {
+        auto& item = out_items[idx];
+        item.input_index   = idx;
+        item.status        = st;
+        item.error_message = msg;
+        item.generation.success = false;
+        if (fail_fast && batch_abort) {
+            batch_abort->store(true, std::memory_order_relaxed);
+        }
+    };
+
+    if (!session.valid() || !session.context || !session.model) {
+        for (const auto& in : inputs) {
+            mark_error(in.input_index, OperationStatus::ErrorNotReady,
+                       session.load_error.empty() ? "Sesi belum siap untuk batch generation"
+                                                  : session.load_error);
+        }
+        return;
+    }
+
+    const uint32_t n_seq_max   = std::max<uint32_t>(1, session.context->n_seq_max());
+    const uint32_t n_ctx       = session.context->n_ctx();
+    const uint32_t n_batch     = std::max<uint32_t>(1, session.context->n_batch());
+    const bool     unified     = session.context->kv_unified();
+    const uint32_t per_seq_ctx = unified ? n_ctx : std::max<uint32_t>(1, n_ctx / n_seq_max);
+
+    session.context->clear_kv();
+    session.kv_tokens.clear();
+
+    Tokenizer tok(session.model);
+    const llama_vocab* vocab = llama_model_get_vocab(session.model->raw());
+
+    // 1. Tokenisasi & validasi per slot; error diisolasi ke out_items[input_index].
+    std::queue<std::unique_ptr<ActiveSlot>> pending_queue;
+    for (const auto& in : inputs) {
+        if (!in.request || !in.request->valid() || in.request->max_tokens < 0) {
+            mark_error(in.input_index, OperationStatus::ErrorInvalidConfig,
+                       "GenerationRequest tidak valid atau max_tokens < 0");
+            continue;
+        }
+        const auto& req = *in.request;
+
+        try {
+            auto msgs = req.messages;
+            std::string prompt_text = req.prompt;
+            if (!msgs.empty()) {
+                if (!in.item_config.system_prompt.empty()) {
+                    auto sys_it = std::find_if(msgs.begin(), msgs.end(), [](const auto& m) {
+                        return m.role == "system";
+                    });
+                    if (sys_it == msgs.end()) {
+                        GenerationRequest::ChatMessage sm;
+                        sm.role = "system";
+                        sm.content = in.item_config.system_prompt;
+                        msgs.insert(msgs.begin(), std::move(sm));
+                    } else if (sys_it->content != in.item_config.system_prompt) {
+                        sys_it->content = in.item_config.system_prompt + "\n\n" + sys_it->content;
+                    }
+                }
+                prompt_text = GenerationPipeline::apply_chat_template(
+                    session.model, in.item_config, msgs, req, true);
+            } else if (!in.item_config.system_prompt.empty()) {
+                prompt_text = in.item_config.system_prompt + "\n\n" + req.prompt;
+            }
+
+            auto tokens = tok.tokenize(prompt_text, false, true);
+            if (tokens.empty()) {
+                mark_error(in.input_index, OperationStatus::ErrorInternal, "Tokenisasi 0 token");
+                continue;
+            }
+            if (tokens.size() >= per_seq_ctx) {
+                mark_error(in.input_index, OperationStatus::ErrorTokenLimit,
+                           "Prompt melebihi batas n_ctx per sequence");
+                continue;
+            }
+
+            std::vector<llama_token> banned_ids;
+            for (const auto& b : req.banned_tokens) {
+                if (b.empty()) throw std::runtime_error("banned_tokens tidak boleh kosong");
+                auto ids = tok.tokenize(b, false, true);
+                if (ids.empty()) throw std::runtime_error("gagal tokenisasi banned_tokens");
+                banned_ids.insert(banned_ids.end(), ids.begin(), ids.end());
+            }
+            std::sort(banned_ids.begin(), banned_ids.end());
+            banned_ids.erase(std::unique(banned_ids.begin(), banned_ids.end()), banned_ids.end());
+
+            const SamplerConfig scfg = resolve_item_sampler(in.item_config.sampler, req);
+            if (!sampler_config_valid(scfg)) {
+                throw std::runtime_error("Sampler override tidak valid");
+            }
+
+            auto slot = std::make_unique<ActiveSlot>();
+            slot->input_index    = in.input_index;
+            slot->item_config    = in.item_config;
+            slot->req            = &req;
+            slot->prompt_tokens  = std::move(tokens);
+            slot->stream_enabled = stream;
+            slot->sampler        = std::make_unique<SamplerPipeline>(
+                scfg, vocab, req.grammar_gbnf, req.grammar_root, banned_ids);
+            slot->stream_buf     = std::make_unique<StreamBuffer>(
+                req.stop_strings,
+                [stream, &req](const std::string& piece) {
+                    if (stream && req.on_token) req.on_token(piece);
+                });
+
+            if (in.item_config.thinking_mode != "disabled" ||
+                req.continue_final_message == "reasoning") {
+                if (ends_with_open_think(prompt_text)) {
+                    slot->in_thinking = true;
+                } else if (!msgs.empty() && msgs.back().role == "assistant" &&
+                           req.continue_final_message != "none" &&
+                           msgs.back().content.empty() &&
+                           !msgs.back().reasoning_content.empty()) {
+                    const size_t lo = prompt_text.rfind(kThinkOpen);
+                    const size_t lc = prompt_text.rfind(kThinkClose);
+                    if (lo != std::string::npos && (lc == std::string::npos || lc < lo)) {
+                        slot->in_thinking = true;
+                    }
+                }
+            }
+
+            if (req.on_prompt_ready) req.on_prompt_ready(slot->prompt_tokens.size());
+            pending_queue.push(std::move(slot));
+        } catch (const std::exception& e) {
+            mark_error(in.input_index, OperationStatus::ErrorInvalidConfig, e.what());
+        }
+    }
+
+    // 2. Pool seq_id (0 .. n_seq_max - 1).
+    std::vector<int32_t> free_seq_ids;
+    free_seq_ids.reserve(n_seq_max);
+    for (int32_t s = static_cast<int32_t>(n_seq_max) - 1; s >= 0; --s) {
+        free_seq_ids.push_back(s);
+    }
+
+    std::vector<std::unique_ptr<ActiveSlot>> active;
+    size_t total_kv_used = 0;
+
+    auto is_aborted = [&](const ActiveSlot& s) {
+        return (batch_abort && batch_abort->load(std::memory_order_relaxed)) ||
+               (runtime_abort && runtime_abort->load(std::memory_order_relaxed)) ||
+               (s.req->abort_signal && s.req->abort_signal->load(std::memory_order_relaxed));
+    };
+
+    auto finalize_slot = [&](std::unique_ptr<ActiveSlot> s, OperationStatus st,
+                             const std::string& err_msg) {
+        if (st == OperationStatus::Success) {
+            if (!s->tag_buf.empty() && s->result.finish_reason != FinishReason::StopString) {
+                if (s->in_thinking) s->emit_reasoning(s->tag_buf);
+                else                s->emit_content(s->tag_buf);
+                s->tag_buf.clear();
+            }
+            if (s->result.finish_reason != FinishReason::StopString) {
+                s->stream_buf->flush_remaining();
+            }
+            if (s->req->strip_thinking && !s->result.text.empty()) {
+                const size_t st_pos = s->result.text.find(kThinkOpen);
+                const size_t en_pos = s->result.text.find(
+                    kThinkClose, st_pos == std::string::npos ? 0 : st_pos);
+                if (st_pos != std::string::npos && en_pos != std::string::npos) {
+                    s->result.text.erase(st_pos, (en_pos + kThinkClose.size()) - st_pos);
+                }
+            }
+        }
+
+        session.context->remove_seq_kv(s->seq_id, -1, -1);
+        total_kv_used -= std::min(total_kv_used, s->kv_tokens_used);
+        free_seq_ids.push_back(s->seq_id);
+
+        if (collect_metrics && st == OperationStatus::Success) {
+            const auto now = Clock::now();
+            auto& m = s->result.metrics;
+            m.prompt_tokens  = static_cast<int32_t>(s->prompt_tokens.size());
+            m.gen_tokens     = s->generated_count;
+            m.total_time_ms  = std::chrono::duration<double, std::milli>(now - s->start_time).count();
+            m.gen_time_ms    = s->first_token_recorded
+                ? std::chrono::duration<double, std::milli>(now - s->gen_start_time).count() : 0.0;
+            m.generation_tps = m.gen_time_ms > 0.0 ? (m.gen_tokens * 1000.0 / m.gen_time_ms) : 0.0;
+            m.ttft_ms        = s->first_token_recorded
+                ? std::chrono::duration<double, std::milli>(s->first_token_time - s->start_time).count() : 0.0;
+            m.context_size   = n_ctx;
+            m.context_usage_percent = n_ctx == 0 ? 0.0
+                : 100.0 * static_cast<double>(std::min<size_t>(s->kv_tokens_used, n_ctx)) /
+                  static_cast<double>(n_ctx);
+        }
+
+        if (!err_msg.empty()) s->result.error_message = err_msg;
+        s->result.success = (st == OperationStatus::Success);
+        auto& dst = out_items[s->input_index];
+        dst.input_index   = s->input_index;
+        dst.status        = st;
+        dst.error_message = err_msg;
+        dst.generation    = std::move(s->result);
+
+        if (fail_fast && st != OperationStatus::Success && batch_abort) {
+            batch_abort->store(true, std::memory_order_relaxed);
+        }
+    };
+
+    // 3. Continuous batching: prefill + decode gabungan per llama_decode.
+    std::vector<BatchTokenItem> batch_items;
+    batch_items.reserve(n_batch);
+
+    while (!pending_queue.empty() || !active.empty()) {
+        // A. Admit slot baru selama seq_id bebas & KV unified cukup.
+        while (!pending_queue.empty() && !free_seq_ids.empty()) {
+            if ((batch_abort && batch_abort->load(std::memory_order_relaxed)) ||
+                (runtime_abort && runtime_abort->load(std::memory_order_relaxed))) {
+                auto cancelled = std::move(pending_queue.front());
+                pending_queue.pop();
+                cancelled->result.finish_reason = FinishReason::Cancelled;
+                cancelled->result.success = true;
+                auto& dst = out_items[cancelled->input_index];
+                dst.input_index = cancelled->input_index;
+                dst.status = OperationStatus::Success;
+                dst.generation = std::move(cancelled->result);
+                continue;
+            }
+
+            const size_t need = pending_queue.front()->prompt_tokens.size() + 1;
+            if (unified && !active.empty() && (total_kv_used + need >= n_ctx)) break;
+            if (unified && active.empty() && need >= n_ctx) {
+                auto bad = std::move(pending_queue.front());
+                pending_queue.pop();
+                mark_error(bad->input_index, OperationStatus::ErrorTokenLimit,
+                           "Prompt melebihi kapasitas n_ctx");
+                continue;
+            }
+
+            auto next = std::move(pending_queue.front());
+            pending_queue.pop();
+            next->seq_id     = free_seq_ids.back();
+            free_seq_ids.pop_back();
+            next->start_time = Clock::now();
+            active.push_back(std::move(next));
+        }
+
+        if (active.empty()) break;
+
+        // B. Susun 1 batch: decode 1 token/slot dulu, sisa ruang untuk prefill.
+        batch_items.clear();
+        for (auto& s : active) s->batch_logit_idx = -1;
+
+        for (auto& s : active) {
+            if (s->phase != ActiveSlot::Phase::Decoding) continue;
+            if (batch_items.size() >= n_batch) break;
+            s->batch_logit_idx = static_cast<int32_t>(batch_items.size());
+            batch_items.push_back({s->pending_token, s->pos, s->seq_id, true});
+            s->pos += 1;
+            s->kv_tokens_used += 1;
+            total_kv_used += 1;
+        }
+
+        for (auto& s : active) {
+            if (s->phase != ActiveSlot::Phase::Prefilling) continue;
+            if (batch_items.size() >= n_batch) break;
+
+            const size_t rem   = s->prompt_tokens.size() - s->prompt_offset;
+            const size_t space = n_batch - batch_items.size();
+            const size_t chunk = std::min(rem, space);
+
+            for (size_t k = 0; k < chunk; ++k) {
+                const bool is_last = (s->prompt_offset + k + 1 == s->prompt_tokens.size());
+                if (is_last) s->batch_logit_idx = static_cast<int32_t>(batch_items.size());
+                batch_items.push_back({
+                    s->prompt_tokens[s->prompt_offset + k],
+                    s->pos,
+                    s->seq_id,
+                    is_last
+                });
+                s->pos += 1;
+                s->kv_tokens_used += 1;
+                total_kv_used += 1;
+            }
+            s->prompt_offset += chunk;
+            if (s->prompt_offset == s->prompt_tokens.size()) {
+                s->sampler->accept_prompt(s->prompt_tokens);
+                s->phase = ActiveSlot::Phase::Decoding;
+                s->gen_start_time = Clock::now();
+            }
+        }
+
+        // C. Satu llama_decode untuk semua sequence aktif.
+        if (!session.context->decode_multi_seq(batch_items)) {
+            for (auto& s : active) {
+                finalize_slot(std::move(s), OperationStatus::ErrorInternal,
+                              "llama_decode multi-sequence gagal");
+            }
+            active.clear();
+            break;
+        }
+
+        // D. Sampling & evaluasi terminasi per slot.
+        std::vector<std::unique_ptr<ActiveSlot>> survivors;
+        survivors.reserve(active.size());
+
+        for (auto& s : active) {
+            if (is_aborted(*s)) {
+                s->result.finish_reason = FinishReason::Cancelled;
+                finalize_slot(std::move(s), OperationStatus::Success, "");
+                continue;
+            }
+            if (s->batch_logit_idx < 0) {
+                survivors.push_back(std::move(s));
+                continue;
+            }
+            if (s->req->max_tokens == 0) {
+                s->result.finish_reason = FinishReason::Length;
+                finalize_slot(std::move(s), OperationStatus::Success, "");
+                continue;
+            }
+
+            const int32_t token = s->sampler->sample(session.context->raw_ctx(), s->batch_logit_idx);
+            if (token < 0) {
+                finalize_slot(std::move(s), OperationStatus::ErrorInternal, "Sampler gagal");
+                continue;
+            }
+            if (tok.is_eog(token)) {
+                s->result.finish_reason = FinishReason::EOG;
+                finalize_slot(std::move(s), OperationStatus::Success, "");
+                continue;
+            }
+
+            if (!s->first_token_recorded) {
+                s->first_token_time = Clock::now();
+                s->first_token_recorded = true;
+            }
+
+            const int32_t max_rep = s->item_config.generation.max_token_repeat_streak;
+            if (max_rep > 0) {
+                if (token == s->last_token) {
+                    if (++s->repeat_streak >= max_rep) {
+                        s->result.finish_reason = FinishReason::EOG;
+                        finalize_slot(std::move(s), OperationStatus::Success, "");
+                        continue;
+                    }
+                } else {
+                    s->last_token = token;
+                    s->repeat_streak = 1;
+                }
+            }
+
+            ++s->generated_count;
+            s->result.generated_tokens.push_back(token);
+
+            const std::string piece = tok.token_to_piece(token);
+            if (s->process_piece(piece)) {
+                finalize_slot(std::move(s), OperationStatus::Success, "");
+                continue;
+            }
+
+            if (s->generated_count >= s->req->max_tokens) {
+                s->result.finish_reason = FinishReason::Length;
+                finalize_slot(std::move(s), OperationStatus::Success, "");
+                continue;
+            }
+            if (static_cast<uint32_t>(s->pos) >= per_seq_ctx ||
+                (unified && total_kv_used >= n_ctx)) {
+                s->result.finish_reason = FinishReason::ContextLimit;
+                finalize_slot(std::move(s), OperationStatus::Success, "");
+                continue;
+            }
+
+            s->pending_token = token;
+            survivors.push_back(std::move(s));
+        }
+
+        active = std::move(survivors);
+    }
+
+    // Item yang tertinggal di antrean (tidak pernah dapat slot) ditandai cancelled.
+    while (!pending_queue.empty()) {
+        auto s = std::move(pending_queue.front());
+        pending_queue.pop();
+        s->result.finish_reason = FinishReason::Cancelled;
+        s->result.success = true;
+        auto& dst = out_items[s->input_index];
+        dst.input_index = s->input_index;
+        dst.status = OperationStatus::Success;
+        dst.generation = std::move(s->result);
+    }
+
+    session.context->clear_kv();
+    session.kv_tokens.clear();
+}
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/generation/generation_pipeline.cpp
+```
+#include "generation/generation_pipeline.hpp"
+#include "generation/stream_buffer.hpp"
+#include "cache/prompt_cache_manager.hpp"
+#include "model/tokenizer.hpp"
+#include "utils/file_utils.hpp"
+
+#include "llama.h"
+#include "chat.h"
+
+#include <chrono>
+#include <cmath>
+#include <algorithm>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <system_error>
+#include <vector>
+
+namespace simulacrum::engine {
+
+namespace {
+
+const std::string kThinkOpen  = std::string("<") + "think>";
+const std::string kThinkClose = std::string("</") + "think>";
+
+SamplerConfig resolve_sampler(const LlmConfig::Sampler& s, const GenerationRequest& req) {
+    SamplerConfig cfg;
+    cfg.mode = s.mode;
+    cfg.temperature = req.temperature_override.value_or(s.temperature);
+    cfg.top_p = req.top_p_override.value_or(s.top_p);
+    cfg.min_p = s.min_p;
+    cfg.top_k = req.top_k_override.value_or(s.top_k);
+    cfg.penalty_last_n = s.penalty_last_n;
+    cfg.penalty_repeat = s.penalty_repeat;
+    cfg.penalty_freq = s.penalty_freq;
+    cfg.penalty_present = s.penalty_present;
+    cfg.seed = s.seed;
+    cfg.mirostat_tau = s.mirostat_tau;
+    cfg.mirostat_eta = s.mirostat_eta;
+    cfg.dry_multiplier = s.dry_multiplier;
+    cfg.dry_base = s.dry_base;
+    cfg.dry_allowed_length = s.dry_allowed_length;
+    cfg.dry_penalty_last_n = s.dry_penalty_last_n;
+    cfg.banned_token_bias = s.banned_token_bias;
+    return cfg;
+}
+
+} // anonymous namespace
+
+std::string GenerationPipeline::apply_chat_template(
+    const GenerationSession& session,
+    const std::vector<GenerationRequest::ChatMessage>& messages,
+    const GenerationRequest& request,
+    bool add_assistant) {
+    return apply_chat_template(session.model, session.config, messages, request, add_assistant);
+}
+
+std::string GenerationPipeline::apply_chat_template(
+    const std::shared_ptr<Model>& model,
+    const LlmConfig& config,
+    const std::vector<GenerationRequest::ChatMessage>& messages,
+    const GenerationRequest& request,
+    bool add_assistant) {
+
+    std::string template_override = config.chat_template;
+    if (template_override == "model" || template_override == "auto") template_override.clear();
+    auto templates = common_chat_templates_init(model->raw(), template_override);
+    common_chat_templates_inputs inputs;
+    inputs.add_generation_prompt = add_assistant;
+    inputs.enable_thinking = config.thinking_mode != "disabled";
+    inputs.reasoning_format = common_reasoning_format_from_name(config.reasoning_format);
+    inputs.parallel_tool_calls = request.parallel_tool_calls;
+    inputs.force_pure_content = request.force_pure_content;
+    inputs.chat_template_kwargs = request.chat_template_kwargs;
+
+    if (request.tool_choice == "auto") inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
+    else if (request.tool_choice == "required") inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_REQUIRED;
+    else if (request.tool_choice == "none") inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_NONE;
+    else throw std::runtime_error("tool_choice must be 'auto', 'required', or 'none'");
+
+    if (request.continue_final_message == "none") {
+        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_NONE;
+    } else if (request.continue_final_message == "auto") {
+        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_AUTO;
+    } else if (request.continue_final_message == "reasoning") {
+        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_REASONING;
+    } else if (request.continue_final_message == "content") {
+        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_CONTENT;
+    } else {
+        throw std::runtime_error("continue_final_message must be none, auto, reasoning, or content");
+    }
+
+    inputs.messages.reserve(messages.size());
+    for (const auto& message : messages) {
+        common_chat_msg formatted;
+        formatted.role = message.role;
+        formatted.content = message.content;
+        formatted.reasoning_content = message.reasoning_content;
+        formatted.tool_name = message.tool_name;
+        formatted.tool_call_id = message.tool_call_id;
+        for (const auto& call : message.tool_calls) {
+            formatted.tool_calls.push_back({call.name, call.arguments, call.id});
+        }
+        inputs.messages.push_back(std::move(formatted));
+    }
+    inputs.tools.reserve(request.tools.size());
+    for (const auto& tool : request.tools) {
+        inputs.tools.push_back({tool.name, tool.description, tool.parameters});
+    }
+
+    const auto formatted = common_chat_templates_apply(templates.get(), inputs);
+    return formatted.prompt.str();
+}
+
+Result<GenerationResult> GenerationPipeline::execute(
+    GenerationSession& session,
+    const std::string& config_path,
+    const GenerationRequest& request,
+    const EngineConfig& engine_cfg,
+    bool stream,
+    bool collect_metrics,
+    const std::atomic<bool>* runtime_abort) {
+
+    // 0. Validasi awal sesi dan konteks eksekusi
+    if (!session.valid() || !session.context || !session.model) {
+        return Result<GenerationResult>::error(OperationStatus::ErrorNotReady,
+            "Sesi atau model belum diinisialisasi dengan benar");
+    }
+
+    using Clock = std::chrono::steady_clock;
+    const auto total_start = Clock::now();
+    GenerationResult result;
+
+    if (request.max_tokens < 0) {
+        return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+            "max_tokens must be greater than or equal to 0");
+    }
+
+    try {
+        std::vector<GenerationRequest::ChatMessage> messages = request.messages;
+        const auto prompt_stage_start = Clock::now();
+        std::string prompt_text = request.prompt;
+
+        if (!messages.empty()) {
+            if (!session.config.system_prompt.empty()) {
+                auto system = std::find_if(messages.begin(), messages.end(), [](const auto& message) {
+                    return message.role == "system";
+                });
+                if (system == messages.end()) {
+                    GenerationRequest::ChatMessage system_message;
+                    system_message.role = "system";
+                    system_message.content = session.config.system_prompt;
+                    messages.insert(messages.begin(), std::move(system_message));
+                } else if (system->content != session.config.system_prompt) {
+                    system->content = session.config.system_prompt + "\n\n" + system->content;
+                }
+            }
+            prompt_text = apply_chat_template(session, messages, request, true);
+        } else if (!session.config.system_prompt.empty()) {
+            prompt_text = session.config.system_prompt + "\n\n" + request.prompt;
+        }
+
+        auto tokens = Tokenizer(session.model).tokenize(prompt_text, false, true);
+        if (tokens.empty()) return Result<GenerationResult>::error(OperationStatus::ErrorInternal, "Tokenisasi 0 token");
+        if (request.on_prompt_ready) request.on_prompt_ready(tokens.size());
+
+        Tokenizer tok(session.model);
+        std::vector<llama_token> banned_token_ids;
+        for (const auto& banned : request.banned_tokens) {
+            if (banned.empty()) {
+                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                    "banned_tokens entries must not be empty");
+            }
+            const auto ids = tok.tokenize(banned, false, true);
+            if (ids.empty()) {
+                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                    "unable to tokenize a banned_tokens entry");
+            }
+            for (const auto id : ids) banned_token_ids.push_back(static_cast<llama_token>(id));
+        }
+        std::sort(banned_token_ids.begin(), banned_token_ids.end());
+        banned_token_ids.erase(std::unique(banned_token_ids.begin(), banned_token_ids.end()), banned_token_ids.end());
+
+        const SamplerConfig scfg = resolve_sampler(session.config.sampler, request);
+        if (!std::isfinite(scfg.temperature) || !std::isfinite(scfg.top_p) ||
+            !std::isfinite(scfg.min_p) || !std::isfinite(scfg.banned_token_bias) ||
+            scfg.banned_token_bias >= 0.0f ||
+            ((scfg.mode == "standard" || scfg.mode == "dry") &&
+                (scfg.top_k < 1 || scfg.top_p <= 0.0f || scfg.top_p > 1.0f)) ||
+            (scfg.mode == "standard" && scfg.temperature <= 0.0f)) {
+            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                "Invalid sampler override parameters");
+        }
+        std::unique_ptr<SamplerPipeline> sampler;
+        try {
+            sampler = std::make_unique<SamplerPipeline>(
+                scfg, llama_model_get_vocab(session.model->raw()), request.grammar_gbnf,
+                request.grammar_root, banned_token_ids);
+        } catch (const std::exception& e) {
+            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                std::string("Invalid sampler or generation constraint: ") + e.what());
+        }
+
+        size_t anchor_token_pos = 0;
+        const bool reset_generate = request.reset_generate;
+        const uint32_t anchor_turn = request.anchor_turn;
+
+        if (anchor_turn > 0 && !reset_generate) {
+            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                "anchor_turn greater than 0 requires reset_generate=true");
+        }
+        if (session.config.persistent_cache && (!reset_generate || anchor_turn == 0)) {
+            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                "persistent cache requires reset_generate=true and anchor_turn greater than 0");
+        }
+        if (session.config.persistent_cache && engine_cfg.session_cache_path.empty()) {
+            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                "engine.session_cache_path is required when persistent_cache is enabled");
+        }
+
+        if (reset_generate && anchor_turn > 0) {
+            if (messages.empty()) {
+                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                    "anchor_turn requires chat messages, not a plain prompt");
+            }
+            size_t anchor_message_index = messages.size();
+            uint32_t user_turn = 0;
+            for (size_t i = 0; i < messages.size(); ++i) {
+                if (messages[i].role == "user" && ++user_turn == anchor_turn) {
+                    anchor_message_index = i;
+                    break;
+                }
+            }
+            if (anchor_message_index == messages.size()) {
+                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
+                    "anchor_turn exceeds the number of user turns in the request");
+            }
+            if (!session.kv_tokens.empty() || session.config.persistent_cache) {
+                std::vector<GenerationRequest::ChatMessage> prefix_messages(
+                    messages.begin(), messages.begin() + anchor_message_index);
+                const std::string prefix_text = apply_chat_template(session, prefix_messages, request, false);
+                const auto prefix_tokens = Tokenizer(session.model).tokenize(prefix_text, false, true);
+                // A template may render the prefix differently when more turns follow
+                // (for example, by adding an assistant header). Use the exact common
+                // token prefix as the safe KV boundary; never retain tokens that differ.
+                while (anchor_token_pos < prefix_tokens.size() && anchor_token_pos < tokens.size() &&
+                       prefix_tokens[anchor_token_pos] == tokens[anchor_token_pos]) {
+                    ++anchor_token_pos;
+                }
+            }
+        }
+
+        auto is_aborted = [&]() {
+            return (request.abort_signal && request.abort_signal->load(std::memory_order_relaxed)) ||
+                   (runtime_abort && runtime_abort->load(std::memory_order_relaxed));
+        };
+
+        const auto cache_lookup_start = Clock::now();
+        size_t persistent_reused_tokens = 0;
+        bool persistent_cache_hit = false;
+        if (session.config.persistent_cache) {
+            std::vector<int32_t> expected_prefix(tokens.begin(), tokens.begin() + anchor_token_pos);
+            PersistentCacheEntry entry;
+            PersistentCacheMetadata metadata;
+            metadata.session_id = session.session_id;
+            metadata.model_path = session.model->path();
+            metadata.system_prompt = session.config.system_prompt;
+            metadata.chat_template = session.config.chat_template;
+            metadata.thinking_mode = session.config.thinking_mode;
+            metadata.reasoning_format = session.config.reasoning_format;
+            metadata.model_size = std::filesystem::file_size(session.model->path());
+            metadata.model_mtime = utils::file_mtime(session.model->path());
+            metadata.context_size = session.config.context.n_ctx;
+            metadata.type_k = session.config.context.type_k;
+            metadata.type_v = session.config.context.type_v;
+            metadata.flash_attn = session.config.context.flash_attn;
+            metadata.anchor_turn = anchor_turn;
+
+            const std::string session_cache_file = utils::make_session_cache_file(
+                engine_cfg.session_cache_path, session.model->path(), session.session_id);
+            if (PromptCacheManager::instance().load_persistent(
+                    session_cache_file, metadata, expected_prefix, entry)) {
+                session.context->clear_kv();
+                if (session.context->restore_state(entry.state)) {
+                    persistent_reused_tokens = entry.tokens.size();
+                    session.kv_tokens = std::move(entry.tokens);
+                    persistent_cache_hit = true;
+                } else {
+                    session.context->clear_kv();
+                    session.kv_tokens.clear();
+                }
+            }
+        }
+        const double cache_lookup_ms = session.config.persistent_cache ?
+            std::chrono::duration<double, std::milli>(Clock::now() - cache_lookup_start).count() : 0.0;
+
+        size_t reused_tokens = 0;
+        std::vector<int32_t> tokens_to_decode;
+        int32_t decode_pos = 0;
+
+        if (reset_generate && anchor_turn == 0) {
+            session.context->clear_kv();
+            session.kv_tokens.clear();
+            tokens_to_decode = tokens;
+        } else {
+            if (reset_generate && anchor_turn > 0 && !session.kv_tokens.empty()) {
+                const size_t check_count = std::min(anchor_token_pos, session.kv_tokens.size());
+                const bool cached_prefix_matches = std::equal(
+                    session.kv_tokens.begin(), session.kv_tokens.begin() + check_count, tokens.begin());
+                if (!cached_prefix_matches) {
+                    session.context->clear_kv();
+                    session.kv_tokens.clear();
+                } else if (session.kv_tokens.size() > anchor_token_pos) {
+                    const bool removed = llama_memory_seq_rm(
+                        llama_get_memory(session.context->raw_ctx()), 0,
+                        static_cast<llama_pos>(anchor_token_pos), -1);
+                    if (!removed) {
+                        session.context->clear_kv();
+                        session.kv_tokens.clear();
+                    } else {
+                        session.kv_tokens.resize(anchor_token_pos);
+                    }
+                }
+            }
+
+            if (!session.kv_tokens.empty()) {
+                size_t common_len = 0;
+                const size_t max_common = std::min(session.kv_tokens.size(), tokens.size());
+                while (common_len < max_common && session.kv_tokens[common_len] == tokens[common_len]) {
+                    ++common_len;
+                }
+
+                if (common_len == session.kv_tokens.size()) {
+                    // Pastikan minimal 1 token di-decode agar logits posisi terakhir tersedia
+                    if (tokens.size() == session.kv_tokens.size() && !tokens.empty()) {
+                        const size_t trim_pos = session.kv_tokens.size() - 1;
+                        if (llama_memory_seq_rm(
+                                llama_get_memory(session.context->raw_ctx()), 0,
+                                static_cast<llama_pos>(trim_pos), -1)) {
+                            session.kv_tokens.resize(trim_pos);
+                        } else {
+                            session.context->clear_kv();
+                            session.kv_tokens.clear();
+                        }
+                    }
+                    reused_tokens = session.kv_tokens.size();
+                    decode_pos = static_cast<int32_t>(session.kv_tokens.size());
+                    tokens_to_decode.assign(tokens.begin() + session.kv_tokens.size(), tokens.end());
+                } else if (!messages.empty() || anchor_turn > 0) {
+                    // Pada chat messages / anchor_turn, pangkas KV ke common prefix
+                    // agar tidak menduplikasi riwayat percakapan di KV cache.
+                    size_t keep_len = common_len;
+                    if (keep_len == tokens.size() && keep_len > 0) {
+                        --keep_len;
+                    }
+                    if (keep_len > 0 && llama_memory_seq_rm(
+                            llama_get_memory(session.context->raw_ctx()), 0,
+                            static_cast<llama_pos>(keep_len), -1)) {
+                        session.kv_tokens.resize(keep_len);
+                    } else {
+                        session.context->clear_kv();
+                        session.kv_tokens.clear();
+                    }
+                    reused_tokens = session.kv_tokens.size();
+                    decode_pos = static_cast<int32_t>(session.kv_tokens.size());
+                    tokens_to_decode.assign(tokens.begin() + session.kv_tokens.size(), tokens.end());
+                } else {
+                    // Plain prompt continuation (reset_generate=false, tanpa chat messages)
+                    reused_tokens = session.kv_tokens.size();
+                    decode_pos = static_cast<int32_t>(session.kv_tokens.size());
+                    tokens_to_decode = tokens;
+                }
+            } else {
+                reused_tokens = 0;
+                decode_pos = 0;
+                tokens_to_decode = tokens;
+            }
+        }
+
+        if (session.kv_tokens.size() + tokens_to_decode.size() >= session.config.context.n_ctx) {
+            result.finish_reason = FinishReason::ContextLimit;
+            return Result<GenerationResult>::error(OperationStatus::ErrorTokenLimit,
+                "Prompt melebihi batas n_ctx context");
+        }
+
+        if (is_aborted()) {
+            result.finish_reason = FinishReason::Cancelled;
+            result.success = true;
+            return Result<GenerationResult>::success(std::move(result));
+        }
+
+        const auto prefill_start = Clock::now();
+        // Menggunakan chunked prefill aman dari ExecutionContext::decode_tokens
+        if (!tokens_to_decode.empty()) {
+            const bool decoded = session.context->decode_tokens(
+                tokens_to_decode, decode_pos,
+                request.abort_signal ? request.abort_signal.get() : nullptr,
+                runtime_abort);
+            if (!decoded) {
+                session.context->clear_kv();
+                session.kv_tokens.clear();
+                if (is_aborted()) {
+                    result.finish_reason = FinishReason::Cancelled;
+                    result.success = true;
+                    return Result<GenerationResult>::success(std::move(result));
+                }
+                return Result<GenerationResult>::error(OperationStatus::ErrorInternal, "Gagal decode prompt");
+            }
+        }
+        const double prefill_ms = std::chrono::duration<double, std::milli>(Clock::now() - prefill_start).count();
+        const double prompt_time_ms = std::chrono::duration<double, std::milli>(
+            Clock::now() - prompt_stage_start).count();
+        session.kv_tokens.insert(session.kv_tokens.end(), tokens_to_decode.begin(), tokens_to_decode.end());
+
+        // Persist hanya bila prefix cache belum ada/belum cocok dari load_persistent
+        if (session.config.persistent_cache && !persistent_cache_hit) {
+            std::vector<uint8_t> full_state;
+            if (!session.context->save_state(full_state)) {
+                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
+                    "Failed to snapshot generation state for persistent cache");
+            }
+            bool trimmed = true;
+            if (session.kv_tokens.size() > anchor_token_pos) {
+                trimmed = llama_memory_seq_rm(llama_get_memory(session.context->raw_ctx()), 0,
+                    static_cast<llama_pos>(anchor_token_pos), -1);
+            }
+            std::vector<uint8_t> prefix_state;
+            const bool prefix_saved = trimmed && session.context->save_state(prefix_state);
+            const bool full_state_restored = session.context->restore_state(full_state);
+            if (!trimmed || !prefix_saved || !full_state_restored) {
+                session.context->clear_kv();
+                session.kv_tokens.clear();
+                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
+                    "Failed to snapshot stable prefix for persistent cache");
+            }
+            PersistentCacheEntry entry;
+            entry.tokens.assign(tokens.begin(), tokens.begin() + anchor_token_pos);
+            entry.state = std::move(prefix_state);
+            PersistentCacheMetadata metadata;
+            metadata.session_id = session.session_id;
+            metadata.model_path = session.model->path();
+            metadata.system_prompt = session.config.system_prompt;
+            metadata.chat_template = session.config.chat_template;
+            metadata.thinking_mode = session.config.thinking_mode;
+            metadata.reasoning_format = session.config.reasoning_format;
+            metadata.model_size = std::filesystem::file_size(session.model->path());
+            metadata.model_mtime = utils::file_mtime(session.model->path());
+            metadata.context_size = session.config.context.n_ctx;
+            metadata.type_k = session.config.context.type_k;
+            metadata.type_v = session.config.context.type_v;
+            metadata.flash_attn = session.config.context.flash_attn;
+            metadata.anchor_turn = anchor_turn;
+
+            const std::string session_cache_file = utils::make_session_cache_file(
+                engine_cfg.session_cache_path, session.model->path(), session.session_id);
+            PromptCacheManager::instance().save_persistent(session_cache_file, metadata, entry);
+        }
+
+        sampler->accept_prompt(session.kv_tokens);
+
+        // 7. Inisialisasi Loop Generasi & Stream Buffer
+        std::string raw_output;
+        std::string reasoning_accumulated;
+        int32_t generated_tokens_count = 0;
+        int32_t pos = static_cast<int32_t>(session.kv_tokens.size());
+
+        auto content_emitter = [&](const std::string& piece) {
+            if (stream && request.on_token) request.on_token(piece);
+        };
+        StreamBuffer stream_buffer(request.stop_strings, content_emitter);
+
+        auto emit_content = [&](const std::string& seg) -> bool {
+            std::string matched_stop;
+            if (stream_buffer.process_piece(seg, raw_output, matched_stop)) {
+                result.finish_reason = FinishReason::StopString;
+                result.matched_stop_string = matched_stop;
+                return true;
+            }
+            return false;
+        };
+
+        auto emit_reasoning = [&](const std::string& seg) -> bool {
+            reasoning_accumulated += seg;
+            if (stream && request.on_reasoning) request.on_reasoning(seg);
+            if (!request.strip_thinking) return emit_content(seg);
+            return false;
+        };
+
+        // Deteksi apakah chat template / prompt sudah membuka <think> di akhir prompt
+        auto ends_with_open_think = [](const std::string& text) -> bool {
+            size_t end = text.size();
+            while (end > 0 && (text[end - 1] == ' ' || text[end - 1] == '\n' ||
+                               text[end - 1] == '\r' || text[end - 1] == '\t')) {
+                --end;
+            }
+            if (end < kThinkOpen.size()) return false;
+            return text.compare(end - kThinkOpen.size(), kThinkOpen.size(), kThinkOpen) == 0;
+        };
+
+        // Stateful tag buffer untuk menangani token boundary pada <think> dan </think>
+        std::string tag_buf;
+        bool in_thinking = false;
+        if (session.config.thinking_mode != "disabled" ||
+            request.continue_final_message == "reasoning") {
+            if (ends_with_open_think(prompt_text)) {
+                in_thinking = true;
+            } else if (!messages.empty() && messages.back().role == "assistant" &&
+                       request.continue_final_message != "none" &&
+                       messages.back().content.empty() &&
+                       !messages.back().reasoning_content.empty()) {
+                const size_t last_open = prompt_text.rfind(kThinkOpen);
+                const size_t last_close = prompt_text.rfind(kThinkClose);
+                if (last_open != std::string::npos &&
+                    (last_close == std::string::npos || last_close < last_open)) {
+                    in_thinking = true;
+                }
+            }
+        }
+
+        auto process_piece = [&](const std::string& piece) -> bool {
+            tag_buf += piece;
+
+            while (!tag_buf.empty()) {
+                if (!in_thinking) {
+                    const size_t tag_pos = tag_buf.find(kThinkOpen);
+                    if (tag_pos != std::string::npos) {
+                        if (tag_pos > 0) {
+                            if (emit_content(tag_buf.substr(0, tag_pos))) return true;
+                        }
+                        in_thinking = true;
+                        if (!request.strip_thinking) {
+                            if (emit_content(kThinkOpen)) return true;
+                        }
+                        tag_buf.erase(0, tag_pos + kThinkOpen.size());
+                        continue;
+                    }
+
+                    size_t hold_len = 0;
+                    const size_t max_check = std::min(tag_buf.size(), kThinkOpen.size() - 1);
+                    for (size_t len = max_check; len >= 1; --len) {
+                        if (tag_buf.compare(tag_buf.size() - len, len, kThinkOpen, 0, len) == 0) {
+                            hold_len = len;
+                            break;
+                        }
+                    }
+
+                    if (tag_buf.size() > hold_len) {
+                        const size_t emit_len = tag_buf.size() - hold_len;
+                        if (emit_content(tag_buf.substr(0, emit_len))) return true;
+                        tag_buf.erase(0, emit_len);
+                    }
+                    break;
+                } else {
+                    const size_t tag_pos = tag_buf.find(kThinkClose);
+                    if (tag_pos != std::string::npos) {
+                        if (tag_pos > 0) {
+                            if (emit_reasoning(tag_buf.substr(0, tag_pos))) return true;
+                        }
+                        in_thinking = false;
+                        if (!request.strip_thinking) {
+                            if (emit_content(kThinkClose)) return true;
+                        }
+                        tag_buf.erase(0, tag_pos + kThinkClose.size());
+                        continue;
+                    }
+
+                    size_t hold_len = 0;
+                    const size_t max_check = std::min(tag_buf.size(), kThinkClose.size() - 1);
+                    for (size_t len = max_check; len >= 1; --len) {
+                        if (tag_buf.compare(tag_buf.size() - len, len, kThinkClose, 0, len) == 0) {
+                            hold_len = len;
+                            break;
+                        }
+                    }
+
+                    if (tag_buf.size() > hold_len) {
+                        const size_t emit_len = tag_buf.size() - hold_len;
+                        if (emit_reasoning(tag_buf.substr(0, emit_len))) return true;
+                        tag_buf.erase(0, emit_len);
+                    }
+                    break;
+                }
+            }
+            return false;
+        };
+
+        const auto generation_start = Clock::now();
+        Clock::time_point first_token_time;
+        bool first_token_recorded = false;
+
+        result.finish_reason = FinishReason::Length; // Default jika mencapai max_tokens
+
+        int32_t last_token = -1;
+        int32_t repeat_streak = 0;
+        const int32_t max_repeat = session.config.generation.max_token_repeat_streak;
+
+        for (int i = 0; i < request.max_tokens; ++i) {
+            // A. Cek Pembatalan (Abort Signal)
+            if (is_aborted()) {
+                result.finish_reason = FinishReason::Cancelled;
+                break;
+            }
+
+            // B. Cek Batas Context
+            if (session.kv_tokens.size() >= session.config.context.n_ctx) {
+                result.finish_reason = FinishReason::ContextLimit;
+                break;
+            }
+
+            // C. Sampling Token
+            int32_t t = sampler->sample(session.context->raw_ctx());
+            if (t < 0) {
+                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
+                    "Sampler gagal menghasilkan token valid");
+            }
+
+            // D. Cek End of Generation (EOS)
+            if (tok.is_eog(t)) {
+                result.finish_reason = FinishReason::EOG;
+                break;
+            }
+
+            if (!first_token_recorded) {
+                first_token_time = Clock::now();
+                first_token_recorded = true;
+            }
+
+            // E. Cek Repetition Streak Limit
+            if (max_repeat > 0) {
+                if (t == last_token) {
+                    if (++repeat_streak >= max_repeat) {
+                        result.finish_reason = FinishReason::EOG; // Stop degenerasi berulang
+                        break;
+                    }
+                } else {
+                    last_token = t;
+                    repeat_streak = 1;
+                }
+            }
+
+            ++generated_tokens_count;
+            result.generated_tokens.push_back(t);
+
+            std::string piece = tok.token_to_piece(t);
+
+            // F. Filter Thinking Mode + G. Stop-String Buffer
+            if (process_piece(piece)) break;
+
+            // H. Decode Token ke KV Context
+            if (!session.context->decode_tokens({t}, pos)) {
+                session.context->clear_kv();
+                session.kv_tokens.clear();
+                return Result<GenerationResult>::error(OperationStatus::ErrorInternal, "Gagal decode token generasi");
+            }
+            session.kv_tokens.push_back(t);
+            ++pos;
+        }
+
+        // Flush sisa buffer tag yang belum terproses saat loop selesai
+        if (!tag_buf.empty() && result.finish_reason != FinishReason::StopString) {
+            if (in_thinking) {
+                emit_reasoning(tag_buf);
+            } else {
+                emit_content(tag_buf);
+            }
+            tag_buf.clear();
+        }
+
+        if (result.finish_reason != FinishReason::StopString) {
+            stream_buffer.flush_remaining();
+        }
+
+        const double generation_ms = std::chrono::duration<double, std::milli>(
+            Clock::now() - generation_start).count();
+
+        // 8. Finalisasi Teks Output & Reasoning
+        result.text = std::move(raw_output);
+        result.reasoning_text = std::move(reasoning_accumulated);
+
+        // Fallback cleaning bila strip_thinking aktif dan tag masih tersisa.
+        if (request.strip_thinking && !result.text.empty()) {
+            const size_t start_think = result.text.find(kThinkOpen);
+            const size_t end_think = result.text.find(kThinkClose, start_think == std::string::npos ? 0 : start_think);
+            if (start_think != std::string::npos && end_think != std::string::npos) {
+                result.text.erase(start_think, (end_think + kThinkClose.size()) - start_think);
+            }
+        }
+
+        // 9. Metrik Transparansi Lengkap
+        if (collect_metrics) {
+            result.metrics.prompt_tokens = static_cast<int32_t>(tokens.size());
+            result.metrics.prompt_time_ms = prompt_time_ms;
+            result.metrics.prefill_tps = prefill_ms > 0.0 ?
+                tokens_to_decode.size() * 1000.0 / prefill_ms : 0.0;
+            result.metrics.gen_tokens = generated_tokens_count;
+            result.metrics.gen_time_ms = generation_ms;
+            result.metrics.generation_tps = generation_ms > 0.0 ?
+                generated_tokens_count * 1000.0 / generation_ms : 0.0;
+            result.metrics.ttft_ms = first_token_recorded ?
+                std::chrono::duration<double, std::milli>(first_token_time - prompt_stage_start).count() : 0.0;
+            result.metrics.total_time_ms = std::chrono::duration<double, std::milli>(
+                Clock::now() - total_start).count();
+            result.metrics.cache_hit = reused_tokens > 0;
+            result.metrics.reused_tokens = reused_tokens;
+            result.metrics.reuse_time_ms = cache_lookup_ms;
+            result.metrics.reuse_tps = cache_lookup_ms > 0.0 ?
+                persistent_reused_tokens * 1000.0 / cache_lookup_ms : 0.0;
+            result.metrics.context_size = session.config.context.n_ctx;
+            result.metrics.context_usage_percent = session.config.context.n_ctx == 0 ? 0.0 :
+                100.0 * static_cast<double>(session.kv_tokens.size()) / session.config.context.n_ctx;
+        }
+
+        result.success = true;
+        return Result<GenerationResult>::success(std::move(result));
+    } catch (const std::exception& e) {
+        return Result<GenerationResult>::error(OperationStatus::ErrorInternal, std::string("Generate failed: ") + e.what());
+    }
+}
+
+} // namespace simulacrum::engine
+```
+
+## File: modules/runtime-engine/src/generation/batch_generation_pipeline.hpp
+```
+// modules/runtime-engine/src/generation/batch_generation_pipeline.hpp
+#pragma once
+
+#include "runtime-engine/batch_generation.hpp"
+#include "core/backend_interface.hpp"
+#include "generation/session_manager.hpp"
+
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <vector>
+
+namespace simulacrum::engine {
+
+class BatchGenerationPipeline {
 public:
-    ExecutionContext(std::shared_ptr<Model> model, const ContextConfig& cfg,
-                     const SamplerConfig& scfg, const GenerationConfig& gcfg);
-    ~ExecutionContext();
+    // Menjalankan banyak request pada 1 ExecutionContext dengan seq_id terpisah.
+    // Hasil ditulis langsung ke out_items[slot.input_index].
+    static void execute_multi_sequence(
+        GenerationSession& session,
+        const std::vector<MultiSeqSlotInput>& inputs,
+        bool stream,
+        bool collect_metrics,
+        bool fail_fast,
+        std::vector<BatchGenerationResult::Item>& out_items,
+        const std::shared_ptr<std::atomic<bool>>& batch_abort,
+        const std::atomic<bool>* runtime_abort = nullptr
+    );
+};
 
-    // KV Cache & State Management
-    void clear_kv();
-    void reset();
-    bool save_state(std::vector<uint8_t>& out) const;
-    bool restore_state(const std::vector<uint8_t>& in);
+} // namespace simulacrum::engine
 
-    // LLM Decoding (mendukung auto-chunking jika tokens > n_batch)
-    bool decode_tokens(const std::vector<int32_t>& tokens, int32_t pos0 = 0,
-                       const std::atomic<bool>* abort_signal = nullptr,
-                       const std::atomic<bool>* secondary_abort = nullptr);
-    bool prefill(const std::vector<int32_t>& tokens);
+```
 
-    // Multi-sequence batch: satu llama_decode untuk banyak sequence sekaligus.
-    bool decode_multi_seq(const std::vector<BatchTokenItem>& items);
-    bool remove_seq_kv(int32_t seq_id, int32_t p0 = -1, int32_t p1 = -1);
+## File: modules/runtime-engine/src/generation/session_manager.hpp
+```
+#pragma once
 
-    // Embedding Decoding (non-chunked, 1 forward pass sequence)
-    int32_t decode_embedding(const std::vector<int32_t>& tokens);
+#include "runtime-engine/runtime_status.hpp" 
+#include "runtime-engine/runtime_config.hpp"
+#include "runtime-engine/engine_config.hpp"
+#include "core/backend_interface.hpp"
+#include "model/model_manager.hpp"
+#include "context/execution_context.hpp"
+#include "utils/file_utils.hpp"
 
-    // Accessors
-    llama_context* raw_ctx() const { return ctx_; }
-    llama_context* raw() const { return ctx_; }
-    uint32_t n_batch() const { return cfg_.n_batch; }
-    uint32_t n_ctx() const { return cfg_.n_ctx; }
-    uint32_t n_seq_max() const { return cfg_.n_seq_max; }
-    bool kv_unified() const { return cfg_.kv_unified; }
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+#include <unordered_map>
+#include <list>
+#include <mutex>
+#include <unordered_set>
+
+namespace simulacrum::engine {
+
+struct GenerationSession {
+    std::mutex  mutex; // Lock per sesi
+    std::string config_path;
+    std::string session_id = "default";
+    int64_t     config_mtime = -1;
+    uint64_t    config_fingerprint = 0;
+    LlmConfig   config;
+    std::shared_ptr<Model> model;
+    std::unique_ptr<ExecutionContext> context;
+    std::vector<int32_t> kv_tokens;
+    OperationStatus load_status = OperationStatus::ErrorModelLoadFailed;
+    std::string load_error;
+
+    // Menandai jumlah request yang sedang aktif memakai sesi ini
+    std::atomic<int32_t> active_users{0};
+    std::chrono::steady_clock::time_point last_used = std::chrono::steady_clock::now();
+
+    bool valid() const { return model && context; }
+    bool is_in_use() const { return active_users.load(std::memory_order_acquire) > 0; }
+    bool config_changed() const { return utils::file_fingerprint(config_path) != config_fingerprint; }
+};
+
+// RAII helper untuk mengunci keberadaan sesi selama eksekusi berlangsung
+class SessionLease {
+public:
+    SessionLease() = default;
+    explicit SessionLease(std::shared_ptr<GenerationSession> s) : session_(std::move(s)) {
+        if (session_) {
+            session_->active_users.fetch_add(1, std::memory_order_acq_rel);
+        }
+    }
+    ~SessionLease() {
+        if (session_) {
+            session_->last_used = std::chrono::steady_clock::now();
+            session_->active_users.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    }
+
+    SessionLease(const SessionLease&) = delete;
+    SessionLease& operator=(const SessionLease&) = delete;
+
+    SessionLease(SessionLease&& other) noexcept : session_(std::move(other.session_)) {}
+    SessionLease& operator=(SessionLease&& other) noexcept {
+        if (this != &other) {
+            if (session_) {
+                session_->last_used = std::chrono::steady_clock::now();
+                session_->active_users.fetch_sub(1, std::memory_order_acq_rel);
+            }
+            session_ = std::move(other.session_);
+        }
+        return *this;
+    }
+
+    GenerationSession* get() const { return session_.get(); }
+    GenerationSession* operator->() const { return session_.get(); }
+    GenerationSession& operator*() const { return *session_; }
+    explicit operator bool() const { return session_ != nullptr; }
+    std::shared_ptr<GenerationSession> shared() const { return session_; }
 
 private:
-    std::shared_ptr<Model> model_;
-    ContextConfig cfg_;
-    llama_context* ctx_ = nullptr;
-    llama_batch batch_{};
-    size_t batch_capacity_ = 0;
+    std::shared_ptr<GenerationSession> session_;
 };
 
-class SamplerPipeline {
+class GenerationSessionManager {
 public:
-    SamplerPipeline(const SamplerConfig& cfg, const llama_vocab* vocab,
-                    const std::string& grammar_gbnf = {}, const std::string& grammar_root = "root",
-                    const std::vector<llama_token>& banned_tokens = {});
-    ~SamplerPipeline();
+    GenerationSessionManager() = default;
+    ~GenerationSessionManager() { shutdown(); }
 
-    int32_t sample(llama_context* ctx, int32_t idx = -1);
-    void accept_prompt(const std::vector<int32_t>& tokens);
-    void reset();
+    std::shared_ptr<GenerationSession> get_or_create(const std::string& config_path,
+                                                     const std::string& session_id,
+                                                     const EngineConfig& engine_cfg);
+
+    std::shared_ptr<GenerationSession> get_or_create(const LlmConfig& config,
+                                                     const std::string& session_id,
+                                                     const EngineConfig& engine_cfg);
+
+    void reset_session(const std::string& config_path, const std::string& session_id);
+    void reset_session(const std::string& session_id);
+    void reset_all_sessions(const std::string& config_path);
+
+    // Eviksi sesi idle dari model di luar keep_model_keys agar total model idle lain
+    // tidak melebihi max_idle_other_models. Model lain dibebaskan sebelum load baru.
+    void evict_idle_models_except(const std::unordered_set<std::string>& keep_model_keys,
+                                  size_t max_idle_other_models);
+
+    std::vector<ResidentModelInfo> resident_models() const;
+    void evict_idle_model(const std::string& model_key);
+
+    void shutdown();
 
 private:
-    void build_chain(const llama_vocab* vocab, const std::string& grammar_gbnf,
-                     const std::string& grammar_root, const std::vector<llama_token>& banned_tokens);
-    SamplerConfig cfg_;
-    llama_sampler* sampler_ = nullptr;
-    std::vector<llama_sampler*> prompt_history_samplers_;
+    void load_session(const std::string& config_path,
+                      const std::string& session_id,
+                      GenerationSession& session,
+                      const EngineConfig& engine_cfg);
+    void load_session_from_struct(const LlmConfig& config,
+                                  const std::string& session_id,
+                                  GenerationSession& session,
+                                  const EngineConfig& engine_cfg);
+    void touch_lru_locked(const std::string& key);
+    void evict_lru_if_needed_locked(const EngineConfig& engine_cfg);
+    void evict_expired_locked(const EngineConfig& engine_cfg);
+    void record_access_locked(const std::string& key, bool is_new, const EngineConfig& engine_cfg);
+
+    mutable std::mutex registry_mutex_;
+    std::unordered_map<std::string, std::shared_ptr<GenerationSession>> sessions_;
+    std::list<std::string> lru_list_;
+    std::unordered_map<std::string, std::list<std::string>::iterator> lru_map_;
 };
 
 } // namespace simulacrum::engine
@@ -3463,195 +7333,6 @@ private:
     uint32_t queue_timeout_ms_ = 0;
     bool is_shutdown_ = false;
 };
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/core/runtime.cpp
-```
-// modules/runtime-engine/src/runtime.cpp
-#include "runtime-engine/runtime.hpp"
-#include "backend/backend_manager.hpp"
-#include "model/model_manager.hpp"
-#include "core/runtime_impl.hpp"
-
-#include <future>
-
-namespace simulacrum::engine {
-
-Runtime::Runtime() : impl_(std::make_unique<RuntimeImpl>()) {}
-
-Runtime::~Runtime() {
-    if (impl_) impl_->shutdown();
-}
-
-void Runtime::configure_engine(const std::string& engine_config_path) {
-    if (impl_) impl_->configure_engine(engine_config_path);
-}
-
-void Runtime::configure_engine(const EngineConfig& config) {
-    if (impl_) impl_->configure_engine(config);
-}
-
-GenerationHandle Runtime::generate_async(const std::string& config_path,
-                                        GenerationRequest request,
-                                        bool stream,
-                                        bool collect_metrics) {
-    if (!impl_) {
-        // Return dummy failed handle jika runtime sudah shutdown
-        std::promise<Result<GenerationResult>> prom;
-        prom.set_value(Result<GenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
-        return GenerationHandle(prom.get_future(), nullptr);
-    }
-    return impl_->generate_async(config_path, std::move(request), stream, collect_metrics);
-}
-
-GenerationHandle Runtime::generate_async(const LlmConfig& config,
-                                        GenerationRequest request,
-                                        bool stream,
-                                        bool collect_metrics) {
-    if (!impl_) {
-        std::promise<Result<GenerationResult>> prom;
-        prom.set_value(Result<GenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
-        return GenerationHandle(prom.get_future(), nullptr);
-    }
-    return impl_->generate_async(config, std::move(request), stream, collect_metrics);
-}
-
-Result<GenerationResult> Runtime::generate(const std::string& config_path, const GenerationRequest& request,
-                                           bool stream, bool collect_metrics) {
-    // Fungsi sinkron cukup memanggil async dan langsung menunggu (.get())
-    return generate_async(config_path, GenerationRequest(request), stream, collect_metrics).get();
-}
-
-Result<GenerationResult> Runtime::generate(const LlmConfig& config, const GenerationRequest& request,
-                                           bool stream, bool collect_metrics) {
-    return generate_async(config, GenerationRequest(request), stream, collect_metrics).get();
-}
-
-Result<EmbeddingResult> Runtime::embed(const std::string& config_path, const EmbeddingRequest& request) {
-    if (!impl_) return Result<EmbeddingResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->embed(config_path, request);
-}
-
-Result<EmbeddingResult> Runtime::embed(const std::string& config_path, const std::string& text) {
-    EmbeddingRequest request;
-    request.text = text;
-    return embed(config_path, request);
-}
-
-Result<BatchEmbeddingResult> Runtime::embed_batch(const std::string& config_path, const BatchEmbeddingRequest& request) {
-    if (!impl_) return Result<BatchEmbeddingResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->embed_batch(config_path, request);
-}
-
-Result<BatchGenerationResult> Runtime::generate_batch(const BatchGenerationRequest& request,
-                                                      bool stream, bool collect_metrics) {
-    return generate_batch_async(BatchGenerationRequest(request), stream, collect_metrics).get();
-}
-
-BatchGenerationHandle Runtime::generate_batch_async(BatchGenerationRequest request,
-                                                    bool stream, bool collect_metrics) {
-    if (!impl_) {
-        std::promise<Result<BatchGenerationResult>> prom;
-        prom.set_value(Result<BatchGenerationResult>::error(
-            OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
-        return BatchGenerationHandle(prom.get_future(), nullptr);
-    }
-    return impl_->generate_batch_async(std::move(request), stream, collect_metrics);
-}
-
-Result<BatchGenerationResult> Runtime::generate_batch(const std::string& config_path,
-                                                      const std::vector<GenerationRequest>& requests,
-                                                      bool stream, bool collect_metrics) {
-    if (!impl_) return Result<BatchGenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->generate_batch(config_path, requests, stream, collect_metrics);
-}
-
-Result<BatchGenerationResult> Runtime::generate_batch(const LlmConfig& config,
-                                                      const std::vector<GenerationRequest>& requests,
-                                                      bool stream, bool collect_metrics) {
-    if (!impl_) return Result<BatchGenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->generate_batch(config, requests, stream, collect_metrics);
-}
-
-void Runtime::preload(const std::vector<std::string>& config_paths) {
-    if (impl_) impl_->preload(config_paths);
-}
-void Runtime::preload(const std::string& config_path) {
-    preload(std::vector<std::string>{config_path});
-}
-
-Result<SttResult> Runtime::transcribe(const std::string& config_path, const SttRequest& request) {
-    if (!impl_) return Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->transcribe(config_path, request);
-}
-Result<SttResult> Runtime::transcribe(const SttConfig& config, const SttRequest& request) {
-    if (!impl_) return Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->transcribe(config, request);
-}
-SttHandle Runtime::transcribe_async(const std::string& config_path, SttRequest request) {
-    if (!impl_) {
-        std::promise<Result<SttResult>> prom;
-        prom.set_value(Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
-        return SttHandle(prom.get_future(), nullptr);
-    }
-    return impl_->transcribe_async(config_path, std::move(request));
-}
-SttHandle Runtime::transcribe_async(const SttConfig& config, SttRequest request) {
-    if (!impl_) {
-        std::promise<Result<SttResult>> prom;
-        prom.set_value(Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
-        return SttHandle(prom.get_future(), nullptr);
-    }
-    return impl_->transcribe_async(config, std::move(request));
-}
-
-Result<TtsResult> Runtime::synthesize(const std::string& config_path, const TtsRequest& request, bool stream) {
-    if (!impl_) return Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->synthesize(config_path, request, stream);
-}
-Result<TtsResult> Runtime::synthesize(const TtsConfig& config, const TtsRequest& request, bool stream) {
-    if (!impl_) return Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
-    return impl_->synthesize(config, request, stream);
-}
-TtsHandle Runtime::synthesize_async(const std::string& config_path, TtsRequest request, bool stream) {
-    if (!impl_) {
-        std::promise<Result<TtsResult>> prom;
-        prom.set_value(Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
-        return TtsHandle(prom.get_future(), nullptr);
-    }
-    return impl_->synthesize_async(config_path, std::move(request), stream);
-}
-TtsHandle Runtime::synthesize_async(const TtsConfig& config, TtsRequest request, bool stream) {
-    if (!impl_) {
-        std::promise<Result<TtsResult>> prom;
-        prom.set_value(Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
-        return TtsHandle(prom.get_future(), nullptr);
-    }
-    return impl_->synthesize_async(config, std::move(request), stream);
-}
-
-void Runtime::unpin_model(const std::string& model_path_or_key) {
-    if (impl_) impl_->unpin_model(model_path_or_key);
-}
-
-void Runtime::reset_session(const std::string& config_path, const std::string& session_id) {
-    if (impl_) impl_->reset_session(config_path, session_id);
-}
-
-void Runtime::reset_session(const std::string& session_id) {
-    if (impl_) impl_->reset_session(session_id);
-}
-
-void Runtime::reset_all_sessions(const std::string& config_path) {
-    if (impl_) impl_->reset_all_sessions(config_path);
-}
-
-void Runtime::shutdown() {
-    if (impl_) impl_->shutdown();
-}
 
 } // namespace simulacrum::engine
 
@@ -4998,376 +8679,6 @@ void RuntimeImpl::shutdown() {
 
 ```
 
-## File: modules/runtime-engine/src/core/runtime_impl.hpp
-```
-#pragma once
-
-#include "runtime-engine/runtime_status.hpp"
-#include "runtime-engine/generation_request.hpp"
-#include "runtime-engine/generation_result.hpp"
-#include "runtime-engine/embedding_request.hpp"
-#include "runtime-engine/embedding_result.hpp"
-#include "runtime-engine/engine_config.hpp"
-#include "runtime-engine/generation_handle.hpp"
-#include "runtime-engine/batch_generation.hpp"
-#include "runtime-engine/stt_types.hpp"
-#include "runtime-engine/tts_types.hpp"
-
-#include "core/backend_interface.hpp"
-#include "core/backend_registry.hpp"
-#include "core/execution_controller.hpp"
-#include "core/model_residency_gate.hpp"
-
-#include <atomic>
-#include <condition_variable>
-#include <shared_mutex>
-#include <string>
-#include <vector>
-#include <mutex>
-#include <memory>
-
-namespace simulacrum::engine {
-
-class RuntimeImpl {
-public:
-    RuntimeImpl();
-    ~RuntimeImpl();
-
-    RuntimeImpl(const RuntimeImpl&) = delete;
-    RuntimeImpl& operator=(const RuntimeImpl&) = delete;
-
-    void configure_engine(const std::string& engine_config_path);
-    void configure_engine(const EngineConfig& config);
-
-    void preload(const std::vector<std::string>& config_paths);
-
-    Result<GenerationResult> generate(const std::string& config_path,
-                                      const GenerationRequest& request,
-                                      bool stream,
-                                      bool collect_metrics);
-
-    Result<GenerationResult> generate(const LlmConfig& config,
-                                      const GenerationRequest& request,
-                                      bool stream,
-                                      bool collect_metrics);
-
-    GenerationHandle generate_async(const std::string& config_path,
-                                    GenerationRequest request,
-                                    bool stream,
-                                    bool collect_metrics);
-
-    GenerationHandle generate_async(const LlmConfig& config,
-                                    GenerationRequest request,
-                                    bool stream,
-                                    bool collect_metrics);
-
-    Result<EmbeddingResult> embed(const std::string& config_path,
-                                  const EmbeddingRequest& request);
-
-    Result<BatchEmbeddingResult> embed_batch(const std::string& config_path,
-                                             const BatchEmbeddingRequest& request);
-
-    Result<SttResult> transcribe(const std::string& config_path, const SttRequest& request);
-    Result<SttResult> transcribe(const SttConfig& config, const SttRequest& request);
-    SttHandle transcribe_async(const std::string& config_path, SttRequest request);
-    SttHandle transcribe_async(const SttConfig& config, SttRequest request);
-
-    Result<TtsResult> synthesize(const std::string& config_path, const TtsRequest& request, bool stream);
-    Result<TtsResult> synthesize(const TtsConfig& config, const TtsRequest& request, bool stream);
-    TtsHandle synthesize_async(const std::string& config_path, TtsRequest request, bool stream);
-    TtsHandle synthesize_async(const TtsConfig& config, TtsRequest request, bool stream);
-
-    void unpin_model(const std::string& model_path_or_key);
-
-    // Unified hybrid batch entry point.
-    Result<BatchGenerationResult> generate_batch(const BatchGenerationRequest& request,
-                                                 bool stream,
-                                                 bool collect_metrics);
-    BatchGenerationHandle generate_batch_async(BatchGenerationRequest request,
-                                               bool stream,
-                                               bool collect_metrics);
-    // Convenience wrappers: satu config untuk banyak request (tetap lewat jalur hybrid).
-    Result<BatchGenerationResult> generate_batch(const std::string& config_path,
-                                                 const std::vector<GenerationRequest>& requests,
-                                                 bool stream,
-                                                 bool collect_metrics);
-    Result<BatchGenerationResult> generate_batch(const LlmConfig& config,
-                                                 const std::vector<GenerationRequest>& requests,
-                                                 bool stream,
-                                                 bool collect_metrics);
-
-    void reset_session(const std::string& config_path, const std::string& session_id);
-    void reset_session(const std::string& session_id);
-    void reset_all_sessions(const std::string& config_path);
-    void shutdown();
-
-private:
-    struct JobGuard {
-        RuntimeImpl* owner = nullptr;
-        explicit JobGuard(RuntimeImpl* o) : owner(o) {}
-        ~JobGuard() {
-            if (owner) owner->end_job();
-        }
-        JobGuard(const JobGuard&) = delete;
-        JobGuard& operator=(const JobGuard&) = delete;
-    };
-
-    std::shared_ptr<JobGuard> try_begin_job();
-    void end_job();
-
-    Result<GenerationResult> generate_impl(const std::string& config_path,
-                                           const GenerationRequest& request,
-                                           bool stream,
-                                           bool collect_metrics,
-                                           const std::shared_ptr<std::atomic<bool>>& internal_abort);
-
-    Result<GenerationResult> generate_impl(const LlmConfig& config,
-                                           const GenerationRequest& request,
-                                           bool stream,
-                                           bool collect_metrics,
-                                           const std::shared_ptr<std::atomic<bool>>& internal_abort);
-
-    // Satu implementasi hybrid: grouping otomatis + eksekusi paralel antar-grup.
-    Result<BatchGenerationResult> generate_batch_impl(
-        const BatchGenerationRequest& request,
-        bool stream,
-        bool collect_metrics,
-        const std::shared_ptr<std::atomic<bool>>& batch_abort);
-
-    Result<SttResult> transcribe_impl(const SttConfig& config,
-                                      const std::string& config_path,
-                                      const SttRequest& request,
-                                      const std::shared_ptr<std::atomic<bool>>& internal_abort);
-
-    Result<TtsResult> synthesize_impl(const TtsConfig& config,
-                                      const std::string& config_path,
-                                      const TtsRequest& request,
-                                      bool stream,
-                                      const std::shared_ptr<std::atomic<bool>>& internal_abort);
-
-    EngineConfig get_engine_config() const;
-
-    void register_abort_signal(const std::shared_ptr<std::atomic<bool>>& signal);
-    void abort_all_active_jobs();
-
-    std::atomic<bool> is_shutdown_{false};
-    mutable std::shared_mutex config_mutex_;
-    EngineConfig engine_config_;
-
-    mutable std::mutex jobs_mutex_;
-    bool jobs_aborted_ = false;
-    std::vector<std::weak_ptr<std::atomic<bool>>> active_abort_signals_;
-
-    // Pelacakan in-flight job (selalu dimodifikasi di bawah shutdown_mutex_)
-    std::mutex shutdown_mutex_;
-    std::condition_variable in_flight_cv_;
-    uint32_t active_jobs_count_ = 0;
-    bool shutdown_completed_ = false;
-
-    ExecutionController execution_controller_;
-    BackendRegistry backend_registry_;
-    std::mutex model_evict_mutex_;
-    ModelResidencyGate model_gate_;
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/core/backend_interface.hpp
-```
-// modules/runtime-engine/src/core/backend_interface.hpp
-#pragma once
-
-#include "runtime-engine/batch_generation.hpp"
-#include "runtime-engine/embedding_request.hpp"
-#include "runtime-engine/embedding_result.hpp"
-#include "runtime-engine/engine_config.hpp"
-#include "runtime-engine/generation_request.hpp"
-#include "runtime-engine/generation_result.hpp"
-#include "runtime-engine/runtime_config.hpp"
-#include "runtime-engine/runtime_status.hpp"
-#include "runtime-engine/stt_types.hpp"
-#include "runtime-engine/tts_types.hpp"
-
-#include <atomic>
-#include <chrono>
-#include <cstddef>
-#include <memory>
-#include <string>
-#include <vector>
-
-namespace simulacrum::engine {
-
-enum class ModelModality { Llm, Embedding, Stt, Tts };
-
-inline const char* modality_name(ModelModality m) {
-    switch (m) {
-        case ModelModality::Llm:       return "llm";
-        case ModelModality::Embedding: return "embedding";
-        case ModelModality::Stt:       return "stt";
-        case ModelModality::Tts:       return "tts";
-    }
-    return "unknown";
-}
-
-struct BackendCapabilities {
-    bool llm = false;
-    bool embedding = false;
-    bool stt = false;
-    bool tts = false;
-
-    bool supports(ModelModality m) const {
-        switch (m) {
-            case ModelModality::Llm:       return llm;
-            case ModelModality::Embedding: return embedding;
-            case ModelModality::Stt:       return stt;
-            case ModelModality::Tts:       return tts;
-        }
-        return false;
-    }
-};
-
-struct ResidentModelInfo {
-    std::string                           model_key;
-    ModelModality                         modality = ModelModality::Llm;
-    bool                                  in_use = false;
-    std::chrono::steady_clock::time_point last_used{};
-    size_t                                estimated_ram_bytes = 0;
-};
-
-// Di definisi bersama agar provider dan pipeline memakai tipe yang sama.
-struct MultiSeqSlotInput {
-    size_t                   input_index = 0;
-    LlmConfig                item_config;
-    const GenerationRequest* request = nullptr;
-};
-
-// ================= CAPABILITY INTERFACES =================
-
-class ILlmBackend {
-public:
-    virtual ~ILlmBackend() = default;
-
-    virtual Result<GenerationResult> generate(
-        const std::string& config_path,
-        const std::string& session_id,
-        const GenerationRequest& request,
-        const EngineConfig& engine_cfg,
-        bool stream,
-        bool collect_metrics,
-        const std::atomic<bool>* runtime_abort) = 0;
-
-    virtual Result<GenerationResult> generate(
-        const LlmConfig& config,
-        const std::string& session_id,
-        const GenerationRequest& request,
-        const EngineConfig& engine_cfg,
-        bool stream,
-        bool collect_metrics,
-        const std::atomic<bool>* runtime_abort) = 0;
-
-    virtual void generate_multi_sequence(
-        const LlmConfig& base_config,
-        const std::string& session_id,
-        const std::vector<MultiSeqSlotInput>& inputs,
-        const EngineConfig& engine_cfg,
-        bool stream,
-        bool collect_metrics,
-        bool fail_fast,
-        std::vector<BatchGenerationResult::Item>& out_items,
-        const std::shared_ptr<std::atomic<bool>>& batch_abort,
-        const std::atomic<bool>* runtime_abort) = 0;
-
-    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
-    virtual void reset_session(const std::string& config_path, const std::string& session_id) = 0;
-    virtual void reset_session(const std::string& session_id) = 0;
-    virtual void reset_all_sessions(const std::string& config_path) = 0;
-};
-
-class IEmbeddingBackend {
-public:
-    virtual ~IEmbeddingBackend() = default;
-
-    virtual Result<EmbeddingResult> embed(
-        const std::string& config_path,
-        const EmbeddingRequest& request,
-        const EngineConfig& engine_cfg) = 0;
-
-    virtual Result<BatchEmbeddingResult> embed_batch(
-        const std::string& config_path,
-        const BatchEmbeddingRequest& request,
-        const EngineConfig& engine_cfg) = 0;
-
-    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
-};
-
-class ISttBackend {
-public:
-    virtual ~ISttBackend() = default;
-
-    virtual Result<SttResult> transcribe(
-        const std::string& config_path,
-        const SttRequest& request,
-        const EngineConfig& engine_cfg,
-        const std::atomic<bool>* runtime_abort) = 0;
-
-    virtual Result<SttResult> transcribe(
-        const SttConfig& config,
-        const SttRequest& request,
-        const EngineConfig& engine_cfg,
-        const std::atomic<bool>* runtime_abort) = 0;
-
-    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
-};
-
-class ITtsBackend {
-public:
-    virtual ~ITtsBackend() = default;
-
-    virtual Result<TtsResult> synthesize(
-        const std::string& config_path,
-        const TtsRequest& request,
-        const EngineConfig& engine_cfg,
-        bool stream,
-        const std::atomic<bool>* runtime_abort) = 0;
-
-    virtual Result<TtsResult> synthesize(
-        const TtsConfig& config,
-        const TtsRequest& request,
-        const EngineConfig& engine_cfg,
-        bool stream,
-        const std::atomic<bool>* runtime_abort) = 0;
-
-    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
-};
-
-// ================= BASE PROVIDER INTERFACE =================
-
-class IBackendProvider {
-public:
-    virtual ~IBackendProvider() = default;
-
-    virtual std::string name() const = 0;
-    virtual BackendCapabilities capabilities() const = 0;
-
-    virtual OperationStatus initialize(const EngineConfig& cfg, std::string& err_out) = 0;
-    virtual void update_config(const EngineConfig& cfg) = 0;
-    virtual void shutdown() = 0;
-
-    virtual std::vector<ResidentModelInfo> resident_models() const = 0;
-    virtual void evict_idle_model(const std::string& model_key) = 0;
-
-    virtual ILlmBackend*       llm()       { return nullptr; }
-    virtual IEmbeddingBackend* embedding() { return nullptr; }
-    virtual ISttBackend*       stt()       { return nullptr; }
-    virtual ITtsBackend*       tts()       { return nullptr; }
-};
-
-} // namespace simulacrum::engine
-
-```
-
 ## File: modules/runtime-engine/src/core/backend_registry.cpp
 ```
 // modules/runtime-engine/src/core/backend_registry.cpp
@@ -5576,6 +8887,195 @@ void BackendRegistry::shutdown_all() {
 
 ```
 
+## File: modules/runtime-engine/src/core/runtime.cpp
+```
+// modules/runtime-engine/src/runtime.cpp
+#include "runtime-engine/runtime.hpp"
+#include "backend/backend_manager.hpp"
+#include "model/model_manager.hpp"
+#include "core/runtime_impl.hpp"
+
+#include <future>
+
+namespace simulacrum::engine {
+
+Runtime::Runtime() : impl_(std::make_unique<RuntimeImpl>()) {}
+
+Runtime::~Runtime() {
+    if (impl_) impl_->shutdown();
+}
+
+void Runtime::configure_engine(const std::string& engine_config_path) {
+    if (impl_) impl_->configure_engine(engine_config_path);
+}
+
+void Runtime::configure_engine(const EngineConfig& config) {
+    if (impl_) impl_->configure_engine(config);
+}
+
+GenerationHandle Runtime::generate_async(const std::string& config_path,
+                                        GenerationRequest request,
+                                        bool stream,
+                                        bool collect_metrics) {
+    if (!impl_) {
+        // Return dummy failed handle jika runtime sudah shutdown
+        std::promise<Result<GenerationResult>> prom;
+        prom.set_value(Result<GenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
+        return GenerationHandle(prom.get_future(), nullptr);
+    }
+    return impl_->generate_async(config_path, std::move(request), stream, collect_metrics);
+}
+
+GenerationHandle Runtime::generate_async(const LlmConfig& config,
+                                        GenerationRequest request,
+                                        bool stream,
+                                        bool collect_metrics) {
+    if (!impl_) {
+        std::promise<Result<GenerationResult>> prom;
+        prom.set_value(Result<GenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
+        return GenerationHandle(prom.get_future(), nullptr);
+    }
+    return impl_->generate_async(config, std::move(request), stream, collect_metrics);
+}
+
+Result<GenerationResult> Runtime::generate(const std::string& config_path, const GenerationRequest& request,
+                                           bool stream, bool collect_metrics) {
+    // Fungsi sinkron cukup memanggil async dan langsung menunggu (.get())
+    return generate_async(config_path, GenerationRequest(request), stream, collect_metrics).get();
+}
+
+Result<GenerationResult> Runtime::generate(const LlmConfig& config, const GenerationRequest& request,
+                                           bool stream, bool collect_metrics) {
+    return generate_async(config, GenerationRequest(request), stream, collect_metrics).get();
+}
+
+Result<EmbeddingResult> Runtime::embed(const std::string& config_path, const EmbeddingRequest& request) {
+    if (!impl_) return Result<EmbeddingResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->embed(config_path, request);
+}
+
+Result<EmbeddingResult> Runtime::embed(const std::string& config_path, const std::string& text) {
+    EmbeddingRequest request;
+    request.text = text;
+    return embed(config_path, request);
+}
+
+Result<BatchEmbeddingResult> Runtime::embed_batch(const std::string& config_path, const BatchEmbeddingRequest& request) {
+    if (!impl_) return Result<BatchEmbeddingResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->embed_batch(config_path, request);
+}
+
+Result<BatchGenerationResult> Runtime::generate_batch(const BatchGenerationRequest& request,
+                                                      bool stream, bool collect_metrics) {
+    return generate_batch_async(BatchGenerationRequest(request), stream, collect_metrics).get();
+}
+
+BatchGenerationHandle Runtime::generate_batch_async(BatchGenerationRequest request,
+                                                    bool stream, bool collect_metrics) {
+    if (!impl_) {
+        std::promise<Result<BatchGenerationResult>> prom;
+        prom.set_value(Result<BatchGenerationResult>::error(
+            OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
+        return BatchGenerationHandle(prom.get_future(), nullptr);
+    }
+    return impl_->generate_batch_async(std::move(request), stream, collect_metrics);
+}
+
+Result<BatchGenerationResult> Runtime::generate_batch(const std::string& config_path,
+                                                      const std::vector<GenerationRequest>& requests,
+                                                      bool stream, bool collect_metrics) {
+    if (!impl_) return Result<BatchGenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->generate_batch(config_path, requests, stream, collect_metrics);
+}
+
+Result<BatchGenerationResult> Runtime::generate_batch(const LlmConfig& config,
+                                                      const std::vector<GenerationRequest>& requests,
+                                                      bool stream, bool collect_metrics) {
+    if (!impl_) return Result<BatchGenerationResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->generate_batch(config, requests, stream, collect_metrics);
+}
+
+void Runtime::preload(const std::vector<std::string>& config_paths) {
+    if (impl_) impl_->preload(config_paths);
+}
+void Runtime::preload(const std::string& config_path) {
+    preload(std::vector<std::string>{config_path});
+}
+
+Result<SttResult> Runtime::transcribe(const std::string& config_path, const SttRequest& request) {
+    if (!impl_) return Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->transcribe(config_path, request);
+}
+Result<SttResult> Runtime::transcribe(const SttConfig& config, const SttRequest& request) {
+    if (!impl_) return Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->transcribe(config, request);
+}
+SttHandle Runtime::transcribe_async(const std::string& config_path, SttRequest request) {
+    if (!impl_) {
+        std::promise<Result<SttResult>> prom;
+        prom.set_value(Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
+        return SttHandle(prom.get_future(), nullptr);
+    }
+    return impl_->transcribe_async(config_path, std::move(request));
+}
+SttHandle Runtime::transcribe_async(const SttConfig& config, SttRequest request) {
+    if (!impl_) {
+        std::promise<Result<SttResult>> prom;
+        prom.set_value(Result<SttResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
+        return SttHandle(prom.get_future(), nullptr);
+    }
+    return impl_->transcribe_async(config, std::move(request));
+}
+
+Result<TtsResult> Runtime::synthesize(const std::string& config_path, const TtsRequest& request, bool stream) {
+    if (!impl_) return Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->synthesize(config_path, request, stream);
+}
+Result<TtsResult> Runtime::synthesize(const TtsConfig& config, const TtsRequest& request, bool stream) {
+    if (!impl_) return Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown");
+    return impl_->synthesize(config, request, stream);
+}
+TtsHandle Runtime::synthesize_async(const std::string& config_path, TtsRequest request, bool stream) {
+    if (!impl_) {
+        std::promise<Result<TtsResult>> prom;
+        prom.set_value(Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
+        return TtsHandle(prom.get_future(), nullptr);
+    }
+    return impl_->synthesize_async(config_path, std::move(request), stream);
+}
+TtsHandle Runtime::synthesize_async(const TtsConfig& config, TtsRequest request, bool stream) {
+    if (!impl_) {
+        std::promise<Result<TtsResult>> prom;
+        prom.set_value(Result<TtsResult>::error(OperationStatus::ErrorShutdown, "Runtime sudah di-shutdown"));
+        return TtsHandle(prom.get_future(), nullptr);
+    }
+    return impl_->synthesize_async(config, std::move(request), stream);
+}
+
+void Runtime::unpin_model(const std::string& model_path_or_key) {
+    if (impl_) impl_->unpin_model(model_path_or_key);
+}
+
+void Runtime::reset_session(const std::string& config_path, const std::string& session_id) {
+    if (impl_) impl_->reset_session(config_path, session_id);
+}
+
+void Runtime::reset_session(const std::string& session_id) {
+    if (impl_) impl_->reset_session(session_id);
+}
+
+void Runtime::reset_all_sessions(const std::string& config_path) {
+    if (impl_) impl_->reset_all_sessions(config_path);
+}
+
+void Runtime::shutdown() {
+    if (impl_) impl_->shutdown();
+}
+
+} // namespace simulacrum::engine
+
+```
+
 ## File: modules/runtime-engine/src/core/backend_registry.hpp
 ```
 // modules/runtime-engine/src/core/backend_registry.hpp
@@ -5633,6 +9133,182 @@ private:
     mutable std::mutex mutex_;
     std::mutex evict_mutex_;
     std::unordered_map<std::string, ProviderEntry> providers_;
+};
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/core/runtime_impl.hpp
+```
+#pragma once
+
+#include "runtime-engine/runtime_status.hpp"
+#include "runtime-engine/generation_request.hpp"
+#include "runtime-engine/generation_result.hpp"
+#include "runtime-engine/embedding_request.hpp"
+#include "runtime-engine/embedding_result.hpp"
+#include "runtime-engine/engine_config.hpp"
+#include "runtime-engine/generation_handle.hpp"
+#include "runtime-engine/batch_generation.hpp"
+#include "runtime-engine/stt_types.hpp"
+#include "runtime-engine/tts_types.hpp"
+
+#include "core/backend_interface.hpp"
+#include "core/backend_registry.hpp"
+#include "core/execution_controller.hpp"
+#include "core/model_residency_gate.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <shared_mutex>
+#include <string>
+#include <vector>
+#include <mutex>
+#include <memory>
+
+namespace simulacrum::engine {
+
+class RuntimeImpl {
+public:
+    RuntimeImpl();
+    ~RuntimeImpl();
+
+    RuntimeImpl(const RuntimeImpl&) = delete;
+    RuntimeImpl& operator=(const RuntimeImpl&) = delete;
+
+    void configure_engine(const std::string& engine_config_path);
+    void configure_engine(const EngineConfig& config);
+
+    void preload(const std::vector<std::string>& config_paths);
+
+    Result<GenerationResult> generate(const std::string& config_path,
+                                      const GenerationRequest& request,
+                                      bool stream,
+                                      bool collect_metrics);
+
+    Result<GenerationResult> generate(const LlmConfig& config,
+                                      const GenerationRequest& request,
+                                      bool stream,
+                                      bool collect_metrics);
+
+    GenerationHandle generate_async(const std::string& config_path,
+                                    GenerationRequest request,
+                                    bool stream,
+                                    bool collect_metrics);
+
+    GenerationHandle generate_async(const LlmConfig& config,
+                                    GenerationRequest request,
+                                    bool stream,
+                                    bool collect_metrics);
+
+    Result<EmbeddingResult> embed(const std::string& config_path,
+                                  const EmbeddingRequest& request);
+
+    Result<BatchEmbeddingResult> embed_batch(const std::string& config_path,
+                                             const BatchEmbeddingRequest& request);
+
+    Result<SttResult> transcribe(const std::string& config_path, const SttRequest& request);
+    Result<SttResult> transcribe(const SttConfig& config, const SttRequest& request);
+    SttHandle transcribe_async(const std::string& config_path, SttRequest request);
+    SttHandle transcribe_async(const SttConfig& config, SttRequest request);
+
+    Result<TtsResult> synthesize(const std::string& config_path, const TtsRequest& request, bool stream);
+    Result<TtsResult> synthesize(const TtsConfig& config, const TtsRequest& request, bool stream);
+    TtsHandle synthesize_async(const std::string& config_path, TtsRequest request, bool stream);
+    TtsHandle synthesize_async(const TtsConfig& config, TtsRequest request, bool stream);
+
+    void unpin_model(const std::string& model_path_or_key);
+
+    // Unified hybrid batch entry point.
+    Result<BatchGenerationResult> generate_batch(const BatchGenerationRequest& request,
+                                                 bool stream,
+                                                 bool collect_metrics);
+    BatchGenerationHandle generate_batch_async(BatchGenerationRequest request,
+                                               bool stream,
+                                               bool collect_metrics);
+    // Convenience wrappers: satu config untuk banyak request (tetap lewat jalur hybrid).
+    Result<BatchGenerationResult> generate_batch(const std::string& config_path,
+                                                 const std::vector<GenerationRequest>& requests,
+                                                 bool stream,
+                                                 bool collect_metrics);
+    Result<BatchGenerationResult> generate_batch(const LlmConfig& config,
+                                                 const std::vector<GenerationRequest>& requests,
+                                                 bool stream,
+                                                 bool collect_metrics);
+
+    void reset_session(const std::string& config_path, const std::string& session_id);
+    void reset_session(const std::string& session_id);
+    void reset_all_sessions(const std::string& config_path);
+    void shutdown();
+
+private:
+    struct JobGuard {
+        RuntimeImpl* owner = nullptr;
+        explicit JobGuard(RuntimeImpl* o) : owner(o) {}
+        ~JobGuard() {
+            if (owner) owner->end_job();
+        }
+        JobGuard(const JobGuard&) = delete;
+        JobGuard& operator=(const JobGuard&) = delete;
+    };
+
+    std::shared_ptr<JobGuard> try_begin_job();
+    void end_job();
+
+    Result<GenerationResult> generate_impl(const std::string& config_path,
+                                           const GenerationRequest& request,
+                                           bool stream,
+                                           bool collect_metrics,
+                                           const std::shared_ptr<std::atomic<bool>>& internal_abort);
+
+    Result<GenerationResult> generate_impl(const LlmConfig& config,
+                                           const GenerationRequest& request,
+                                           bool stream,
+                                           bool collect_metrics,
+                                           const std::shared_ptr<std::atomic<bool>>& internal_abort);
+
+    // Satu implementasi hybrid: grouping otomatis + eksekusi paralel antar-grup.
+    Result<BatchGenerationResult> generate_batch_impl(
+        const BatchGenerationRequest& request,
+        bool stream,
+        bool collect_metrics,
+        const std::shared_ptr<std::atomic<bool>>& batch_abort);
+
+    Result<SttResult> transcribe_impl(const SttConfig& config,
+                                      const std::string& config_path,
+                                      const SttRequest& request,
+                                      const std::shared_ptr<std::atomic<bool>>& internal_abort);
+
+    Result<TtsResult> synthesize_impl(const TtsConfig& config,
+                                      const std::string& config_path,
+                                      const TtsRequest& request,
+                                      bool stream,
+                                      const std::shared_ptr<std::atomic<bool>>& internal_abort);
+
+    EngineConfig get_engine_config() const;
+
+    void register_abort_signal(const std::shared_ptr<std::atomic<bool>>& signal);
+    void abort_all_active_jobs();
+
+    std::atomic<bool> is_shutdown_{false};
+    mutable std::shared_mutex config_mutex_;
+    EngineConfig engine_config_;
+
+    mutable std::mutex jobs_mutex_;
+    bool jobs_aborted_ = false;
+    std::vector<std::weak_ptr<std::atomic<bool>>> active_abort_signals_;
+
+    // Pelacakan in-flight job (selalu dimodifikasi di bawah shutdown_mutex_)
+    std::mutex shutdown_mutex_;
+    std::condition_variable in_flight_cv_;
+    uint32_t active_jobs_count_ = 0;
+    bool shutdown_completed_ = false;
+
+    ExecutionController execution_controller_;
+    BackendRegistry backend_registry_;
+    std::mutex model_evict_mutex_;
+    ModelResidencyGate model_gate_;
 };
 
 } // namespace simulacrum::engine
@@ -5927,2700 +9603,194 @@ private:
 
 ```
 
-## File: modules/runtime-engine/src/embedding/embedding_engine.cpp
+## File: modules/runtime-engine/src/core/backend_interface.hpp
 ```
-#include "embedding/embedding_engine.hpp"
-#include "model/tokenizer.hpp"
-
-#include "llama.h"
-
-#include <cmath>
-#include <algorithm>
-#include <sstream>
-#include <filesystem>
-#include <thread>
-
-namespace simulacrum::engine {
-
-namespace {
-
-std::string embedding_preprocessing_fingerprint(const EmbeddingRequest& request) {
-    std::vector<std::string> variable_names;
-    variable_names.reserve(request.variables.size());
-    for (const auto& variable : request.variables) variable_names.push_back(variable.first);
-    std::sort(variable_names.begin(), variable_names.end());
-
-    uint64_t hash = 14695981039346656037ull;
-    auto add = [&hash](const std::string& value) {
-        for (unsigned char c : value) {
-            hash ^= c;
-            hash *= 1099511628211ull;
-        }
-        hash ^= 0xff;
-        hash *= 1099511628211ull;
-    };
-    add("runtime-engine-embedding-preprocess-v1");
-    add(request.prompt);
-    for (const auto& name : variable_names) add(name);
-
-    std::ostringstream out;
-    out << "runtime-engine-embedding-preprocess-v1:" << std::hex << hash;
-    return out.str();
-}
-
-EmbeddingPooling embedding_pooling_from_llama(enum llama_pooling_type pooling) {
-    switch (pooling) {
-        case LLAMA_POOLING_TYPE_NONE: return EmbeddingPooling::None;
-        case LLAMA_POOLING_TYPE_MEAN: return EmbeddingPooling::Mean;
-        case LLAMA_POOLING_TYPE_CLS: return EmbeddingPooling::Cls;
-        case LLAMA_POOLING_TYPE_LAST: return EmbeddingPooling::Last;
-        case LLAMA_POOLING_TYPE_RANK: return EmbeddingPooling::Rank;
-        default: return EmbeddingPooling::Unspecified;
-    }
-}
-
-} // anonymous namespace
-
-Result<EmbeddingResult> EmbeddingEngine::embed(const std::string& config_path,
-                                              const EmbeddingRequest& request,
-                                              const EngineConfig& engine_cfg) {
-    if (!request.valid()) {
-        return Result<EmbeddingResult>::error(OperationStatus::ErrorInvalidConfig, "Text tidak boleh kosong");
-    }
-
-    try {
-        auto session = get_or_create_session(config_path, engine_cfg);
-        struct EmbeddingUseGuard {
-            std::shared_ptr<EmbeddingSession> s;
-            explicit EmbeddingUseGuard(std::shared_ptr<EmbeddingSession> sess) : s(std::move(sess)) {
-                if (s) s->active_users.fetch_add(1, std::memory_order_acq_rel);
-            }
-            ~EmbeddingUseGuard() {
-                if (s) s->active_users.fetch_sub(1, std::memory_order_acq_rel);
-            }
-        } use_guard(session);
-
-        // Kunci eksklusif HANYA untuk sesi embedding ini saat decode
-        std::lock_guard<std::mutex> lock(session->mutex);
-
-        if (!session->valid()) {
-            return Result<EmbeddingResult>::error(session->load_status, session->load_error);
-        }
-        session->last_used = std::chrono::steady_clock::now();
-
-        std::string text = request.render();
-        auto tokens = Tokenizer(session->model).tokenize(text, true, true);
-        if (tokens.empty()) {
-            return Result<EmbeddingResult>::error(OperationStatus::ErrorInternal, "Tokenisasi embedding 0 token");
-        }
-        if (tokens.size() > session->config.model.n_ctx) {
-            return Result<EmbeddingResult>::error(OperationStatus::ErrorTokenLimit,
-                "Embedding input has " + std::to_string(tokens.size()) +
-                " tokens, exceeding model.n_ctx=" +
-                std::to_string(session->config.model.n_ctx) +
-                "; input was not truncated");
-        }
-        if (tokens.size() > session->config.model.n_batch) {
-            return Result<EmbeddingResult>::error(OperationStatus::ErrorTokenLimit,
-                "Embedding input has " + std::to_string(tokens.size()) +
-                " tokens, exceeding model.n_batch=" +
-                std::to_string(session->config.model.n_batch) +
-                "; encoder pooling requires the complete sequence in one decode, input was not truncated");
-        }
-
-        const int32_t decode_status = session->context->decode_embedding(tokens);
-        if (decode_status != 0) {
-            if (decode_status == 1) {
-                return Result<EmbeddingResult>::error(OperationStatus::ErrorTokenLimit,
-                    "Embedding batch does not fit the context KV cache; reduce input tokens or increase model.n_ctx");
-            }
-            return Result<EmbeddingResult>::error(OperationStatus::ErrorInternal,
-                "llama_decode failed for embedding input (status " + std::to_string(decode_status) + ")");
-        }
-
-        llama_context* raw_ctx = session->context->raw_ctx();
-        const float* embd = llama_get_embeddings_seq(raw_ctx, 0);
-        if (!embd) {
-            return Result<EmbeddingResult>::error(OperationStatus::ErrorEmbeddingNotSupported,
-                "Model/context tidak menghasilkan embedding sequence; pastikan model mendukung pooling untuk embedding");
-        }
-
-        const int n_embd = session->embedding_dimension;
-        if (n_embd <= 0) {
-            return Result<EmbeddingResult>::error(OperationStatus::ErrorEmbeddingNotSupported,
-                "Model melaporkan dimensi embedding yang tidak valid");
-        }
-
-        EmbeddingResult result;
-        result.values.assign(embd, embd + n_embd);
-        result.dimension = n_embd;
-        result.identity = session->identity;
-        result.identity.preprocessing_version = embedding_preprocessing_fingerprint(request);
-
-        if (session->config.embedding.normalize) {
-            float norm = 0.0f;
-            for (float v : result.values) norm += v * v;
-            norm = std::sqrt(norm);
-            if (norm > 1e-10f) {
-                for (float& v : result.values) v /= norm;
-            }
-        }
-
-        return Result<EmbeddingResult>::success(std::move(result));
-    } catch (const std::exception& e) {
-        return Result<EmbeddingResult>::error(OperationStatus::ErrorInternal, std::string("Embed failed: ") + e.what());
-    }
-}
-
-Result<BatchEmbeddingResult> EmbeddingEngine::embed_batch(const std::string& config_path,
-                                                          const BatchEmbeddingRequest& request,
-                                                          const EngineConfig& engine_cfg) {
-    if (!request.valid()) {
-        return Result<BatchEmbeddingResult>::error(
-            OperationStatus::ErrorInvalidConfig, "BatchEmbeddingRequest tidak boleh kosong");
-    }
-
-    BatchEmbeddingResult batch_result;
-    batch_result.items.reserve(request.requests.size());
-    for (size_t i = 0; i < request.requests.size(); ++i) {
-        auto result = embed(config_path, request.requests[i], engine_cfg);
-        BatchEmbeddingResult::Item item;
-        item.input_index = i;
-        item.status = result.status;
-        item.embedding = std::move(result.value);
-        item.error_message = std::move(result.error_message);
-        batch_result.items.push_back(std::move(item));
-    }
-    return Result<BatchEmbeddingResult>::success(std::move(batch_result));
-}
-
-void EmbeddingEngine::preload(const std::string& config_path, const EngineConfig& engine_cfg) {
-    get_or_create_session(config_path, engine_cfg);
-}
-
-void EmbeddingEngine::evict_idle_models_except(
-    const std::unordered_set<std::string>& keep_model_keys,
-    size_t max_idle_other_models) {
-
-    std::vector<std::shared_ptr<EmbeddingSession>> evicted;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        std::unordered_set<std::string> kept_idle;
-
-        for (auto it = sessions_.begin(); it != sessions_.end();) {
-            auto& sess = it->second;
-            if (!sess || !sess->model || sess->is_in_use() || sess.use_count() > 1) {
-                ++it;
-                continue;
-            }
-            const std::string mkey = utils::canonical_model_key(sess->model->path());
-            if (keep_model_keys.count(mkey)) {
-                ++it;
-                continue;
-            }
-            if (kept_idle.count(mkey) || kept_idle.size() < max_idle_other_models) {
-                kept_idle.insert(mkey);
-                ++it;
-                continue;
-            }
-            evicted.push_back(std::move(sess));
-            it = sessions_.erase(it);
-        }
-    }
-
-    for (auto& sess : evicted) {
-        std::lock_guard<std::mutex> s_lock(sess->mutex);
-        sess->context.reset();
-        sess->model.reset();
-    }
-}
-
-std::vector<ResidentModelInfo> EmbeddingEngine::resident_models() const {
-    std::lock_guard<std::mutex> lock(registry_mutex_);
-    std::vector<ResidentModelInfo> out;
-    out.reserve(sessions_.size());
-    for (const auto& kv : sessions_) {
-        const auto& sess = kv.second;
-        if (!sess || !sess->model) continue;
-        ResidentModelInfo info;
-        info.model_key = utils::canonical_model_key(sess->model->path());
-        info.modality = ModelModality::Embedding;
-        info.in_use = sess->is_in_use() || sess.use_count() > 1;
-        info.last_used = sess->last_used;
-        out.push_back(info);
-    }
-    return out;
-}
-
-void EmbeddingEngine::evict_idle_model(const std::string& model_key) {
-    std::vector<std::shared_ptr<EmbeddingSession>> evicted;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        for (auto it = sessions_.begin(); it != sessions_.end();) {
-            auto& sess = it->second;
-            if (sess && sess->model && !sess->is_in_use() && sess.use_count() <= 1 &&
-                utils::canonical_model_key(sess->model->path()) == model_key) {
-                evicted.push_back(std::move(sess));
-                it = sessions_.erase(it);
-                continue;
-            }
-            ++it;
-        }
-    }
-    for (auto& sess : evicted) {
-        std::lock_guard<std::mutex> s_lock(sess->mutex);
-        sess->context.reset();
-        sess->model.reset();
-    }
-}
-
-void EmbeddingEngine::shutdown() {
-    std::unordered_map<std::string, std::shared_ptr<EmbeddingSession>> old_sessions;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        old_sessions = std::move(sessions_);
-    }
-    for (auto& kv : old_sessions) {
-        if (kv.second) {
-            std::lock_guard<std::mutex> lock(kv.second->mutex);
-            kv.second->context.reset();
-            kv.second->model.reset();
-        }
-    }
-}
-
-std::shared_ptr<EmbeddingSession> EmbeddingEngine::get_or_create_session(const std::string& config_path,
-                                                                         const EngineConfig& engine_cfg) {
-    std::shared_ptr<EmbeddingSession> session;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        auto it = sessions_.find(config_path);
-        if (it != sessions_.end()) {
-            session = it->second;
-        } else {
-            session = std::make_shared<EmbeddingSession>();
-            sessions_[config_path] = session;
-        }
-    }
-
-    std::lock_guard<std::mutex> lock(session->mutex);
-    if (!session->valid() || session->config_changed()) {
-        load_session(config_path, *session, engine_cfg);
-    }
-    return session;
-}
-
-void EmbeddingEngine::load_session(const std::string& config_path,
-                                   EmbeddingSession& session,
-                                   const EngineConfig& engine_cfg) {
-    session.context.reset();
-    session.model.reset();
-    session.load_status = OperationStatus::ErrorInvalidConfig;
-    session.load_error.clear();
-    try {
-        session.config = load_embedding_config(config_path);
-        session.config_path = config_path;
-        session.config_mtime = utils::file_mtime(config_path);
-        session.config_fingerprint = utils::file_fingerprint(config_path);
-
-        ModelConfig mcfg;
-        mcfg.model_path   = session.config.model.path;
-        mcfg.n_gpu_layers = 0;
-        mcfg.load_mode    = engine_cfg.load_mode;
-        mcfg.lazy_mode    = engine_cfg.lazy_mode;
-
-        std::error_code path_error;
-        if (!std::filesystem::is_regular_file(mcfg.model_path, path_error)) {
-            session.load_status = OperationStatus::ErrorModelNotFound;
-            session.load_error = "Model file is missing or is not a regular file: " + mcfg.model_path;
-            return;
-        }
-
-        session.model = ModelManager::acquire(mcfg);
-        if (!session.model) {
-            session.load_status = OperationStatus::ErrorModelLoadFailed;
-            session.load_error = "llama.cpp failed to load model: " + mcfg.model_path;
-            return;
-        }
-
-        int32_t resolved_threads = 4;
-        if (session.config.model.n_threads == "auto" || session.config.model.n_threads.empty()) {
-            const unsigned int hw = std::thread::hardware_concurrency();
-            resolved_threads = hw > 0 ? static_cast<int32_t>(hw) : 4;
-        } else {
-            resolved_threads = std::max(1, std::stoi(session.config.model.n_threads));
-        }
-
-        ContextConfig ccfg;
-        ccfg.n_ctx           = session.config.model.n_ctx;
-        ccfg.n_batch         = session.config.model.n_batch;
-        ccfg.n_ubatch        = session.config.model.n_batch;
-        ccfg.n_threads       = resolved_threads;
-        ccfg.n_threads_batch = resolved_threads;
-        ccfg.embeddings      = true;
-        ccfg.pooling = session.config.embedding.pooling == "auto" ?
-            "unspecified" : session.config.embedding.pooling;
-
-        session.context = std::make_unique<ExecutionContext>(session.model, ccfg, SamplerConfig{}, GenerationConfig{});
-        if (!session.context->raw_ctx()) {
-            session.load_status = OperationStatus::ErrorContextCreateFailed;
-            session.load_error = "Failed to create embedding context for model: " + mcfg.model_path;
-            session.context.reset();
-            return;
-        }
-
-        session.embedding_dimension = llama_model_n_embd_out(session.model->raw());
-        if (session.config.embedding.dimensions > 0 &&
-            session.config.embedding.dimensions != session.embedding_dimension) {
-            session.load_error = "embedding.dimensions=" +
-                std::to_string(session.config.embedding.dimensions) +
-                " does not match model output dimension " +
-                std::to_string(session.embedding_dimension) +
-                "; dimension reduction is not performed implicitly";
-            session.context.reset();
-            session.model.reset();
-            session.load_status = OperationStatus::ErrorInvalidConfig;
-            return;
-        }
-
-        session.identity.model_id = session.model->metadata("general.name");
-        if (session.identity.model_id.empty()) {
-            std::error_code canonical_error;
-            const auto canonical_path = std::filesystem::weakly_canonical(
-                session.model->path(), canonical_error);
-            session.identity.model_id = canonical_error ?
-                session.model->path() : canonical_path.string();
-        }
-
-        const std::string declared_model_version = session.model->metadata("general.version");
-        std::error_code size_error;
-        const auto model_file_size = std::filesystem::file_size(session.model->path(), size_error);
-        session.identity.model_version =
-            (declared_model_version.empty() ? "gguf-version=unknown" :
-                "gguf-version=" + declared_model_version) +
-            ";file-size=" +
-            (size_error ? std::string("unknown") : std::to_string(model_file_size)) +
-            ";mtime=" + std::to_string(utils::file_mtime(session.model->path()));
-        session.identity.dimension = session.embedding_dimension;
-        session.identity.pooling = embedding_pooling_from_llama(
-            llama_pooling_type(session.context->raw_ctx()));
-        session.identity.normalize = session.config.embedding.normalize;
-        session.identity.preprocessing_version =
-            embedding_preprocessing_fingerprint(EmbeddingRequest{});
-        session.load_status = OperationStatus::Success;
-    } catch (const std::exception& e) {
-        session.load_error = e.what();
-        session.context.reset();
-        session.model.reset();
-    }
-}
-
-} // namespace simulacrum::engine
-```
-
-## File: modules/runtime-engine/src/embedding/embedding_engine.hpp
-```
+// modules/runtime-engine/src/core/backend_interface.hpp
 #pragma once
 
+#include "runtime-engine/batch_generation.hpp"
 #include "runtime-engine/embedding_request.hpp"
 #include "runtime-engine/embedding_result.hpp"
-#include "runtime-engine/embedding_identity.hpp"
-#include "runtime-engine/runtime_config.hpp"
 #include "runtime-engine/engine_config.hpp"
-#include "core/backend_interface.hpp"
-#include "model/model_manager.hpp"
-#include "context/execution_context.hpp"
-#include "utils/file_utils.hpp"
-
-#include <memory>
-#include <string>
-#include <unordered_map>
-#include <unordered_set>
-#include <mutex>
-#include <atomic>
-#include <chrono>
-
-namespace simulacrum::engine {
-
-struct EmbeddingSession {
-    std::mutex  mutex; // Lock per sesi embedding
-    std::string config_path;
-    int64_t     config_mtime = -1;
-    uint64_t    config_fingerprint = 0;
-    EmbeddingConfig config;
-    std::shared_ptr<Model> model;
-    std::unique_ptr<ExecutionContext> context;
-    int embedding_dimension = 0;
-    EmbeddingIdentity identity;
-    OperationStatus load_status = OperationStatus::ErrorModelLoadFailed;
-    std::string load_error;
-    std::atomic<int32_t> active_users{0};
-    std::chrono::steady_clock::time_point last_used = std::chrono::steady_clock::now();
-
-    bool valid() const { return model && context; }
-    bool config_changed() const { return utils::file_fingerprint(config_path) != config_fingerprint; }
-    bool is_in_use() const { return active_users.load(std::memory_order_acquire) > 0; }
-};
-
-class EmbeddingEngine {
-public:
-    EmbeddingEngine() = default;
-    ~EmbeddingEngine() { shutdown(); }
-
-    Result<EmbeddingResult> embed(const std::string& config_path,
-                                  const EmbeddingRequest& request,
-                                  const EngineConfig& engine_cfg);
-
-    Result<BatchEmbeddingResult> embed_batch(const std::string& config_path,
-                                              const BatchEmbeddingRequest& request,
-                                              const EngineConfig& engine_cfg);
-
-    void preload(const std::string& config_path, const EngineConfig& engine_cfg);
-    void evict_idle_models_except(const std::unordered_set<std::string>& keep_model_keys,
-                                  size_t max_idle_other_models);
-
-    std::vector<ResidentModelInfo> resident_models() const;
-    void evict_idle_model(const std::string& model_key);
-
-    void shutdown();
-
-private:
-    std::shared_ptr<EmbeddingSession> get_or_create_session(const std::string& config_path, const EngineConfig& engine_cfg);
-    void load_session(const std::string& config_path, EmbeddingSession& session, const EngineConfig& engine_cfg);
-
-    mutable std::mutex registry_mutex_;
-    std::unordered_map<std::string, std::shared_ptr<EmbeddingSession>> sessions_;
-};
-
-} // namespace simulacrum::engine
-```
-
-## File: modules/runtime-engine/src/generation/generation_pipeline.cpp
-```
-#include "generation/generation_pipeline.hpp"
-#include "generation/stream_buffer.hpp"
-#include "cache/prompt_cache_manager.hpp"
-#include "model/tokenizer.hpp"
-#include "utils/file_utils.hpp"
-
-#include "llama.h"
-#include "chat.h"
-
-#include <chrono>
-#include <cmath>
-#include <algorithm>
-#include <filesystem>
-#include <memory>
-#include <stdexcept>
-#include <system_error>
-#include <vector>
-
-namespace simulacrum::engine {
-
-namespace {
-
-const std::string kThinkOpen  = std::string("<") + "think>";
-const std::string kThinkClose = std::string("</") + "think>";
-
-SamplerConfig resolve_sampler(const LlmConfig::Sampler& s, const GenerationRequest& req) {
-    SamplerConfig cfg;
-    cfg.mode = s.mode;
-    cfg.temperature = req.temperature_override.value_or(s.temperature);
-    cfg.top_p = req.top_p_override.value_or(s.top_p);
-    cfg.min_p = s.min_p;
-    cfg.top_k = req.top_k_override.value_or(s.top_k);
-    cfg.penalty_last_n = s.penalty_last_n;
-    cfg.penalty_repeat = s.penalty_repeat;
-    cfg.penalty_freq = s.penalty_freq;
-    cfg.penalty_present = s.penalty_present;
-    cfg.seed = s.seed;
-    cfg.mirostat_tau = s.mirostat_tau;
-    cfg.mirostat_eta = s.mirostat_eta;
-    cfg.dry_multiplier = s.dry_multiplier;
-    cfg.dry_base = s.dry_base;
-    cfg.dry_allowed_length = s.dry_allowed_length;
-    cfg.dry_penalty_last_n = s.dry_penalty_last_n;
-    cfg.banned_token_bias = s.banned_token_bias;
-    return cfg;
-}
-
-} // anonymous namespace
-
-std::string GenerationPipeline::apply_chat_template(
-    const GenerationSession& session,
-    const std::vector<GenerationRequest::ChatMessage>& messages,
-    const GenerationRequest& request,
-    bool add_assistant) {
-    return apply_chat_template(session.model, session.config, messages, request, add_assistant);
-}
-
-std::string GenerationPipeline::apply_chat_template(
-    const std::shared_ptr<Model>& model,
-    const LlmConfig& config,
-    const std::vector<GenerationRequest::ChatMessage>& messages,
-    const GenerationRequest& request,
-    bool add_assistant) {
-
-    std::string template_override = config.chat_template;
-    if (template_override == "model" || template_override == "auto") template_override.clear();
-    auto templates = common_chat_templates_init(model->raw(), template_override);
-    common_chat_templates_inputs inputs;
-    inputs.add_generation_prompt = add_assistant;
-    inputs.enable_thinking = config.thinking_mode != "disabled";
-    inputs.reasoning_format = common_reasoning_format_from_name(config.reasoning_format);
-    inputs.parallel_tool_calls = request.parallel_tool_calls;
-    inputs.force_pure_content = request.force_pure_content;
-    inputs.chat_template_kwargs = request.chat_template_kwargs;
-
-    if (request.tool_choice == "auto") inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
-    else if (request.tool_choice == "required") inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_REQUIRED;
-    else if (request.tool_choice == "none") inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_NONE;
-    else throw std::runtime_error("tool_choice must be 'auto', 'required', or 'none'");
-
-    if (request.continue_final_message == "none") {
-        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_NONE;
-    } else if (request.continue_final_message == "auto") {
-        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_AUTO;
-    } else if (request.continue_final_message == "reasoning") {
-        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_REASONING;
-    } else if (request.continue_final_message == "content") {
-        inputs.continue_final_message = COMMON_CHAT_CONTINUATION_CONTENT;
-    } else {
-        throw std::runtime_error("continue_final_message must be none, auto, reasoning, or content");
-    }
-
-    inputs.messages.reserve(messages.size());
-    for (const auto& message : messages) {
-        common_chat_msg formatted;
-        formatted.role = message.role;
-        formatted.content = message.content;
-        formatted.reasoning_content = message.reasoning_content;
-        formatted.tool_name = message.tool_name;
-        formatted.tool_call_id = message.tool_call_id;
-        for (const auto& call : message.tool_calls) {
-            formatted.tool_calls.push_back({call.name, call.arguments, call.id});
-        }
-        inputs.messages.push_back(std::move(formatted));
-    }
-    inputs.tools.reserve(request.tools.size());
-    for (const auto& tool : request.tools) {
-        inputs.tools.push_back({tool.name, tool.description, tool.parameters});
-    }
-
-    const auto formatted = common_chat_templates_apply(templates.get(), inputs);
-    return formatted.prompt.str();
-}
-
-Result<GenerationResult> GenerationPipeline::execute(
-    GenerationSession& session,
-    const std::string& config_path,
-    const GenerationRequest& request,
-    const EngineConfig& engine_cfg,
-    bool stream,
-    bool collect_metrics,
-    const std::atomic<bool>* runtime_abort) {
-
-    // 0. Validasi awal sesi dan konteks eksekusi
-    if (!session.valid() || !session.context || !session.model) {
-        return Result<GenerationResult>::error(OperationStatus::ErrorNotReady,
-            "Sesi atau model belum diinisialisasi dengan benar");
-    }
-
-    using Clock = std::chrono::steady_clock;
-    const auto total_start = Clock::now();
-    GenerationResult result;
-
-    if (request.max_tokens < 0) {
-        return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-            "max_tokens must be greater than or equal to 0");
-    }
-
-    try {
-        std::vector<GenerationRequest::ChatMessage> messages = request.messages;
-        const auto prompt_stage_start = Clock::now();
-        std::string prompt_text = request.prompt;
-
-        if (!messages.empty()) {
-            if (!session.config.system_prompt.empty()) {
-                auto system = std::find_if(messages.begin(), messages.end(), [](const auto& message) {
-                    return message.role == "system";
-                });
-                if (system == messages.end()) {
-                    GenerationRequest::ChatMessage system_message;
-                    system_message.role = "system";
-                    system_message.content = session.config.system_prompt;
-                    messages.insert(messages.begin(), std::move(system_message));
-                } else if (system->content != session.config.system_prompt) {
-                    system->content = session.config.system_prompt + "\n\n" + system->content;
-                }
-            }
-            prompt_text = apply_chat_template(session, messages, request, true);
-        } else if (!session.config.system_prompt.empty()) {
-            prompt_text = session.config.system_prompt + "\n\n" + request.prompt;
-        }
-
-        auto tokens = Tokenizer(session.model).tokenize(prompt_text, false, true);
-        if (tokens.empty()) return Result<GenerationResult>::error(OperationStatus::ErrorInternal, "Tokenisasi 0 token");
-        if (request.on_prompt_ready) request.on_prompt_ready(tokens.size());
-
-        Tokenizer tok(session.model);
-        std::vector<llama_token> banned_token_ids;
-        for (const auto& banned : request.banned_tokens) {
-            if (banned.empty()) {
-                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                    "banned_tokens entries must not be empty");
-            }
-            const auto ids = tok.tokenize(banned, false, true);
-            if (ids.empty()) {
-                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                    "unable to tokenize a banned_tokens entry");
-            }
-            for (const auto id : ids) banned_token_ids.push_back(static_cast<llama_token>(id));
-        }
-        std::sort(banned_token_ids.begin(), banned_token_ids.end());
-        banned_token_ids.erase(std::unique(banned_token_ids.begin(), banned_token_ids.end()), banned_token_ids.end());
-
-        const SamplerConfig scfg = resolve_sampler(session.config.sampler, request);
-        if (!std::isfinite(scfg.temperature) || !std::isfinite(scfg.top_p) ||
-            !std::isfinite(scfg.min_p) || !std::isfinite(scfg.banned_token_bias) ||
-            scfg.banned_token_bias >= 0.0f ||
-            ((scfg.mode == "standard" || scfg.mode == "dry") &&
-                (scfg.top_k < 1 || scfg.top_p <= 0.0f || scfg.top_p > 1.0f)) ||
-            (scfg.mode == "standard" && scfg.temperature <= 0.0f)) {
-            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                "Invalid sampler override parameters");
-        }
-        std::unique_ptr<SamplerPipeline> sampler;
-        try {
-            sampler = std::make_unique<SamplerPipeline>(
-                scfg, llama_model_get_vocab(session.model->raw()), request.grammar_gbnf,
-                request.grammar_root, banned_token_ids);
-        } catch (const std::exception& e) {
-            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                std::string("Invalid sampler or generation constraint: ") + e.what());
-        }
-
-        size_t anchor_token_pos = 0;
-        const bool reset_generate = request.reset_generate;
-        const uint32_t anchor_turn = request.anchor_turn;
-
-        if (anchor_turn > 0 && !reset_generate) {
-            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                "anchor_turn greater than 0 requires reset_generate=true");
-        }
-        if (session.config.persistent_cache && (!reset_generate || anchor_turn == 0)) {
-            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                "persistent cache requires reset_generate=true and anchor_turn greater than 0");
-        }
-        if (session.config.persistent_cache && engine_cfg.session_cache_path.empty()) {
-            return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                "engine.session_cache_path is required when persistent_cache is enabled");
-        }
-
-        if (reset_generate && anchor_turn > 0) {
-            if (messages.empty()) {
-                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                    "anchor_turn requires chat messages, not a plain prompt");
-            }
-            size_t anchor_message_index = messages.size();
-            uint32_t user_turn = 0;
-            for (size_t i = 0; i < messages.size(); ++i) {
-                if (messages[i].role == "user" && ++user_turn == anchor_turn) {
-                    anchor_message_index = i;
-                    break;
-                }
-            }
-            if (anchor_message_index == messages.size()) {
-                return Result<GenerationResult>::error(OperationStatus::ErrorInvalidConfig,
-                    "anchor_turn exceeds the number of user turns in the request");
-            }
-            if (!session.kv_tokens.empty() || session.config.persistent_cache) {
-                std::vector<GenerationRequest::ChatMessage> prefix_messages(
-                    messages.begin(), messages.begin() + anchor_message_index);
-                const std::string prefix_text = apply_chat_template(session, prefix_messages, request, false);
-                const auto prefix_tokens = Tokenizer(session.model).tokenize(prefix_text, false, true);
-                // A template may render the prefix differently when more turns follow
-                // (for example, by adding an assistant header). Use the exact common
-                // token prefix as the safe KV boundary; never retain tokens that differ.
-                while (anchor_token_pos < prefix_tokens.size() && anchor_token_pos < tokens.size() &&
-                       prefix_tokens[anchor_token_pos] == tokens[anchor_token_pos]) {
-                    ++anchor_token_pos;
-                }
-            }
-        }
-
-        auto is_aborted = [&]() {
-            return (request.abort_signal && request.abort_signal->load(std::memory_order_relaxed)) ||
-                   (runtime_abort && runtime_abort->load(std::memory_order_relaxed));
-        };
-
-        const auto cache_lookup_start = Clock::now();
-        size_t persistent_reused_tokens = 0;
-        bool persistent_cache_hit = false;
-        if (session.config.persistent_cache) {
-            std::vector<int32_t> expected_prefix(tokens.begin(), tokens.begin() + anchor_token_pos);
-            PersistentCacheEntry entry;
-            PersistentCacheMetadata metadata;
-            metadata.session_id = session.session_id;
-            metadata.model_path = session.model->path();
-            metadata.system_prompt = session.config.system_prompt;
-            metadata.chat_template = session.config.chat_template;
-            metadata.thinking_mode = session.config.thinking_mode;
-            metadata.reasoning_format = session.config.reasoning_format;
-            metadata.model_size = std::filesystem::file_size(session.model->path());
-            metadata.model_mtime = utils::file_mtime(session.model->path());
-            metadata.context_size = session.config.context.n_ctx;
-            metadata.type_k = session.config.context.type_k;
-            metadata.type_v = session.config.context.type_v;
-            metadata.flash_attn = session.config.context.flash_attn;
-            metadata.anchor_turn = anchor_turn;
-
-            const std::string session_cache_file = utils::make_session_cache_file(
-                engine_cfg.session_cache_path, session.model->path(), session.session_id);
-            if (PromptCacheManager::instance().load_persistent(
-                    session_cache_file, metadata, expected_prefix, entry)) {
-                session.context->clear_kv();
-                if (session.context->restore_state(entry.state)) {
-                    persistent_reused_tokens = entry.tokens.size();
-                    session.kv_tokens = std::move(entry.tokens);
-                    persistent_cache_hit = true;
-                } else {
-                    session.context->clear_kv();
-                    session.kv_tokens.clear();
-                }
-            }
-        }
-        const double cache_lookup_ms = session.config.persistent_cache ?
-            std::chrono::duration<double, std::milli>(Clock::now() - cache_lookup_start).count() : 0.0;
-
-        size_t reused_tokens = 0;
-        std::vector<int32_t> tokens_to_decode;
-        int32_t decode_pos = 0;
-
-        if (reset_generate && anchor_turn == 0) {
-            session.context->clear_kv();
-            session.kv_tokens.clear();
-            tokens_to_decode = tokens;
-        } else {
-            if (reset_generate && anchor_turn > 0 && !session.kv_tokens.empty()) {
-                const size_t check_count = std::min(anchor_token_pos, session.kv_tokens.size());
-                const bool cached_prefix_matches = std::equal(
-                    session.kv_tokens.begin(), session.kv_tokens.begin() + check_count, tokens.begin());
-                if (!cached_prefix_matches) {
-                    session.context->clear_kv();
-                    session.kv_tokens.clear();
-                } else if (session.kv_tokens.size() > anchor_token_pos) {
-                    const bool removed = llama_memory_seq_rm(
-                        llama_get_memory(session.context->raw_ctx()), 0,
-                        static_cast<llama_pos>(anchor_token_pos), -1);
-                    if (!removed) {
-                        session.context->clear_kv();
-                        session.kv_tokens.clear();
-                    } else {
-                        session.kv_tokens.resize(anchor_token_pos);
-                    }
-                }
-            }
-
-            if (!session.kv_tokens.empty()) {
-                size_t common_len = 0;
-                const size_t max_common = std::min(session.kv_tokens.size(), tokens.size());
-                while (common_len < max_common && session.kv_tokens[common_len] == tokens[common_len]) {
-                    ++common_len;
-                }
-
-                if (common_len == session.kv_tokens.size()) {
-                    // Pastikan minimal 1 token di-decode agar logits posisi terakhir tersedia
-                    if (tokens.size() == session.kv_tokens.size() && !tokens.empty()) {
-                        const size_t trim_pos = session.kv_tokens.size() - 1;
-                        if (llama_memory_seq_rm(
-                                llama_get_memory(session.context->raw_ctx()), 0,
-                                static_cast<llama_pos>(trim_pos), -1)) {
-                            session.kv_tokens.resize(trim_pos);
-                        } else {
-                            session.context->clear_kv();
-                            session.kv_tokens.clear();
-                        }
-                    }
-                    reused_tokens = session.kv_tokens.size();
-                    decode_pos = static_cast<int32_t>(session.kv_tokens.size());
-                    tokens_to_decode.assign(tokens.begin() + session.kv_tokens.size(), tokens.end());
-                } else if (!messages.empty() || anchor_turn > 0) {
-                    // Pada chat messages / anchor_turn, pangkas KV ke common prefix
-                    // agar tidak menduplikasi riwayat percakapan di KV cache.
-                    size_t keep_len = common_len;
-                    if (keep_len == tokens.size() && keep_len > 0) {
-                        --keep_len;
-                    }
-                    if (keep_len > 0 && llama_memory_seq_rm(
-                            llama_get_memory(session.context->raw_ctx()), 0,
-                            static_cast<llama_pos>(keep_len), -1)) {
-                        session.kv_tokens.resize(keep_len);
-                    } else {
-                        session.context->clear_kv();
-                        session.kv_tokens.clear();
-                    }
-                    reused_tokens = session.kv_tokens.size();
-                    decode_pos = static_cast<int32_t>(session.kv_tokens.size());
-                    tokens_to_decode.assign(tokens.begin() + session.kv_tokens.size(), tokens.end());
-                } else {
-                    // Plain prompt continuation (reset_generate=false, tanpa chat messages)
-                    reused_tokens = session.kv_tokens.size();
-                    decode_pos = static_cast<int32_t>(session.kv_tokens.size());
-                    tokens_to_decode = tokens;
-                }
-            } else {
-                reused_tokens = 0;
-                decode_pos = 0;
-                tokens_to_decode = tokens;
-            }
-        }
-
-        if (session.kv_tokens.size() + tokens_to_decode.size() >= session.config.context.n_ctx) {
-            result.finish_reason = FinishReason::ContextLimit;
-            return Result<GenerationResult>::error(OperationStatus::ErrorTokenLimit,
-                "Prompt melebihi batas n_ctx context");
-        }
-
-        if (is_aborted()) {
-            result.finish_reason = FinishReason::Cancelled;
-            result.success = true;
-            return Result<GenerationResult>::success(std::move(result));
-        }
-
-        const auto prefill_start = Clock::now();
-        // Menggunakan chunked prefill aman dari ExecutionContext::decode_tokens
-        if (!tokens_to_decode.empty()) {
-            const bool decoded = session.context->decode_tokens(
-                tokens_to_decode, decode_pos,
-                request.abort_signal ? request.abort_signal.get() : nullptr,
-                runtime_abort);
-            if (!decoded) {
-                session.context->clear_kv();
-                session.kv_tokens.clear();
-                if (is_aborted()) {
-                    result.finish_reason = FinishReason::Cancelled;
-                    result.success = true;
-                    return Result<GenerationResult>::success(std::move(result));
-                }
-                return Result<GenerationResult>::error(OperationStatus::ErrorInternal, "Gagal decode prompt");
-            }
-        }
-        const double prefill_ms = std::chrono::duration<double, std::milli>(Clock::now() - prefill_start).count();
-        const double prompt_time_ms = std::chrono::duration<double, std::milli>(
-            Clock::now() - prompt_stage_start).count();
-        session.kv_tokens.insert(session.kv_tokens.end(), tokens_to_decode.begin(), tokens_to_decode.end());
-
-        // Persist hanya bila prefix cache belum ada/belum cocok dari load_persistent
-        if (session.config.persistent_cache && !persistent_cache_hit) {
-            std::vector<uint8_t> full_state;
-            if (!session.context->save_state(full_state)) {
-                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
-                    "Failed to snapshot generation state for persistent cache");
-            }
-            bool trimmed = true;
-            if (session.kv_tokens.size() > anchor_token_pos) {
-                trimmed = llama_memory_seq_rm(llama_get_memory(session.context->raw_ctx()), 0,
-                    static_cast<llama_pos>(anchor_token_pos), -1);
-            }
-            std::vector<uint8_t> prefix_state;
-            const bool prefix_saved = trimmed && session.context->save_state(prefix_state);
-            const bool full_state_restored = session.context->restore_state(full_state);
-            if (!trimmed || !prefix_saved || !full_state_restored) {
-                session.context->clear_kv();
-                session.kv_tokens.clear();
-                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
-                    "Failed to snapshot stable prefix for persistent cache");
-            }
-            PersistentCacheEntry entry;
-            entry.tokens.assign(tokens.begin(), tokens.begin() + anchor_token_pos);
-            entry.state = std::move(prefix_state);
-            PersistentCacheMetadata metadata;
-            metadata.session_id = session.session_id;
-            metadata.model_path = session.model->path();
-            metadata.system_prompt = session.config.system_prompt;
-            metadata.chat_template = session.config.chat_template;
-            metadata.thinking_mode = session.config.thinking_mode;
-            metadata.reasoning_format = session.config.reasoning_format;
-            metadata.model_size = std::filesystem::file_size(session.model->path());
-            metadata.model_mtime = utils::file_mtime(session.model->path());
-            metadata.context_size = session.config.context.n_ctx;
-            metadata.type_k = session.config.context.type_k;
-            metadata.type_v = session.config.context.type_v;
-            metadata.flash_attn = session.config.context.flash_attn;
-            metadata.anchor_turn = anchor_turn;
-
-            const std::string session_cache_file = utils::make_session_cache_file(
-                engine_cfg.session_cache_path, session.model->path(), session.session_id);
-            PromptCacheManager::instance().save_persistent(session_cache_file, metadata, entry);
-        }
-
-        sampler->accept_prompt(session.kv_tokens);
-
-        // 7. Inisialisasi Loop Generasi & Stream Buffer
-        std::string raw_output;
-        std::string reasoning_accumulated;
-        int32_t generated_tokens_count = 0;
-        int32_t pos = static_cast<int32_t>(session.kv_tokens.size());
-
-        auto content_emitter = [&](const std::string& piece) {
-            if (stream && request.on_token) request.on_token(piece);
-        };
-        StreamBuffer stream_buffer(request.stop_strings, content_emitter);
-
-        auto emit_content = [&](const std::string& seg) -> bool {
-            std::string matched_stop;
-            if (stream_buffer.process_piece(seg, raw_output, matched_stop)) {
-                result.finish_reason = FinishReason::StopString;
-                result.matched_stop_string = matched_stop;
-                return true;
-            }
-            return false;
-        };
-
-        auto emit_reasoning = [&](const std::string& seg) -> bool {
-            reasoning_accumulated += seg;
-            if (stream && request.on_reasoning) request.on_reasoning(seg);
-            if (!request.strip_thinking) return emit_content(seg);
-            return false;
-        };
-
-        // Deteksi apakah chat template / prompt sudah membuka <think> di akhir prompt
-        auto ends_with_open_think = [](const std::string& text) -> bool {
-            size_t end = text.size();
-            while (end > 0 && (text[end - 1] == ' ' || text[end - 1] == '\n' ||
-                               text[end - 1] == '\r' || text[end - 1] == '\t')) {
-                --end;
-            }
-            if (end < kThinkOpen.size()) return false;
-            return text.compare(end - kThinkOpen.size(), kThinkOpen.size(), kThinkOpen) == 0;
-        };
-
-        // Stateful tag buffer untuk menangani token boundary pada <think> dan </think>
-        std::string tag_buf;
-        bool in_thinking = false;
-        if (session.config.thinking_mode != "disabled" ||
-            request.continue_final_message == "reasoning") {
-            if (ends_with_open_think(prompt_text)) {
-                in_thinking = true;
-            } else if (!messages.empty() && messages.back().role == "assistant" &&
-                       request.continue_final_message != "none" &&
-                       messages.back().content.empty() &&
-                       !messages.back().reasoning_content.empty()) {
-                const size_t last_open = prompt_text.rfind(kThinkOpen);
-                const size_t last_close = prompt_text.rfind(kThinkClose);
-                if (last_open != std::string::npos &&
-                    (last_close == std::string::npos || last_close < last_open)) {
-                    in_thinking = true;
-                }
-            }
-        }
-
-        auto process_piece = [&](const std::string& piece) -> bool {
-            tag_buf += piece;
-
-            while (!tag_buf.empty()) {
-                if (!in_thinking) {
-                    const size_t tag_pos = tag_buf.find(kThinkOpen);
-                    if (tag_pos != std::string::npos) {
-                        if (tag_pos > 0) {
-                            if (emit_content(tag_buf.substr(0, tag_pos))) return true;
-                        }
-                        in_thinking = true;
-                        if (!request.strip_thinking) {
-                            if (emit_content(kThinkOpen)) return true;
-                        }
-                        tag_buf.erase(0, tag_pos + kThinkOpen.size());
-                        continue;
-                    }
-
-                    size_t hold_len = 0;
-                    const size_t max_check = std::min(tag_buf.size(), kThinkOpen.size() - 1);
-                    for (size_t len = max_check; len >= 1; --len) {
-                        if (tag_buf.compare(tag_buf.size() - len, len, kThinkOpen, 0, len) == 0) {
-                            hold_len = len;
-                            break;
-                        }
-                    }
-
-                    if (tag_buf.size() > hold_len) {
-                        const size_t emit_len = tag_buf.size() - hold_len;
-                        if (emit_content(tag_buf.substr(0, emit_len))) return true;
-                        tag_buf.erase(0, emit_len);
-                    }
-                    break;
-                } else {
-                    const size_t tag_pos = tag_buf.find(kThinkClose);
-                    if (tag_pos != std::string::npos) {
-                        if (tag_pos > 0) {
-                            if (emit_reasoning(tag_buf.substr(0, tag_pos))) return true;
-                        }
-                        in_thinking = false;
-                        if (!request.strip_thinking) {
-                            if (emit_content(kThinkClose)) return true;
-                        }
-                        tag_buf.erase(0, tag_pos + kThinkClose.size());
-                        continue;
-                    }
-
-                    size_t hold_len = 0;
-                    const size_t max_check = std::min(tag_buf.size(), kThinkClose.size() - 1);
-                    for (size_t len = max_check; len >= 1; --len) {
-                        if (tag_buf.compare(tag_buf.size() - len, len, kThinkClose, 0, len) == 0) {
-                            hold_len = len;
-                            break;
-                        }
-                    }
-
-                    if (tag_buf.size() > hold_len) {
-                        const size_t emit_len = tag_buf.size() - hold_len;
-                        if (emit_reasoning(tag_buf.substr(0, emit_len))) return true;
-                        tag_buf.erase(0, emit_len);
-                    }
-                    break;
-                }
-            }
-            return false;
-        };
-
-        const auto generation_start = Clock::now();
-        Clock::time_point first_token_time;
-        bool first_token_recorded = false;
-
-        result.finish_reason = FinishReason::Length; // Default jika mencapai max_tokens
-
-        int32_t last_token = -1;
-        int32_t repeat_streak = 0;
-        const int32_t max_repeat = session.config.generation.max_token_repeat_streak;
-
-        for (int i = 0; i < request.max_tokens; ++i) {
-            // A. Cek Pembatalan (Abort Signal)
-            if (is_aborted()) {
-                result.finish_reason = FinishReason::Cancelled;
-                break;
-            }
-
-            // B. Cek Batas Context
-            if (session.kv_tokens.size() >= session.config.context.n_ctx) {
-                result.finish_reason = FinishReason::ContextLimit;
-                break;
-            }
-
-            // C. Sampling Token
-            int32_t t = sampler->sample(session.context->raw_ctx());
-            if (t < 0) {
-                return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
-                    "Sampler gagal menghasilkan token valid");
-            }
-
-            // D. Cek End of Generation (EOS)
-            if (tok.is_eog(t)) {
-                result.finish_reason = FinishReason::EOG;
-                break;
-            }
-
-            if (!first_token_recorded) {
-                first_token_time = Clock::now();
-                first_token_recorded = true;
-            }
-
-            // E. Cek Repetition Streak Limit
-            if (max_repeat > 0) {
-                if (t == last_token) {
-                    if (++repeat_streak >= max_repeat) {
-                        result.finish_reason = FinishReason::EOG; // Stop degenerasi berulang
-                        break;
-                    }
-                } else {
-                    last_token = t;
-                    repeat_streak = 1;
-                }
-            }
-
-            ++generated_tokens_count;
-            result.generated_tokens.push_back(t);
-
-            std::string piece = tok.token_to_piece(t);
-
-            // F. Filter Thinking Mode + G. Stop-String Buffer
-            if (process_piece(piece)) break;
-
-            // H. Decode Token ke KV Context
-            if (!session.context->decode_tokens({t}, pos)) {
-                session.context->clear_kv();
-                session.kv_tokens.clear();
-                return Result<GenerationResult>::error(OperationStatus::ErrorInternal, "Gagal decode token generasi");
-            }
-            session.kv_tokens.push_back(t);
-            ++pos;
-        }
-
-        // Flush sisa buffer tag yang belum terproses saat loop selesai
-        if (!tag_buf.empty() && result.finish_reason != FinishReason::StopString) {
-            if (in_thinking) {
-                emit_reasoning(tag_buf);
-            } else {
-                emit_content(tag_buf);
-            }
-            tag_buf.clear();
-        }
-
-        if (result.finish_reason != FinishReason::StopString) {
-            stream_buffer.flush_remaining();
-        }
-
-        const double generation_ms = std::chrono::duration<double, std::milli>(
-            Clock::now() - generation_start).count();
-
-        // 8. Finalisasi Teks Output & Reasoning
-        result.text = std::move(raw_output);
-        result.reasoning_text = std::move(reasoning_accumulated);
-
-        // Fallback cleaning bila strip_thinking aktif dan tag masih tersisa.
-        if (request.strip_thinking && !result.text.empty()) {
-            const size_t start_think = result.text.find(kThinkOpen);
-            const size_t end_think = result.text.find(kThinkClose, start_think == std::string::npos ? 0 : start_think);
-            if (start_think != std::string::npos && end_think != std::string::npos) {
-                result.text.erase(start_think, (end_think + kThinkClose.size()) - start_think);
-            }
-        }
-
-        // 9. Metrik Transparansi Lengkap
-        if (collect_metrics) {
-            result.metrics.prompt_tokens = static_cast<int32_t>(tokens.size());
-            result.metrics.prompt_time_ms = prompt_time_ms;
-            result.metrics.prefill_tps = prefill_ms > 0.0 ?
-                tokens_to_decode.size() * 1000.0 / prefill_ms : 0.0;
-            result.metrics.gen_tokens = generated_tokens_count;
-            result.metrics.gen_time_ms = generation_ms;
-            result.metrics.generation_tps = generation_ms > 0.0 ?
-                generated_tokens_count * 1000.0 / generation_ms : 0.0;
-            result.metrics.ttft_ms = first_token_recorded ?
-                std::chrono::duration<double, std::milli>(first_token_time - prompt_stage_start).count() : 0.0;
-            result.metrics.total_time_ms = std::chrono::duration<double, std::milli>(
-                Clock::now() - total_start).count();
-            result.metrics.cache_hit = reused_tokens > 0;
-            result.metrics.reused_tokens = reused_tokens;
-            result.metrics.reuse_time_ms = cache_lookup_ms;
-            result.metrics.reuse_tps = cache_lookup_ms > 0.0 ?
-                persistent_reused_tokens * 1000.0 / cache_lookup_ms : 0.0;
-            result.metrics.context_size = session.config.context.n_ctx;
-            result.metrics.context_usage_percent = session.config.context.n_ctx == 0 ? 0.0 :
-                100.0 * static_cast<double>(session.kv_tokens.size()) / session.config.context.n_ctx;
-        }
-
-        result.success = true;
-        return Result<GenerationResult>::success(std::move(result));
-    } catch (const std::exception& e) {
-        return Result<GenerationResult>::error(OperationStatus::ErrorInternal, std::string("Generate failed: ") + e.what());
-    }
-}
-
-} // namespace simulacrum::engine
-```
-
-## File: modules/runtime-engine/src/generation/generation_pipeline.hpp
-```
-#pragma once
-
-#include "runtime-engine/runtime_status.hpp"
 #include "runtime-engine/generation_request.hpp"
 #include "runtime-engine/generation_result.hpp"
-#include "runtime-engine/engine_config.hpp"
-#include "generation/session_manager.hpp"
+#include "runtime-engine/runtime_config.hpp"
+#include "runtime-engine/runtime_status.hpp"
+#include "runtime-engine/stt_types.hpp"
+#include "runtime-engine/tts_types.hpp"
 
 #include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace simulacrum::engine {
 
-class GenerationPipeline {
+enum class ModelModality { Llm, Embedding, Stt, Tts };
+
+inline const char* modality_name(ModelModality m) {
+    switch (m) {
+        case ModelModality::Llm:       return "llm";
+        case ModelModality::Embedding: return "embedding";
+        case ModelModality::Stt:       return "stt";
+        case ModelModality::Tts:       return "tts";
+    }
+    return "unknown";
+}
+
+struct BackendCapabilities {
+    bool llm = false;
+    bool embedding = false;
+    bool stt = false;
+    bool tts = false;
+
+    bool supports(ModelModality m) const {
+        switch (m) {
+            case ModelModality::Llm:       return llm;
+            case ModelModality::Embedding: return embedding;
+            case ModelModality::Stt:       return stt;
+            case ModelModality::Tts:       return tts;
+        }
+        return false;
+    }
+};
+
+struct ResidentModelInfo {
+    std::string                           model_key;
+    ModelModality                         modality = ModelModality::Llm;
+    bool                                  in_use = false;
+    std::chrono::steady_clock::time_point last_used{};
+    size_t                                estimated_ram_bytes = 0;
+};
+
+// Di definisi bersama agar provider dan pipeline memakai tipe yang sama.
+struct MultiSeqSlotInput {
+    size_t                   input_index = 0;
+    LlmConfig                item_config;
+    const GenerationRequest* request = nullptr;
+};
+
+// ================= CAPABILITY INTERFACES =================
+
+class ILlmBackend {
 public:
-    static Result<GenerationResult> execute(
-        GenerationSession& session,
+    virtual ~ILlmBackend() = default;
+
+    virtual Result<GenerationResult> generate(
         const std::string& config_path,
+        const std::string& session_id,
         const GenerationRequest& request,
         const EngineConfig& engine_cfg,
         bool stream,
         bool collect_metrics,
-        const std::atomic<bool>* runtime_abort = nullptr
-    );
+        const std::atomic<bool>* runtime_abort) = 0;
 
-    static std::string apply_chat_template(
-        const GenerationSession& session,
-        const std::vector<GenerationRequest::ChatMessage>& messages,
-        const GenerationRequest& request,
-        bool add_assistant
-    );
-
-    // Dipakai continuous batching: tiap slot bisa punya chat_template / thinking /
-    // reasoning_format sendiri walau berbagi satu ExecutionContext.
-    static std::string apply_chat_template(
-        const std::shared_ptr<Model>& model,
+    virtual Result<GenerationResult> generate(
         const LlmConfig& config,
-        const std::vector<GenerationRequest::ChatMessage>& messages,
+        const std::string& session_id,
         const GenerationRequest& request,
-        bool add_assistant
-    );
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/generation/session_manager.cpp
-```
-#include "generation/session_manager.hpp"
-
-#include <cmath>
-#include <filesystem>
-#include <system_error>
-
-namespace simulacrum::engine {
-
-namespace {
-
-ModelConfig to_agent_model(const LlmConfig::Model& m, const EngineConfig& runtime) {
-    ModelConfig cfg;
-    cfg.model_path      = m.path;
-    cfg.n_gpu_layers    = 0;
-    cfg.check_tensors   = m.check_tensors;
-    cfg.vocab_only      = m.vocab_only;
-    cfg.use_extra_bufts = m.use_extra_bufts;
-    cfg.no_host         = m.no_host;
-    cfg.no_alloc        = m.no_alloc;
-    cfg.load_mtp        = m.load_mtp;
-    cfg.load_mode       = runtime.load_mode;
-    cfg.lazy_mode       = runtime.lazy_mode;
-    return cfg;
-}
-
-ContextConfig to_agent_context(const LlmConfig::Context& c) {
-    ContextConfig cfg;
-    cfg.n_ctx           = c.n_ctx;
-    cfg.n_batch         = c.n_batch;
-    cfg.n_ubatch        = c.n_ubatch;
-    cfg.n_threads       = c.n_threads;
-    cfg.n_threads_batch = c.n_threads_batch;
-    cfg.embeddings      = c.embeddings;
-    cfg.offload_kqv     = c.offload_kqv;
-    cfg.op_offload      = c.op_offload;
-    cfg.swa_full        = c.swa_full;
-    cfg.kv_unified      = c.kv_unified;
-    cfg.no_perf         = c.no_perf;
-    cfg.n_seq_max       = c.n_seq_max;
-    cfg.n_rs_seq        = c.n_rs_seq;
-    cfg.flash_attn      = c.flash_attn;
-    cfg.pooling         = c.pooling;
-    cfg.type_k          = c.type_k < 0 ? "" : std::to_string(c.type_k);
-    cfg.type_v          = c.type_v < 0 ? "" : std::to_string(c.type_v);
-    cfg.ctx_type        = c.ctx_type;
-    cfg.rope_scaling_type = c.rope_scaling_type;
-    cfg.attention_type  = c.attention_type;
-    cfg.rope_freq_base  = c.rope_freq_base;
-    cfg.rope_freq_scale = c.rope_freq_scale;
-    cfg.yarn_ext_factor = c.yarn_ext_factor;
-    cfg.yarn_attn_factor= c.yarn_attn_factor;
-    cfg.yarn_beta_fast  = c.yarn_beta_fast;
-    cfg.yarn_beta_slow  = c.yarn_beta_slow;
-    cfg.yarn_orig_ctx   = c.yarn_orig_ctx;
-    cfg.defrag_thold    = c.defrag_thold;
-    cfg.moe_cache_size  = c.moe_cache_size;
-    return cfg;
-}
-
-bool same_model_and_context(const LlmConfig& a, const LlmConfig& b) {
-    const auto& am = a.model;
-    const auto& bm = b.model;
-    const auto& ac = a.context;
-    const auto& bc = b.context;
-    return am.path == bm.path && am.check_tensors == bm.check_tensors &&
-        am.use_extra_bufts == bm.use_extra_bufts && am.vocab_only == bm.vocab_only &&
-        am.no_host == bm.no_host && am.no_alloc == bm.no_alloc && am.load_mtp == bm.load_mtp &&
-        ac.n_ctx == bc.n_ctx && ac.n_batch == bc.n_batch && ac.n_ubatch == bc.n_ubatch &&
-        ac.n_threads == bc.n_threads && ac.n_threads_batch == bc.n_threads_batch &&
-        ac.embeddings == bc.embeddings && ac.offload_kqv == bc.offload_kqv &&
-        ac.op_offload == bc.op_offload && ac.swa_full == bc.swa_full &&
-        ac.kv_unified == bc.kv_unified && ac.no_perf == bc.no_perf &&
-        ac.flash_attn == bc.flash_attn &&
-        ac.pooling == bc.pooling && ac.type_k == bc.type_k && ac.type_v == bc.type_v &&
-        ac.ctx_type == bc.ctx_type && ac.rope_scaling_type == bc.rope_scaling_type &&
-        ac.attention_type == bc.attention_type && ac.rope_freq_base == bc.rope_freq_base &&
-        ac.rope_freq_scale == bc.rope_freq_scale && ac.yarn_ext_factor == bc.yarn_ext_factor &&
-        ac.yarn_attn_factor == bc.yarn_attn_factor && ac.yarn_beta_fast == bc.yarn_beta_fast &&
-        ac.yarn_beta_slow == bc.yarn_beta_slow && ac.yarn_orig_ctx == bc.yarn_orig_ctx &&
-        ac.defrag_thold == bc.defrag_thold && ac.n_seq_max == bc.n_seq_max &&
-        ac.n_rs_seq == bc.n_rs_seq && ac.moe_cache_size == bc.moe_cache_size;
-}
-
-std::string make_dynamic_session_key(const LlmConfig& cfg, const std::string& session_id) {
-    return cfg.model.path + "::" + session_id;
-}
-
-} // anonymous namespace
-
-std::shared_ptr<GenerationSession> GenerationSessionManager::get_or_create(
-    const std::string& config_path,
-    const std::string& session_id,
-    const EngineConfig& engine_cfg) {
-
-    std::shared_ptr<GenerationSession> session;
-    const std::string key = utils::make_session_key(config_path, session_id);
-
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        evict_expired_locked(engine_cfg);
-        auto it = sessions_.find(key);
-        bool is_new = (it == sessions_.end());
-        if (!is_new) {
-            session = it->second;
-        } else {
-            evict_lru_if_needed_locked(engine_cfg);
-            session = std::make_shared<GenerationSession>();
-            sessions_[key] = session;
-        }
-        record_access_locked(key, is_new, engine_cfg);
-    }
-
-    // Lakukan inisialisasi/reload dengan mengunci session mutex, bukan registry mutex
-    std::lock_guard<std::mutex> s_lock(session->mutex);
-    if (!session->valid()) {
-        load_session(config_path, session_id, *session, engine_cfg);
-    } else if (session->config_changed()) {
-        try {
-            auto updated = load_llm_config(config_path);
-            if (same_model_and_context(session->config, updated)) {
-                session->config = std::move(updated);
-                session->config_mtime = utils::file_mtime(config_path);
-                session->config_fingerprint = utils::file_fingerprint(config_path);
-                session->load_status = OperationStatus::Success;
-                session->load_error.clear();
-            } else {
-                load_session(config_path, session_id, *session, engine_cfg);
-            }
-        } catch (const std::exception& e) {
-            session->load_status = OperationStatus::ErrorInvalidConfig;
-            session->load_error = e.what();
-        }
-    }
-
-    session->last_used = std::chrono::steady_clock::now();
-    return session;
-}
-
-std::shared_ptr<GenerationSession> GenerationSessionManager::get_or_create(
-    const LlmConfig& config,
-    const std::string& session_id,
-    const EngineConfig& engine_cfg) {
-
-    std::shared_ptr<GenerationSession> session;
-    const std::string key = make_dynamic_session_key(config, session_id);
-
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        evict_expired_locked(engine_cfg);
-        auto it = sessions_.find(key);
-        bool is_new = (it == sessions_.end());
-        if (!is_new) {
-            session = it->second;
-        } else {
-            evict_lru_if_needed_locked(engine_cfg);
-            session = std::make_shared<GenerationSession>();
-            sessions_[key] = session;
-        }
-        record_access_locked(key, is_new, engine_cfg);
-    }
-
-    std::lock_guard<std::mutex> s_lock(session->mutex);
-    if (!session->valid()) {
-        load_session_from_struct(config, session_id, *session, engine_cfg);
-    } else if (!same_model_and_context(session->config, config)) {
-        // Parameter berat (model/context) berubah: recreate context & KV.
-        load_session_from_struct(config, session_id, *session, engine_cfg);
-    } else {
-        // Parameter ringan (sampler, prompt, template): timpa config saja,
-        // model dan KV-cache tetap utuh.
-        session->config = config;
-        session->session_id = session_id;
-        session->load_status = OperationStatus::Success;
-        session->load_error.clear();
-    }
-
-    session->last_used = std::chrono::steady_clock::now();
-    return session;
-}
-
-void GenerationSessionManager::load_session(const std::string& config_path,
-                                            const std::string& session_id,
-                                            GenerationSession& session,
-                                            const EngineConfig& engine_cfg) {
-    session.context.reset();
-    session.model.reset();
-    session.kv_tokens.clear();
-    session.load_status = OperationStatus::ErrorInvalidConfig;
-    session.load_error.clear();
-
-    try {
-        session.config = load_llm_config(config_path);
-        session.config_path = config_path;
-        session.session_id = session_id;
-        session.config_mtime = utils::file_mtime(config_path);
-        session.config_fingerprint = utils::file_fingerprint(config_path);
-
-        auto model_cfg = to_agent_model(session.config.model, engine_cfg);
-        std::error_code path_error;
-        if (!std::filesystem::is_regular_file(model_cfg.model_path, path_error)) {
-            session.load_status = OperationStatus::ErrorModelNotFound;
-            session.load_error = "Model file is missing or is not a regular file: " + model_cfg.model_path;
-            return;
-        }
-
-        session.model = ModelManager::acquire(model_cfg);
-        if (!session.model) {
-            session.load_status = OperationStatus::ErrorModelLoadFailed;
-            session.load_error = "llama.cpp failed to load model: " + model_cfg.model_path;
-            return;
-        }
-
-        auto ctx_cfg = to_agent_context(session.config.context);
-        session.context = std::make_unique<ExecutionContext>(session.model, ctx_cfg, SamplerConfig{}, GenerationConfig{});
-        if (!session.context->raw_ctx()) {
-            session.load_status = OperationStatus::ErrorContextCreateFailed;
-            session.load_error = "Failed to create inference context for model: " + model_cfg.model_path;
-            session.context.reset();
-            return;
-        }
-
-        session.load_status = OperationStatus::Success;
-    } catch (const std::exception& e) {
-        session.load_error = e.what();
-        session.context.reset();
-        session.model.reset();
-    }
-}
-
-void GenerationSessionManager::load_session_from_struct(
-    const LlmConfig& config,
-    const std::string& session_id,
-    GenerationSession& session,
-    const EngineConfig& engine_cfg) {
-
-    session.context.reset();
-    session.model.reset();
-    session.kv_tokens.clear();
-    session.load_status = OperationStatus::ErrorInvalidConfig;
-    session.load_error.clear();
-
-    session.config = config;
-    session.session_id = session_id;
-    session.config_path = config.model.path;
-    session.config_mtime = -1;
-    session.config_fingerprint = 0;
-
-    try {
-        if (config.model.path.empty()) {
-            session.load_status = OperationStatus::ErrorInvalidConfig;
-            session.load_error = "required config field 'model.path' is missing or empty";
-            return;
-        }
-        if (config.thinking_mode != "auto" && config.thinking_mode != "enabled" &&
-            config.thinking_mode != "disabled") {
-            session.load_status = OperationStatus::ErrorInvalidConfig;
-            session.load_error = "config field 'thinking_mode' must be 'auto', 'enabled', or 'disabled'";
-            return;
-        }
-        if (config.reasoning_format != "none" && config.reasoning_format != "auto" &&
-            config.reasoning_format != "deepseek" && config.reasoning_format != "deepseek-legacy") {
-            session.load_status = OperationStatus::ErrorInvalidConfig;
-            session.load_error = "config field 'reasoning_format' must be 'none', 'auto', 'deepseek', or 'deepseek-legacy'";
-            return;
-        }
-        if (config.context.n_ctx == 0 || config.context.n_batch == 0 || config.context.n_seq_max == 0) {
-            session.load_status = OperationStatus::ErrorInvalidConfig;
-            session.load_error = "context.n_ctx, n_batch, and n_seq_max must be greater than zero";
-            return;
-        }
-        const auto& sc = config.sampler;
-        if ((sc.mode != "standard" && sc.mode != "greedy" && sc.mode != "mirostat_v2" && sc.mode != "dry") ||
-            !std::isfinite(sc.temperature) || !std::isfinite(sc.top_p) || !std::isfinite(sc.min_p) ||
-            !std::isfinite(sc.banned_token_bias) || sc.banned_token_bias >= 0.0f ||
-            ((sc.mode == "standard" || sc.mode == "dry") &&
-                (sc.top_k < 1 || sc.top_p <= 0.0f || sc.top_p > 1.0f || sc.min_p < 0.0f || sc.min_p > 1.0f)) ||
-            (sc.mode == "standard" && sc.temperature <= 0.0f)) {
-            session.load_status = OperationStatus::ErrorInvalidConfig;
-            session.load_error = "one or more sampler parameters are outside their valid range";
-            return;
-        }
-        auto model_cfg = to_agent_model(config.model, engine_cfg);
-        std::error_code path_error;
-        if (!std::filesystem::is_regular_file(model_cfg.model_path, path_error)) {
-            session.load_status = OperationStatus::ErrorModelNotFound;
-            session.load_error = "Model file is missing or is not a regular file: " + model_cfg.model_path;
-            return;
-        }
-
-        session.model = ModelManager::acquire(model_cfg);
-        if (!session.model) {
-            session.load_status = OperationStatus::ErrorModelLoadFailed;
-            session.load_error = "llama.cpp failed to load model: " + model_cfg.model_path;
-            return;
-        }
-
-        auto ctx_cfg = to_agent_context(config.context);
-        session.context = std::make_unique<ExecutionContext>(session.model, ctx_cfg, SamplerConfig{}, GenerationConfig{});
-        if (!session.context->raw_ctx()) {
-            session.load_status = OperationStatus::ErrorContextCreateFailed;
-            session.load_error = "Failed to create inference context for model: " + model_cfg.model_path;
-            session.context.reset();
-            return;
-        }
-
-        session.load_status = OperationStatus::Success;
-    } catch (const std::exception& e) {
-        session.load_error = e.what();
-        session.context.reset();
-        session.model.reset();
-    }
-}
-
-void GenerationSessionManager::touch_lru_locked(const std::string& key) {
-    auto it = lru_map_.find(key);
-    if (it != lru_map_.end()) lru_list_.erase(it->second);
-    lru_list_.push_front(key);
-    lru_map_[key] = lru_list_.begin();
-}
-
-void GenerationSessionManager::record_access_locked(const std::string& key,
-                                                    bool is_new,
-                                                    const EngineConfig& engine_cfg) {
-    if (engine_cfg.session.eviction == SessionConfig::EvictionPolicy::FIFO && !is_new) {
-        // FIFO hanya mencatat urutan saat pertama kali masuk, tidak dipindahkan saat diakses ulang
-        return;
-    }
-    touch_lru_locked(key);
-}
-
-void GenerationSessionManager::evict_expired_locked(const EngineConfig& engine_cfg) {
-    if (engine_cfg.session.idle_timeout_sec == 0) return;
-    const auto now = std::chrono::steady_clock::now();
-    const auto timeout = std::chrono::seconds(engine_cfg.session.idle_timeout_sec);
-
-    for (auto it = sessions_.begin(); it != sessions_.end();) {
-        auto& sess = it->second;
-        if (sess && !sess->is_in_use() && sess.use_count() <= 1 &&
-            (now - sess->last_used) >= timeout) {
-            auto lru_it = lru_map_.find(it->first);
-            if (lru_it != lru_map_.end()) {
-                lru_list_.erase(lru_it->second);
-                lru_map_.erase(lru_it);
-            }
-            it = sessions_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-}
-
-void GenerationSessionManager::evict_lru_if_needed_locked(const EngineConfig& engine_cfg) {
-    if (engine_cfg.session.eviction == SessionConfig::EvictionPolicy::None) {
-        return;
-    }
-    size_t max_sessions = engine_cfg.session.max_active_sessions;
-    if (max_sessions == 0) max_sessions = 3;
-
-    while (sessions_.size() >= max_sessions) {
-        // Cari kandidat korban dari urutan terbelakang (paling lama tidak dipakai)
-        auto victim_it = lru_list_.end();
-        for (auto it = lru_list_.end(); it != lru_list_.begin();) {
-            --it;
-            const std::string& key = *it;
-            auto sit = sessions_.find(key);
-            if (sit != sessions_.end()) {
-                // Sesi AMAN dieviksi HANYA jika tidak ada thread lain yang sedang menggunakannya:
-                // 1. active_users == 0 (tidak ada loop inferensi yang memegang sesi)
-                // 2. use_count <= 1 (hanya map registry yang menyimpan referensi pointer)
-                if (!sit->second->is_in_use() && sit->second.use_count() <= 1) {
-                    victim_it = it;
-                    break;
-                }
-            }
-        }
-
-        // Jika semua sesi di memori sedang aktif digunakan, hentikan eviksi
-        if (victim_it == lru_list_.end()) {
-            break;
-        }
-
-        std::string victim_key = *victim_it;
-        lru_list_.erase(victim_it);
-        lru_map_.erase(victim_key);
-        sessions_.erase(victim_key);
-    }
-}
-
-void GenerationSessionManager::reset_session(const std::string& config_path, const std::string& session_id) {
-    std::shared_ptr<GenerationSession> session;
-    const std::string key = utils::make_session_key(config_path, session_id);
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        auto it = sessions_.find(key);
-        if (it != sessions_.end()) session = it->second;
-    }
-    if (session) {
-        std::lock_guard<std::mutex> lock(session->mutex);
-        if (session->context) {
-            session->context->clear_kv();
-            session->kv_tokens.clear();
-        }
-    }
-}
-
-void GenerationSessionManager::reset_session(const std::string& session_id) {
-    std::vector<std::shared_ptr<GenerationSession>> targets;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        for (auto& kv : sessions_) {
-            if (kv.second && kv.second->session_id == session_id) {
-                targets.push_back(kv.second);
-            }
-        }
-    }
-    for (auto& session : targets) {
-        std::lock_guard<std::mutex> lock(session->mutex);
-        if (session->context) {
-            session->context->clear_kv();
-            session->kv_tokens.clear();
-        }
-    }
-}
-
-void GenerationSessionManager::reset_all_sessions(const std::string& config_path) {
-    std::vector<std::shared_ptr<GenerationSession>> targets;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        for (auto& kv : sessions_) {
-            if (kv.second && kv.second->config_path == config_path) {
-                targets.push_back(kv.second);
-            }
-        }
-    }
-    for (auto& session : targets) {
-        std::lock_guard<std::mutex> lock(session->mutex);
-        if (session->context) {
-            session->context->clear_kv();
-            session->kv_tokens.clear();
-        }
-    }
-}
-
-void GenerationSessionManager::evict_idle_models_except(
-    const std::unordered_set<std::string>& keep_model_keys,
-    size_t max_idle_other_models) {
-
-    std::vector<std::shared_ptr<GenerationSession>> evicted_sessions;
-
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-
-        std::unordered_set<std::string> busy_models;
-        for (const auto& kv : sessions_) {
-            const auto& sess = kv.second;
-            if (!sess || !sess->model) continue;
-            const std::string mkey = utils::canonical_model_key(sess->model->path());
-            if (sess->is_in_use() || sess.use_count() > 1) busy_models.insert(mkey);
-        }
-
-        // lru_list_: terbaru di depan, paling lama dipakai di ekor.
-        std::vector<std::string> idle_other_models_mru;
-        std::unordered_set<std::string> seen_models;
-        for (const auto& skey : lru_list_) {
-            auto sit = sessions_.find(skey);
-            if (sit == sessions_.end() || !sit->second || !sit->second->model) continue;
-            const std::string mkey = utils::canonical_model_key(sit->second->model->path());
-            if (keep_model_keys.count(mkey) || busy_models.count(mkey)) continue;
-            if (seen_models.insert(mkey).second) idle_other_models_mru.push_back(mkey);
-        }
-
-        if (idle_other_models_mru.size() <= max_idle_other_models) return;
-
-        std::unordered_set<std::string> models_to_evict;
-        for (size_t i = max_idle_other_models; i < idle_other_models_mru.size(); ++i) {
-            models_to_evict.insert(idle_other_models_mru[i]);
-        }
-
-        for (auto it = sessions_.begin(); it != sessions_.end();) {
-            auto& sess = it->second;
-            if (sess && sess->model && !sess->is_in_use() && sess.use_count() <= 1) {
-                const std::string mkey = utils::canonical_model_key(sess->model->path());
-                if (models_to_evict.count(mkey)) {
-                    auto lru_it = lru_map_.find(it->first);
-                    if (lru_it != lru_map_.end()) {
-                        lru_list_.erase(lru_it->second);
-                        lru_map_.erase(lru_it);
-                    }
-                    evicted_sessions.push_back(std::move(sess));
-                    it = sessions_.erase(it);
-                    continue;
-                }
-            }
-            ++it;
-        }
-    }
-
-    // Lepaskan context/model di luar registry_mutex_ agar thread lain tidak menunggu.
-    for (auto& sess : evicted_sessions) {
-        std::lock_guard<std::mutex> s_lock(sess->mutex);
-        sess->context.reset();
-        sess->model.reset();
-    }
-}
-
-std::vector<ResidentModelInfo> GenerationSessionManager::resident_models() const {
-    std::lock_guard<std::mutex> lock(registry_mutex_);
-    std::vector<ResidentModelInfo> out;
-    out.reserve(sessions_.size());
-    for (const auto& kv : sessions_) {
-        const auto& sess = kv.second;
-        if (!sess || !sess->model) continue;
-        ResidentModelInfo info;
-        info.model_key = utils::canonical_model_key(sess->model->path());
-        info.modality = ModelModality::Llm;
-        info.in_use = sess->is_in_use() || sess.use_count() > 1;
-        info.last_used = sess->last_used;
-        out.push_back(info);
-    }
-    return out;
-}
-
-void GenerationSessionManager::evict_idle_model(const std::string& model_key) {
-    std::vector<std::shared_ptr<GenerationSession>> evicted;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        for (auto it = sessions_.begin(); it != sessions_.end();) {
-            auto& sess = it->second;
-            if (sess && sess->model && !sess->is_in_use() && sess.use_count() <= 1 &&
-                utils::canonical_model_key(sess->model->path()) == model_key) {
-                auto lru_it = lru_map_.find(it->first);
-                if (lru_it != lru_map_.end()) {
-                    lru_list_.erase(lru_it->second);
-                    lru_map_.erase(lru_it);
-                }
-                evicted.push_back(std::move(sess));
-                it = sessions_.erase(it);
-                continue;
-            }
-            ++it;
-        }
-    }
-    for (auto& sess : evicted) {
-        std::lock_guard<std::mutex> s_lock(sess->mutex);
-        sess->context.reset();
-        sess->model.reset();
-    }
-}
-
-void GenerationSessionManager::shutdown() {
-    std::unordered_map<std::string, std::shared_ptr<GenerationSession>> old_sessions;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        old_sessions = std::move(sessions_);
-        lru_list_.clear();
-        lru_map_.clear();
-    }
-    for (auto& kv : old_sessions) {
-        if (kv.second) {
-            std::lock_guard<std::mutex> lock(kv.second->mutex);
-            kv.second->context.reset();
-            kv.second->model.reset();
-        }
-    }
-}
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/generation/session_manager.hpp
-```
-#pragma once
-
-#include "runtime-engine/runtime_status.hpp" 
-#include "runtime-engine/runtime_config.hpp"
-#include "runtime-engine/engine_config.hpp"
-#include "core/backend_interface.hpp"
-#include "model/model_manager.hpp"
-#include "context/execution_context.hpp"
-#include "utils/file_utils.hpp"
-
-#include <atomic>
-#include <chrono>
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
-#include <unordered_map>
-#include <list>
-#include <mutex>
-#include <unordered_set>
-
-namespace simulacrum::engine {
-
-struct GenerationSession {
-    std::mutex  mutex; // Lock per sesi
-    std::string config_path;
-    std::string session_id = "default";
-    int64_t     config_mtime = -1;
-    uint64_t    config_fingerprint = 0;
-    LlmConfig   config;
-    std::shared_ptr<Model> model;
-    std::unique_ptr<ExecutionContext> context;
-    std::vector<int32_t> kv_tokens;
-    OperationStatus load_status = OperationStatus::ErrorModelLoadFailed;
-    std::string load_error;
-
-    // Menandai jumlah request yang sedang aktif memakai sesi ini
-    std::atomic<int32_t> active_users{0};
-    std::chrono::steady_clock::time_point last_used = std::chrono::steady_clock::now();
-
-    bool valid() const { return model && context; }
-    bool is_in_use() const { return active_users.load(std::memory_order_acquire) > 0; }
-    bool config_changed() const { return utils::file_fingerprint(config_path) != config_fingerprint; }
-};
-
-// RAII helper untuk mengunci keberadaan sesi selama eksekusi berlangsung
-class SessionLease {
-public:
-    SessionLease() = default;
-    explicit SessionLease(std::shared_ptr<GenerationSession> s) : session_(std::move(s)) {
-        if (session_) {
-            session_->active_users.fetch_add(1, std::memory_order_acq_rel);
-        }
-    }
-    ~SessionLease() {
-        if (session_) {
-            session_->last_used = std::chrono::steady_clock::now();
-            session_->active_users.fetch_sub(1, std::memory_order_acq_rel);
-        }
-    }
-
-    SessionLease(const SessionLease&) = delete;
-    SessionLease& operator=(const SessionLease&) = delete;
-
-    SessionLease(SessionLease&& other) noexcept : session_(std::move(other.session_)) {}
-    SessionLease& operator=(SessionLease&& other) noexcept {
-        if (this != &other) {
-            if (session_) {
-                session_->last_used = std::chrono::steady_clock::now();
-                session_->active_users.fetch_sub(1, std::memory_order_acq_rel);
-            }
-            session_ = std::move(other.session_);
-        }
-        return *this;
-    }
-
-    GenerationSession* get() const { return session_.get(); }
-    GenerationSession* operator->() const { return session_.get(); }
-    GenerationSession& operator*() const { return *session_; }
-    explicit operator bool() const { return session_ != nullptr; }
-    std::shared_ptr<GenerationSession> shared() const { return session_; }
-
-private:
-    std::shared_ptr<GenerationSession> session_;
-};
-
-class GenerationSessionManager {
-public:
-    GenerationSessionManager() = default;
-    ~GenerationSessionManager() { shutdown(); }
-
-    std::shared_ptr<GenerationSession> get_or_create(const std::string& config_path,
-                                                     const std::string& session_id,
-                                                     const EngineConfig& engine_cfg);
-
-    std::shared_ptr<GenerationSession> get_or_create(const LlmConfig& config,
-                                                     const std::string& session_id,
-                                                     const EngineConfig& engine_cfg);
-
-    void reset_session(const std::string& config_path, const std::string& session_id);
-    void reset_session(const std::string& session_id);
-    void reset_all_sessions(const std::string& config_path);
-
-    // Eviksi sesi idle dari model di luar keep_model_keys agar total model idle lain
-    // tidak melebihi max_idle_other_models. Model lain dibebaskan sebelum load baru.
-    void evict_idle_models_except(const std::unordered_set<std::string>& keep_model_keys,
-                                  size_t max_idle_other_models);
-
-    std::vector<ResidentModelInfo> resident_models() const;
-    void evict_idle_model(const std::string& model_key);
-
-    void shutdown();
-
-private:
-    void load_session(const std::string& config_path,
-                      const std::string& session_id,
-                      GenerationSession& session,
-                      const EngineConfig& engine_cfg);
-    void load_session_from_struct(const LlmConfig& config,
-                                  const std::string& session_id,
-                                  GenerationSession& session,
-                                  const EngineConfig& engine_cfg);
-    void touch_lru_locked(const std::string& key);
-    void evict_lru_if_needed_locked(const EngineConfig& engine_cfg);
-    void evict_expired_locked(const EngineConfig& engine_cfg);
-    void record_access_locked(const std::string& key, bool is_new, const EngineConfig& engine_cfg);
-
-    mutable std::mutex registry_mutex_;
-    std::unordered_map<std::string, std::shared_ptr<GenerationSession>> sessions_;
-    std::list<std::string> lru_list_;
-    std::unordered_map<std::string, std::list<std::string>::iterator> lru_map_;
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/generation/stream_buffer.hpp
-```
-#pragma once
-
-#include <algorithm>
-#include <cstddef>
-#include <functional>
-#include <string>
-#include <vector>
-
-namespace simulacrum::engine {
-
-class StreamBuffer {
-public:
-    StreamBuffer(const std::vector<std::string>& stop_strings,
-                 std::function<void(const std::string&)> on_token_cb)
-        : on_token_cb_(std::move(on_token_cb)) {
-        stop_strings_.reserve(stop_strings.size());
-        for (const auto& s : stop_strings) {
-            if (!s.empty()) stop_strings_.push_back(s);
-        }
-        for (const auto& s : stop_strings_) {
-            if (s.size() > max_stop_len_) max_stop_len_ = s.size();
-        }
-    }
-
-    bool process_piece(const std::string& piece, std::string& full_output,
-                       std::string& matched_stop) {
-        full_output_ = &full_output;
-        pending_ += piece;
-
-        // 1. Cari stop string yang posisinya paling awal (earliest occurrence)
-        size_t earliest_pos = std::string::npos;
-        std::string earliest_stop;
-
-        for (const auto& s : stop_strings_) {
-            const size_t pos = pending_.find(s);
-            if (pos != std::string::npos) {
-                if (earliest_pos == std::string::npos || pos < earliest_pos) {
-                    earliest_pos = pos;
-                    earliest_stop = s;
-                }
-            }
-        }
-
-        if (earliest_pos != std::string::npos) {
-            matched_stop = earliest_stop;
-            emit(pending_.substr(0, earliest_pos), full_output);
-            pending_.clear();
-            return true;
-        }
-
-        // 2. Pancarkan byte yang pasti aman (bukan kandidat stop string & bukan UTF-8 terpotong)
-        const size_t safe_len = safe_prefix_len(pending_);
-        if (safe_len > 0) {
-            emit(pending_.substr(0, safe_len), full_output);
-            pending_.erase(0, safe_len);
-        }
-        return false;
-    }
-
-    void flush_remaining() {
-        if (pending_.empty() || full_output_ == nullptr) return;
-        emit(pending_, *full_output_);
-        pending_.clear();
-    }
-
-private:
-    void emit(const std::string& text, std::string& full_output) {
-        if (text.empty()) return;
-        full_output += text;
-        if (on_token_cb_) on_token_cb_(text);
-    }
-
-    size_t safe_prefix_len(const std::string& s) const {
-        size_t safe = s.size();
-        for (const auto& stop : stop_strings_) {
-            if (stop.empty()) continue;
-            const size_t max_len = std::min(s.size(), stop.size() - 1);
-            for (size_t len = max_len; len >= 1; --len) {
-                if (s.compare(s.size() - len, len, stop, 0, len) == 0) {
-                    safe = std::min(safe, s.size() - len);
-                    break;
-                }
-            }
-        }
-        // Validasi UTF-8 dievaluasi SETELAH pemotongan batas stop string
-        // agar tidak memotong di tengah karakter multibyte
-        return utf8_safe_len(s.substr(0, safe));
-    }
-
-    static size_t utf8_safe_len(const std::string& s) {
-        const size_t n = s.size();
-        size_t i = n;
-        size_t continuation = 0;
-        while (i > 0 && continuation < 4) {
-            const unsigned char c = static_cast<unsigned char>(s[i - 1]);
-            if ((c & 0xC0) != 0x80) break;
-            --i;
-            ++continuation;
-        }
-        if (i == 0) return 0;
-
-        const unsigned char lead = static_cast<unsigned char>(s[i - 1]);
-        size_t needed = 1;
-        if ((lead & 0x80) == 0x00) {
-            needed = 1;
-        } else if ((lead & 0xE0) == 0xC0) {
-            needed = 2;
-        } else if ((lead & 0xF0) == 0xE0) {
-            needed = 3;
-        } else if ((lead & 0xF8) == 0xF0) {
-            needed = 4;
-        } else {
-            return n;
-        }
-
-        const size_t have = n - (i - 1);
-        return have < needed ? i - 1 : n;
-    }
-
-    std::vector<std::string> stop_strings_;
-    std::function<void(const std::string&)> on_token_cb_;
-    std::string pending_;
-    std::string* full_output_ = nullptr;
-    size_t max_stop_len_ = 0;
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/generation/batch_generation_pipeline.cpp
-```
-// modules/runtime-engine/src/generation/batch_generation_pipeline.cpp
-#include "generation/batch_generation_pipeline.hpp"
-#include "generation/generation_pipeline.hpp"
-#include "generation/stream_buffer.hpp"
-#include "model/tokenizer.hpp"
-
-#include "llama.h"
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstdint>
-#include <memory>
-#include <queue>
-#include <stdexcept>
-#include <string>
-#include <utility>
-#include <vector>
-
-namespace simulacrum::engine {
-
-namespace {
-
-const std::string kThinkOpen  = std::string("<") + "think>";
-const std::string kThinkClose = std::string("</") + "think>";
-
-SamplerConfig resolve_item_sampler(const LlmConfig::Sampler& s, const GenerationRequest& req) {
-    SamplerConfig cfg;
-    cfg.mode               = s.mode;
-    cfg.temperature        = req.temperature_override.value_or(s.temperature);
-    cfg.top_p              = req.top_p_override.value_or(s.top_p);
-    cfg.min_p              = s.min_p;
-    cfg.top_k              = req.top_k_override.value_or(s.top_k);
-    cfg.penalty_last_n     = s.penalty_last_n;
-    cfg.penalty_repeat     = s.penalty_repeat;
-    cfg.penalty_freq       = s.penalty_freq;
-    cfg.penalty_present    = s.penalty_present;
-    cfg.seed               = s.seed;
-    cfg.mirostat_tau       = s.mirostat_tau;
-    cfg.mirostat_eta       = s.mirostat_eta;
-    cfg.dry_multiplier     = s.dry_multiplier;
-    cfg.dry_base           = s.dry_base;
-    cfg.dry_allowed_length = s.dry_allowed_length;
-    cfg.dry_penalty_last_n = s.dry_penalty_last_n;
-    cfg.banned_token_bias  = s.banned_token_bias;
-    return cfg;
-}
-
-bool sampler_config_valid(const SamplerConfig& cfg) {
-    return std::isfinite(cfg.temperature) && std::isfinite(cfg.top_p) &&
-           std::isfinite(cfg.min_p) && std::isfinite(cfg.banned_token_bias) &&
-           cfg.banned_token_bias < 0.0f &&
-           !((cfg.mode == "standard" || cfg.mode == "dry") &&
-             (cfg.top_k < 1 || cfg.top_p <= 0.0f || cfg.top_p > 1.0f)) &&
-           !(cfg.mode == "standard" && cfg.temperature <= 0.0f);
-}
-
-bool ends_with_open_think(const std::string& text) {
-    size_t end = text.size();
-    while (end > 0 && (text[end - 1] == ' ' || text[end - 1] == '\n' ||
-                       text[end - 1] == '\r' || text[end - 1] == '\t')) {
-        --end;
-    }
-    if (end < kThinkOpen.size()) return false;
-    return text.compare(end - kThinkOpen.size(), kThinkOpen.size(), kThinkOpen) == 0;
-}
-
-struct ActiveSlot {
-    enum class Phase { Prefilling, Decoding };
-
-    size_t                   input_index = 0;
-    int32_t                  seq_id = 0;
-    Phase                    phase = Phase::Prefilling;
-    LlmConfig                item_config;
-    const GenerationRequest* req = nullptr;
-
-    std::vector<int32_t>     prompt_tokens;
-    size_t                   prompt_offset = 0;
-    int32_t                  pos = 0;
-    size_t                   kv_tokens_used = 0;
-    int32_t                  pending_token = -1;
-    int32_t                  generated_count = 0;
-    int32_t                  last_token = -1;
-    int32_t                  repeat_streak = 0;
-    int32_t                  batch_logit_idx = -1;
-
-    // Stateful <think> parser per slot.
-    std::string              tag_buf;
-    bool                     in_thinking = false;
-    bool                     stream_enabled = false;
-
-    std::unique_ptr<SamplerPipeline> sampler;
-    std::unique_ptr<StreamBuffer>    stream_buf;
-    GenerationResult                 result;
-
-    std::chrono::steady_clock::time_point start_time;
-    std::chrono::steady_clock::time_point gen_start_time;
-    std::chrono::steady_clock::time_point first_token_time;
-    bool                     first_token_recorded = false;
-
-    bool emit_content(const std::string& seg) {
-        std::string matched;
-        if (stream_buf->process_piece(seg, result.text, matched)) {
-            result.finish_reason = FinishReason::StopString;
-            result.matched_stop_string = matched;
-            return true;
-        }
-        return false;
-    }
-
-    bool emit_reasoning(const std::string& seg) {
-        result.reasoning_text += seg;
-        if (stream_enabled && req->on_reasoning) req->on_reasoning(seg);
-        if (!req->strip_thinking) return emit_content(seg);
-        return false;
-    }
-
-    // Mengembalikan true bila stop string terpicu.
-    bool process_piece(const std::string& piece) {
-        tag_buf += piece;
-        while (!tag_buf.empty()) {
-            if (!in_thinking) {
-                const size_t tag_pos = tag_buf.find(kThinkOpen);
-                if (tag_pos != std::string::npos) {
-                    if (tag_pos > 0 && emit_content(tag_buf.substr(0, tag_pos))) return true;
-                    in_thinking = true;
-                    if (!req->strip_thinking && emit_content(kThinkOpen)) return true;
-                    tag_buf.erase(0, tag_pos + kThinkOpen.size());
-                    continue;
-                }
-                size_t hold_len = 0;
-                const size_t max_check = std::min(tag_buf.size(), kThinkOpen.size() - 1);
-                for (size_t len = max_check; len >= 1; --len) {
-                    if (tag_buf.compare(tag_buf.size() - len, len, kThinkOpen, 0, len) == 0) {
-                        hold_len = len;
-                        break;
-                    }
-                }
-                if (tag_buf.size() > hold_len) {
-                    const size_t emit_len = tag_buf.size() - hold_len;
-                    if (emit_content(tag_buf.substr(0, emit_len))) return true;
-                    tag_buf.erase(0, emit_len);
-                }
-                break;
-            }
-
-            const size_t tag_pos = tag_buf.find(kThinkClose);
-            if (tag_pos != std::string::npos) {
-                if (tag_pos > 0 && emit_reasoning(tag_buf.substr(0, tag_pos))) return true;
-                in_thinking = false;
-                if (!req->strip_thinking && emit_content(kThinkClose)) return true;
-                tag_buf.erase(0, tag_pos + kThinkClose.size());
-                continue;
-            }
-            size_t hold_len = 0;
-            const size_t max_check = std::min(tag_buf.size(), kThinkClose.size() - 1);
-            for (size_t len = max_check; len >= 1; --len) {
-                if (tag_buf.compare(tag_buf.size() - len, len, kThinkClose, 0, len) == 0) {
-                    hold_len = len;
-                    break;
-                }
-            }
-            if (tag_buf.size() > hold_len) {
-                const size_t emit_len = tag_buf.size() - hold_len;
-                if (emit_reasoning(tag_buf.substr(0, emit_len))) return true;
-                tag_buf.erase(0, emit_len);
-            }
-            break;
-        }
-        return false;
-    }
-};
-
-} // namespace
-
-void BatchGenerationPipeline::execute_multi_sequence(
-    GenerationSession& session,
-    const std::vector<MultiSeqSlotInput>& inputs,
-    bool stream,
-    bool collect_metrics,
-    bool fail_fast,
-    std::vector<BatchGenerationResult::Item>& out_items,
-    const std::shared_ptr<std::atomic<bool>>& batch_abort,
-    const std::atomic<bool>* runtime_abort) {
-
-    using Clock = std::chrono::steady_clock;
-
-    auto mark_error = [&](size_t idx, OperationStatus st, const std::string& msg) {
-        auto& item = out_items[idx];
-        item.input_index   = idx;
-        item.status        = st;
-        item.error_message = msg;
-        item.generation.success = false;
-        if (fail_fast && batch_abort) {
-            batch_abort->store(true, std::memory_order_relaxed);
-        }
-    };
-
-    if (!session.valid() || !session.context || !session.model) {
-        for (const auto& in : inputs) {
-            mark_error(in.input_index, OperationStatus::ErrorNotReady,
-                       session.load_error.empty() ? "Sesi belum siap untuk batch generation"
-                                                  : session.load_error);
-        }
-        return;
-    }
-
-    const uint32_t n_seq_max   = std::max<uint32_t>(1, session.context->n_seq_max());
-    const uint32_t n_ctx       = session.context->n_ctx();
-    const uint32_t n_batch     = std::max<uint32_t>(1, session.context->n_batch());
-    const bool     unified     = session.context->kv_unified();
-    const uint32_t per_seq_ctx = unified ? n_ctx : std::max<uint32_t>(1, n_ctx / n_seq_max);
-
-    session.context->clear_kv();
-    session.kv_tokens.clear();
-
-    Tokenizer tok(session.model);
-    const llama_vocab* vocab = llama_model_get_vocab(session.model->raw());
-
-    // 1. Tokenisasi & validasi per slot; error diisolasi ke out_items[input_index].
-    std::queue<std::unique_ptr<ActiveSlot>> pending_queue;
-    for (const auto& in : inputs) {
-        if (!in.request || !in.request->valid() || in.request->max_tokens < 0) {
-            mark_error(in.input_index, OperationStatus::ErrorInvalidConfig,
-                       "GenerationRequest tidak valid atau max_tokens < 0");
-            continue;
-        }
-        const auto& req = *in.request;
-
-        try {
-            auto msgs = req.messages;
-            std::string prompt_text = req.prompt;
-            if (!msgs.empty()) {
-                if (!in.item_config.system_prompt.empty()) {
-                    auto sys_it = std::find_if(msgs.begin(), msgs.end(), [](const auto& m) {
-                        return m.role == "system";
-                    });
-                    if (sys_it == msgs.end()) {
-                        GenerationRequest::ChatMessage sm;
-                        sm.role = "system";
-                        sm.content = in.item_config.system_prompt;
-                        msgs.insert(msgs.begin(), std::move(sm));
-                    } else if (sys_it->content != in.item_config.system_prompt) {
-                        sys_it->content = in.item_config.system_prompt + "\n\n" + sys_it->content;
-                    }
-                }
-                prompt_text = GenerationPipeline::apply_chat_template(
-                    session.model, in.item_config, msgs, req, true);
-            } else if (!in.item_config.system_prompt.empty()) {
-                prompt_text = in.item_config.system_prompt + "\n\n" + req.prompt;
-            }
-
-            auto tokens = tok.tokenize(prompt_text, false, true);
-            if (tokens.empty()) {
-                mark_error(in.input_index, OperationStatus::ErrorInternal, "Tokenisasi 0 token");
-                continue;
-            }
-            if (tokens.size() >= per_seq_ctx) {
-                mark_error(in.input_index, OperationStatus::ErrorTokenLimit,
-                           "Prompt melebihi batas n_ctx per sequence");
-                continue;
-            }
-
-            std::vector<llama_token> banned_ids;
-            for (const auto& b : req.banned_tokens) {
-                if (b.empty()) throw std::runtime_error("banned_tokens tidak boleh kosong");
-                auto ids = tok.tokenize(b, false, true);
-                if (ids.empty()) throw std::runtime_error("gagal tokenisasi banned_tokens");
-                banned_ids.insert(banned_ids.end(), ids.begin(), ids.end());
-            }
-            std::sort(banned_ids.begin(), banned_ids.end());
-            banned_ids.erase(std::unique(banned_ids.begin(), banned_ids.end()), banned_ids.end());
-
-            const SamplerConfig scfg = resolve_item_sampler(in.item_config.sampler, req);
-            if (!sampler_config_valid(scfg)) {
-                throw std::runtime_error("Sampler override tidak valid");
-            }
-
-            auto slot = std::make_unique<ActiveSlot>();
-            slot->input_index    = in.input_index;
-            slot->item_config    = in.item_config;
-            slot->req            = &req;
-            slot->prompt_tokens  = std::move(tokens);
-            slot->stream_enabled = stream;
-            slot->sampler        = std::make_unique<SamplerPipeline>(
-                scfg, vocab, req.grammar_gbnf, req.grammar_root, banned_ids);
-            slot->stream_buf     = std::make_unique<StreamBuffer>(
-                req.stop_strings,
-                [stream, &req](const std::string& piece) {
-                    if (stream && req.on_token) req.on_token(piece);
-                });
-
-            if (in.item_config.thinking_mode != "disabled" ||
-                req.continue_final_message == "reasoning") {
-                if (ends_with_open_think(prompt_text)) {
-                    slot->in_thinking = true;
-                } else if (!msgs.empty() && msgs.back().role == "assistant" &&
-                           req.continue_final_message != "none" &&
-                           msgs.back().content.empty() &&
-                           !msgs.back().reasoning_content.empty()) {
-                    const size_t lo = prompt_text.rfind(kThinkOpen);
-                    const size_t lc = prompt_text.rfind(kThinkClose);
-                    if (lo != std::string::npos && (lc == std::string::npos || lc < lo)) {
-                        slot->in_thinking = true;
-                    }
-                }
-            }
-
-            if (req.on_prompt_ready) req.on_prompt_ready(slot->prompt_tokens.size());
-            pending_queue.push(std::move(slot));
-        } catch (const std::exception& e) {
-            mark_error(in.input_index, OperationStatus::ErrorInvalidConfig, e.what());
-        }
-    }
-
-    // 2. Pool seq_id (0 .. n_seq_max - 1).
-    std::vector<int32_t> free_seq_ids;
-    free_seq_ids.reserve(n_seq_max);
-    for (int32_t s = static_cast<int32_t>(n_seq_max) - 1; s >= 0; --s) {
-        free_seq_ids.push_back(s);
-    }
-
-    std::vector<std::unique_ptr<ActiveSlot>> active;
-    size_t total_kv_used = 0;
-
-    auto is_aborted = [&](const ActiveSlot& s) {
-        return (batch_abort && batch_abort->load(std::memory_order_relaxed)) ||
-               (runtime_abort && runtime_abort->load(std::memory_order_relaxed)) ||
-               (s.req->abort_signal && s.req->abort_signal->load(std::memory_order_relaxed));
-    };
-
-    auto finalize_slot = [&](std::unique_ptr<ActiveSlot> s, OperationStatus st,
-                             const std::string& err_msg) {
-        if (st == OperationStatus::Success) {
-            if (!s->tag_buf.empty() && s->result.finish_reason != FinishReason::StopString) {
-                if (s->in_thinking) s->emit_reasoning(s->tag_buf);
-                else                s->emit_content(s->tag_buf);
-                s->tag_buf.clear();
-            }
-            if (s->result.finish_reason != FinishReason::StopString) {
-                s->stream_buf->flush_remaining();
-            }
-            if (s->req->strip_thinking && !s->result.text.empty()) {
-                const size_t st_pos = s->result.text.find(kThinkOpen);
-                const size_t en_pos = s->result.text.find(
-                    kThinkClose, st_pos == std::string::npos ? 0 : st_pos);
-                if (st_pos != std::string::npos && en_pos != std::string::npos) {
-                    s->result.text.erase(st_pos, (en_pos + kThinkClose.size()) - st_pos);
-                }
-            }
-        }
-
-        session.context->remove_seq_kv(s->seq_id, -1, -1);
-        total_kv_used -= std::min(total_kv_used, s->kv_tokens_used);
-        free_seq_ids.push_back(s->seq_id);
-
-        if (collect_metrics && st == OperationStatus::Success) {
-            const auto now = Clock::now();
-            auto& m = s->result.metrics;
-            m.prompt_tokens  = static_cast<int32_t>(s->prompt_tokens.size());
-            m.gen_tokens     = s->generated_count;
-            m.total_time_ms  = std::chrono::duration<double, std::milli>(now - s->start_time).count();
-            m.gen_time_ms    = s->first_token_recorded
-                ? std::chrono::duration<double, std::milli>(now - s->gen_start_time).count() : 0.0;
-            m.generation_tps = m.gen_time_ms > 0.0 ? (m.gen_tokens * 1000.0 / m.gen_time_ms) : 0.0;
-            m.ttft_ms        = s->first_token_recorded
-                ? std::chrono::duration<double, std::milli>(s->first_token_time - s->start_time).count() : 0.0;
-            m.context_size   = n_ctx;
-            m.context_usage_percent = n_ctx == 0 ? 0.0
-                : 100.0 * static_cast<double>(std::min<size_t>(s->kv_tokens_used, n_ctx)) /
-                  static_cast<double>(n_ctx);
-        }
-
-        if (!err_msg.empty()) s->result.error_message = err_msg;
-        s->result.success = (st == OperationStatus::Success);
-        auto& dst = out_items[s->input_index];
-        dst.input_index   = s->input_index;
-        dst.status        = st;
-        dst.error_message = err_msg;
-        dst.generation    = std::move(s->result);
-
-        if (fail_fast && st != OperationStatus::Success && batch_abort) {
-            batch_abort->store(true, std::memory_order_relaxed);
-        }
-    };
-
-    // 3. Continuous batching: prefill + decode gabungan per llama_decode.
-    std::vector<BatchTokenItem> batch_items;
-    batch_items.reserve(n_batch);
-
-    while (!pending_queue.empty() || !active.empty()) {
-        // A. Admit slot baru selama seq_id bebas & KV unified cukup.
-        while (!pending_queue.empty() && !free_seq_ids.empty()) {
-            if ((batch_abort && batch_abort->load(std::memory_order_relaxed)) ||
-                (runtime_abort && runtime_abort->load(std::memory_order_relaxed))) {
-                auto cancelled = std::move(pending_queue.front());
-                pending_queue.pop();
-                cancelled->result.finish_reason = FinishReason::Cancelled;
-                cancelled->result.success = true;
-                auto& dst = out_items[cancelled->input_index];
-                dst.input_index = cancelled->input_index;
-                dst.status = OperationStatus::Success;
-                dst.generation = std::move(cancelled->result);
-                continue;
-            }
-
-            const size_t need = pending_queue.front()->prompt_tokens.size() + 1;
-            if (unified && !active.empty() && (total_kv_used + need >= n_ctx)) break;
-            if (unified && active.empty() && need >= n_ctx) {
-                auto bad = std::move(pending_queue.front());
-                pending_queue.pop();
-                mark_error(bad->input_index, OperationStatus::ErrorTokenLimit,
-                           "Prompt melebihi kapasitas n_ctx");
-                continue;
-            }
-
-            auto next = std::move(pending_queue.front());
-            pending_queue.pop();
-            next->seq_id     = free_seq_ids.back();
-            free_seq_ids.pop_back();
-            next->start_time = Clock::now();
-            active.push_back(std::move(next));
-        }
-
-        if (active.empty()) break;
-
-        // B. Susun 1 batch: decode 1 token/slot dulu, sisa ruang untuk prefill.
-        batch_items.clear();
-        for (auto& s : active) s->batch_logit_idx = -1;
-
-        for (auto& s : active) {
-            if (s->phase != ActiveSlot::Phase::Decoding) continue;
-            if (batch_items.size() >= n_batch) break;
-            s->batch_logit_idx = static_cast<int32_t>(batch_items.size());
-            batch_items.push_back({s->pending_token, s->pos, s->seq_id, true});
-            s->pos += 1;
-            s->kv_tokens_used += 1;
-            total_kv_used += 1;
-        }
-
-        for (auto& s : active) {
-            if (s->phase != ActiveSlot::Phase::Prefilling) continue;
-            if (batch_items.size() >= n_batch) break;
-
-            const size_t rem   = s->prompt_tokens.size() - s->prompt_offset;
-            const size_t space = n_batch - batch_items.size();
-            const size_t chunk = std::min(rem, space);
-
-            for (size_t k = 0; k < chunk; ++k) {
-                const bool is_last = (s->prompt_offset + k + 1 == s->prompt_tokens.size());
-                if (is_last) s->batch_logit_idx = static_cast<int32_t>(batch_items.size());
-                batch_items.push_back({
-                    s->prompt_tokens[s->prompt_offset + k],
-                    s->pos,
-                    s->seq_id,
-                    is_last
-                });
-                s->pos += 1;
-                s->kv_tokens_used += 1;
-                total_kv_used += 1;
-            }
-            s->prompt_offset += chunk;
-            if (s->prompt_offset == s->prompt_tokens.size()) {
-                s->sampler->accept_prompt(s->prompt_tokens);
-                s->phase = ActiveSlot::Phase::Decoding;
-                s->gen_start_time = Clock::now();
-            }
-        }
-
-        // C. Satu llama_decode untuk semua sequence aktif.
-        if (!session.context->decode_multi_seq(batch_items)) {
-            for (auto& s : active) {
-                finalize_slot(std::move(s), OperationStatus::ErrorInternal,
-                              "llama_decode multi-sequence gagal");
-            }
-            active.clear();
-            break;
-        }
-
-        // D. Sampling & evaluasi terminasi per slot.
-        std::vector<std::unique_ptr<ActiveSlot>> survivors;
-        survivors.reserve(active.size());
-
-        for (auto& s : active) {
-            if (is_aborted(*s)) {
-                s->result.finish_reason = FinishReason::Cancelled;
-                finalize_slot(std::move(s), OperationStatus::Success, "");
-                continue;
-            }
-            if (s->batch_logit_idx < 0) {
-                survivors.push_back(std::move(s));
-                continue;
-            }
-            if (s->req->max_tokens == 0) {
-                s->result.finish_reason = FinishReason::Length;
-                finalize_slot(std::move(s), OperationStatus::Success, "");
-                continue;
-            }
-
-            const int32_t token = s->sampler->sample(session.context->raw_ctx(), s->batch_logit_idx);
-            if (token < 0) {
-                finalize_slot(std::move(s), OperationStatus::ErrorInternal, "Sampler gagal");
-                continue;
-            }
-            if (tok.is_eog(token)) {
-                s->result.finish_reason = FinishReason::EOG;
-                finalize_slot(std::move(s), OperationStatus::Success, "");
-                continue;
-            }
-
-            if (!s->first_token_recorded) {
-                s->first_token_time = Clock::now();
-                s->first_token_recorded = true;
-            }
-
-            const int32_t max_rep = s->item_config.generation.max_token_repeat_streak;
-            if (max_rep > 0) {
-                if (token == s->last_token) {
-                    if (++s->repeat_streak >= max_rep) {
-                        s->result.finish_reason = FinishReason::EOG;
-                        finalize_slot(std::move(s), OperationStatus::Success, "");
-                        continue;
-                    }
-                } else {
-                    s->last_token = token;
-                    s->repeat_streak = 1;
-                }
-            }
-
-            ++s->generated_count;
-            s->result.generated_tokens.push_back(token);
-
-            const std::string piece = tok.token_to_piece(token);
-            if (s->process_piece(piece)) {
-                finalize_slot(std::move(s), OperationStatus::Success, "");
-                continue;
-            }
-
-            if (s->generated_count >= s->req->max_tokens) {
-                s->result.finish_reason = FinishReason::Length;
-                finalize_slot(std::move(s), OperationStatus::Success, "");
-                continue;
-            }
-            if (static_cast<uint32_t>(s->pos) >= per_seq_ctx ||
-                (unified && total_kv_used >= n_ctx)) {
-                s->result.finish_reason = FinishReason::ContextLimit;
-                finalize_slot(std::move(s), OperationStatus::Success, "");
-                continue;
-            }
-
-            s->pending_token = token;
-            survivors.push_back(std::move(s));
-        }
-
-        active = std::move(survivors);
-    }
-
-    // Item yang tertinggal di antrean (tidak pernah dapat slot) ditandai cancelled.
-    while (!pending_queue.empty()) {
-        auto s = std::move(pending_queue.front());
-        pending_queue.pop();
-        s->result.finish_reason = FinishReason::Cancelled;
-        s->result.success = true;
-        auto& dst = out_items[s->input_index];
-        dst.input_index = s->input_index;
-        dst.status = OperationStatus::Success;
-        dst.generation = std::move(s->result);
-    }
-
-    session.context->clear_kv();
-    session.kv_tokens.clear();
-}
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/generation/batch_generation_pipeline.hpp
-```
-// modules/runtime-engine/src/generation/batch_generation_pipeline.hpp
-#pragma once
-
-#include "runtime-engine/batch_generation.hpp"
-#include "core/backend_interface.hpp"
-#include "generation/session_manager.hpp"
-
-#include <atomic>
-#include <cstddef>
-#include <memory>
-#include <vector>
-
-namespace simulacrum::engine {
-
-class BatchGenerationPipeline {
-public:
-    // Menjalankan banyak request pada 1 ExecutionContext dengan seq_id terpisah.
-    // Hasil ditulis langsung ke out_items[slot.input_index].
-    static void execute_multi_sequence(
-        GenerationSession& session,
+        const EngineConfig& engine_cfg,
+        bool stream,
+        bool collect_metrics,
+        const std::atomic<bool>* runtime_abort) = 0;
+
+    virtual void generate_multi_sequence(
+        const LlmConfig& base_config,
+        const std::string& session_id,
         const std::vector<MultiSeqSlotInput>& inputs,
+        const EngineConfig& engine_cfg,
         bool stream,
         bool collect_metrics,
         bool fail_fast,
         std::vector<BatchGenerationResult::Item>& out_items,
         const std::shared_ptr<std::atomic<bool>>& batch_abort,
-        const std::atomic<bool>* runtime_abort = nullptr
-    );
+        const std::atomic<bool>* runtime_abort) = 0;
+
+    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+    virtual void reset_session(const std::string& config_path, const std::string& session_id) = 0;
+    virtual void reset_session(const std::string& session_id) = 0;
+    virtual void reset_all_sessions(const std::string& config_path) = 0;
+};
+
+class IEmbeddingBackend {
+public:
+    virtual ~IEmbeddingBackend() = default;
+
+    virtual Result<EmbeddingResult> embed(
+        const std::string& config_path,
+        const EmbeddingRequest& request,
+        const EngineConfig& engine_cfg) = 0;
+
+    virtual Result<BatchEmbeddingResult> embed_batch(
+        const std::string& config_path,
+        const BatchEmbeddingRequest& request,
+        const EngineConfig& engine_cfg) = 0;
+
+    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+};
+
+class ISttBackend {
+public:
+    virtual ~ISttBackend() = default;
+
+    virtual Result<SttResult> transcribe(
+        const std::string& config_path,
+        const SttRequest& request,
+        const EngineConfig& engine_cfg,
+        const std::atomic<bool>* runtime_abort) = 0;
+
+    virtual Result<SttResult> transcribe(
+        const SttConfig& config,
+        const SttRequest& request,
+        const EngineConfig& engine_cfg,
+        const std::atomic<bool>* runtime_abort) = 0;
+
+    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+};
+
+class ITtsBackend {
+public:
+    virtual ~ITtsBackend() = default;
+
+    virtual Result<TtsResult> synthesize(
+        const std::string& config_path,
+        const TtsRequest& request,
+        const EngineConfig& engine_cfg,
+        bool stream,
+        const std::atomic<bool>* runtime_abort) = 0;
+
+    virtual Result<TtsResult> synthesize(
+        const TtsConfig& config,
+        const TtsRequest& request,
+        const EngineConfig& engine_cfg,
+        bool stream,
+        const std::atomic<bool>* runtime_abort) = 0;
+
+    virtual void preload(const std::string& config_path, const EngineConfig& engine_cfg) = 0;
+};
+
+// ================= BASE PROVIDER INTERFACE =================
+
+class IBackendProvider {
+public:
+    virtual ~IBackendProvider() = default;
+
+    virtual std::string name() const = 0;
+    virtual BackendCapabilities capabilities() const = 0;
+
+    virtual OperationStatus initialize(const EngineConfig& cfg, std::string& err_out) = 0;
+    virtual void update_config(const EngineConfig& cfg) = 0;
+    virtual void shutdown() = 0;
+
+    virtual std::vector<ResidentModelInfo> resident_models() const = 0;
+    virtual void evict_idle_model(const std::string& model_key) = 0;
+
+    virtual ILlmBackend*       llm()       { return nullptr; }
+    virtual IEmbeddingBackend* embedding() { return nullptr; }
+    virtual ISttBackend*       stt()       { return nullptr; }
+    virtual ITtsBackend*       tts()       { return nullptr; }
 };
 
 } // namespace simulacrum::engine
@@ -8754,242 +9924,6 @@ inline ConfigType detect_config_type(const std::string& path) {
 } // namespace simulacrum::engine::utils
 ```
 
-## File: modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.cpp
-```
-// modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.cpp
-#include "backends/llama_cpp/llama_backend_provider.hpp"
-
-namespace simulacrum::engine {
-
-OperationStatus LlamaBackendProvider::initialize(const EngineConfig& cfg, std::string&) {
-    std::lock_guard<std::mutex> lock(init_mutex_);
-    if (!initialized_) {
-        BackendManager::retain();
-        BackendConfig bcfg;
-        bcfg.backend_plugins_path = cfg.backend_plugins_path;
-        bcfg.enable_npu = cfg.enable_npu;
-        bcfg.verbose_logging = cfg.verbose;
-        BackendManager::initialize(bcfg);
-        initialized_ = true;
-    }
-    return OperationStatus::Success;
-}
-
-void LlamaBackendProvider::update_config(const EngineConfig& cfg) {
-    std::lock_guard<std::mutex> lock(init_mutex_);
-    if (initialized_) BackendManager::set_verbose(cfg.verbose);
-}
-
-void LlamaBackendProvider::shutdown() {
-    std::lock_guard<std::mutex> lock(init_mutex_);
-    if (!initialized_) return;
-    session_manager_.shutdown();
-    embedding_engine_.shutdown();
-    ModelManager::release_unused();
-    BackendManager::release();
-    initialized_ = false;
-}
-
-std::vector<ResidentModelInfo> LlamaBackendProvider::resident_models() const {
-    auto out = session_manager_.resident_models();
-    auto emb = embedding_engine_.resident_models();
-    out.insert(out.end(), emb.begin(), emb.end());
-    return out;
-}
-
-void LlamaBackendProvider::evict_idle_model(const std::string& model_key) {
-    session_manager_.evict_idle_model(model_key);
-    embedding_engine_.evict_idle_model(model_key);
-    ModelManager::release_unused();
-}
-
-Result<GenerationResult> LlamaBackendProvider::generate(
-    const std::string& config_path, const std::string& session_id,
-    const GenerationRequest& request, const EngineConfig& engine_cfg,
-    bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) {
-
-    SessionLease lease(session_manager_.get_or_create(config_path, session_id, engine_cfg));
-    if (!lease) {
-        return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
-                                               "Gagal inisialisasi sesi");
-    }
-    std::lock_guard<std::mutex> lock(lease->mutex);
-    if (!lease->valid()) {
-        return Result<GenerationResult>::error(lease->load_status, lease->load_error);
-    }
-    return GenerationPipeline::execute(
-        *lease, config_path, request, engine_cfg, stream, collect_metrics, runtime_abort);
-}
-
-Result<GenerationResult> LlamaBackendProvider::generate(
-    const LlmConfig& config, const std::string& session_id,
-    const GenerationRequest& request, const EngineConfig& engine_cfg,
-    bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) {
-
-    SessionLease lease(session_manager_.get_or_create(config, session_id, engine_cfg));
-    if (!lease) {
-        return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
-                                               "Gagal inisialisasi sesi");
-    }
-    std::lock_guard<std::mutex> lock(lease->mutex);
-    if (!lease->valid()) {
-        return Result<GenerationResult>::error(lease->load_status, lease->load_error);
-    }
-    return GenerationPipeline::execute(
-        *lease, config.model.path, request, engine_cfg, stream, collect_metrics, runtime_abort);
-}
-
-void LlamaBackendProvider::generate_multi_sequence(
-    const LlmConfig& base_config, const std::string& session_id,
-    const std::vector<MultiSeqSlotInput>& inputs, const EngineConfig& engine_cfg,
-    bool stream, bool collect_metrics, bool fail_fast,
-    std::vector<BatchGenerationResult::Item>& out_items,
-    const std::shared_ptr<std::atomic<bool>>& batch_abort,
-    const std::atomic<bool>* runtime_abort) {
-
-    SessionLease lease(session_manager_.get_or_create(base_config, session_id, engine_cfg));
-    if (!lease) {
-        for (const auto& s : inputs) {
-            out_items[s.input_index].status = OperationStatus::ErrorInternal;
-            out_items[s.input_index].error_message = "Gagal inisialisasi sesi multi-sequence";
-        }
-        return;
-    }
-    std::lock_guard<std::mutex> lock(lease->mutex);
-    BatchGenerationPipeline::execute_multi_sequence(
-        *lease, inputs, stream, collect_metrics, fail_fast, out_items, batch_abort, runtime_abort);
-}
-
-void LlamaBackendProvider::preload(const std::string& config_path, const EngineConfig& engine_cfg) {
-    if (utils::detect_config_type(config_path) == utils::ConfigType::Embedding) {
-        embedding_engine_.preload(config_path, engine_cfg);
-        return;
-    }
-    std::string sid = load_llm_config(config_path).session_id;
-    if (sid.empty()) sid = engine_cfg.session.default_session_id;
-    if (sid.empty()) sid = "default";
-    (void)session_manager_.get_or_create(config_path, sid, engine_cfg);
-}
-
-void LlamaBackendProvider::reset_session(const std::string& config_path,
-                                         const std::string& session_id) {
-    session_manager_.reset_session(config_path, session_id);
-}
-
-void LlamaBackendProvider::reset_session(const std::string& session_id) {
-    session_manager_.reset_session(session_id);
-}
-
-void LlamaBackendProvider::reset_all_sessions(const std::string& config_path) {
-    session_manager_.reset_all_sessions(config_path);
-}
-
-Result<EmbeddingResult> LlamaBackendProvider::embed(
-    const std::string& config_path, const EmbeddingRequest& request,
-    const EngineConfig& engine_cfg) {
-    return embedding_engine_.embed(config_path, request, engine_cfg);
-}
-
-Result<BatchEmbeddingResult> LlamaBackendProvider::embed_batch(
-    const std::string& config_path, const BatchEmbeddingRequest& request,
-    const EngineConfig& engine_cfg) {
-    return embedding_engine_.embed_batch(config_path, request, engine_cfg);
-}
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.hpp
-```
-// modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.hpp
-#pragma once
-
-#include "core/backend_interface.hpp"
-
-#include "backend/backend_manager.hpp"
-#include "embedding/embedding_engine.hpp"
-#include "generation/batch_generation_pipeline.hpp"
-#include "generation/generation_pipeline.hpp"
-#include "generation/session_manager.hpp"
-#include "model/model_manager.hpp"
-#include "utils/file_utils.hpp"
-
-#include <atomic>
-#include <mutex>
-#include <string>
-#include <vector>
-
-namespace simulacrum::engine {
-
-// Adaptor yang membungkus pipeline llama.cpp yang sudah ada di balik
-// IBackendProvider / ILlmBackend / IEmbeddingBackend.
-class LlamaBackendProvider final
-    : public IBackendProvider,
-      public ILlmBackend,
-      public IEmbeddingBackend {
-public:
-    LlamaBackendProvider() = default;
-    ~LlamaBackendProvider() override { shutdown(); }
-
-    std::string name() const override { return "llama_cpp"; }
-    BackendCapabilities capabilities() const override {
-        return BackendCapabilities{/*llm=*/true, /*embedding=*/true,
-                                   /*stt=*/false, /*tts=*/false};
-    }
-
-    OperationStatus initialize(const EngineConfig& cfg, std::string& err_out) override;
-    void update_config(const EngineConfig& cfg) override;
-    void shutdown() override;
-
-    std::vector<ResidentModelInfo> resident_models() const override;
-    void evict_idle_model(const std::string& model_key) override;
-
-    ILlmBackend*       llm() override       { return this; }
-    IEmbeddingBackend* embedding() override { return this; }
-
-    Result<GenerationResult> generate(
-        const std::string& config_path, const std::string& session_id,
-        const GenerationRequest& request, const EngineConfig& engine_cfg,
-        bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) override;
-
-    Result<GenerationResult> generate(
-        const LlmConfig& config, const std::string& session_id,
-        const GenerationRequest& request, const EngineConfig& engine_cfg,
-        bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) override;
-
-    void generate_multi_sequence(
-        const LlmConfig& base_config, const std::string& session_id,
-        const std::vector<MultiSeqSlotInput>& inputs, const EngineConfig& engine_cfg,
-        bool stream, bool collect_metrics, bool fail_fast,
-        std::vector<BatchGenerationResult::Item>& out_items,
-        const std::shared_ptr<std::atomic<bool>>& batch_abort,
-        const std::atomic<bool>* runtime_abort) override;
-
-    void preload(const std::string& config_path, const EngineConfig& engine_cfg) override;
-    void reset_session(const std::string& config_path, const std::string& session_id) override;
-    void reset_session(const std::string& session_id) override;
-    void reset_all_sessions(const std::string& config_path) override;
-
-    Result<EmbeddingResult> embed(
-        const std::string& config_path, const EmbeddingRequest& request,
-        const EngineConfig& engine_cfg) override;
-
-    Result<BatchEmbeddingResult> embed_batch(
-        const std::string& config_path, const BatchEmbeddingRequest& request,
-        const EngineConfig& engine_cfg) override;
-
-private:
-    std::mutex init_mutex_;
-    bool initialized_ = false;
-    GenerationSessionManager session_manager_;
-    EmbeddingEngine embedding_engine_;
-};
-
-} // namespace simulacrum::engine
-
-```
-
 ## File: modules/runtime-engine/src/backends/sherpa_onnx/sherpa_backend_provider.cpp
 ```
 // modules/runtime-engine/src/backends/sherpa_onnx/sherpa_backend_provider.cpp
@@ -9000,6 +9934,459 @@ namespace simulacrum::engine {
 // Seluruh implementasi SherpaBackendProvider berada di header (inline).
 // File ini menjaga struktur src/backends/sherpa_onnx/ tetap konsisten dengan
 // CMake GLOB_RECURSE dan memudahkan penambahan kode non-inline di kemudian hari.
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/backends/sherpa_onnx/sherpa_tts_backend.cpp
+```
+// modules/runtime-engine/src/backends/sherpa_onnx/sherpa_tts_backend.cpp
+#include "backends/sherpa_onnx/sherpa_tts_backend.hpp"
+#include "utils/file_utils.hpp"
+
+#include "sherpa-onnx/c-api/c-api.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <stdexcept>
+#include <utility>
+
+namespace simulacrum::engine {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+struct TtsUseGuard {
+    std::shared_ptr<void> ref;
+    std::atomic<int32_t>* counter = nullptr;
+    std::chrono::steady_clock::time_point* last_used = nullptr;
+
+    TtsUseGuard(std::shared_ptr<void> r, std::atomic<int32_t>* c,
+                std::chrono::steady_clock::time_point* lu)
+        : ref(std::move(r)), counter(c), last_used(lu) {
+        if (counter) counter->fetch_add(1, std::memory_order_acq_rel);
+    }
+    ~TtsUseGuard() {
+        if (last_used) *last_used = std::chrono::steady_clock::now();
+        if (counter) counter->fetch_sub(1, std::memory_order_acq_rel);
+    }
+};
+
+struct TtsCallbackContext {
+    const TtsRequest*        request = nullptr;
+    const std::atomic<bool>* runtime_abort = nullptr;
+    int32_t                  sample_rate = 22050;
+    bool                     stream = false;
+    bool                     cancelled = false;
+};
+
+int32_t sherpa_tts_stream_callback(const float* samples, int32_t n, void* arg) {
+    auto* ctx = static_cast<TtsCallbackContext*>(arg);
+    if (!ctx) return 1;
+
+    const bool aborted =
+        (ctx->runtime_abort && ctx->runtime_abort->load(std::memory_order_relaxed)) ||
+        (ctx->request && ctx->request->abort_signal &&
+         ctx->request->abort_signal->load(std::memory_order_relaxed));
+    if (aborted) {
+        ctx->cancelled = true;
+        return 0; // Hentikan sintesis kalimat berikutnya secara instan.
+    }
+
+    if (ctx->stream && ctx->request && ctx->request->on_audio_chunk && samples && n > 0) {
+        ctx->request->on_audio_chunk(samples, static_cast<size_t>(n), ctx->sample_rate);
+    }
+    return 1;
+}
+
+bool same_tts_model_config(const TtsConfig& a, const TtsConfig& b) {
+    return a.model.type == b.model.type &&
+           a.model.model_path == b.model.model_path &&
+           a.model.tokens_path == b.model.tokens_path &&
+           a.model.lexicon_path == b.model.lexicon_path &&
+           a.model.data_dir == b.model.data_dir &&
+           a.model.voices_path == b.model.voices_path &&
+           a.model.vocoder_path == b.model.vocoder_path &&
+           a.model.n_threads == b.model.n_threads &&
+           a.model.provider == b.model.provider &&
+           a.synthesis.noise_scale == b.synthesis.noise_scale &&
+           a.synthesis.noise_scale_w == b.synthesis.noise_scale_w &&
+           a.synthesis.length_scale == b.synthesis.length_scale;
+}
+
+} // namespace
+
+SherpaTtsBackend::TtsSession::~TtsSession() {
+    if (tts) {
+        SherpaOnnxDestroyOfflineTts(tts);
+        tts = nullptr;
+    }
+}
+
+void SherpaTtsBackend::load_tts(const TtsConfig& cfg, TtsSession& session) {
+    if (session.tts) {
+        SherpaOnnxDestroyOfflineTts(session.tts);
+        session.tts = nullptr;
+    }
+    session.load_status = OperationStatus::ErrorModelLoadFailed;
+    session.load_error.clear();
+    session.config    = cfg;
+    session.model_key = utils::canonical_model_key(cfg.model.model_path);
+
+    std::error_code ec;
+    if (cfg.model.model_path.empty() || !fs::is_regular_file(cfg.model.model_path, ec)) {
+        session.load_status = OperationStatus::ErrorModelNotFound;
+        session.load_error  = "File model ONNX TTS tidak ditemukan: " + cfg.model.model_path;
+        return;
+    }
+    if (cfg.model.tokens_path.empty() || !fs::is_regular_file(cfg.model.tokens_path, ec)) {
+        session.load_status = OperationStatus::ErrorModelNotFound;
+        session.load_error  = "File tokens.txt TTS tidak ditemukan: " + cfg.model.tokens_path;
+        return;
+    }
+
+    SherpaOnnxOfflineTtsConfig tcfg;
+    std::memset(&tcfg, 0, sizeof(tcfg));
+
+    tcfg.model.num_threads = std::max(1, cfg.model.n_threads);
+    tcfg.model.provider    = cfg.model.provider.empty() ? "cpu" : cfg.model.provider.c_str();
+    tcfg.model.debug       = 0;
+    tcfg.max_num_sentences = 1; // 1 kalimat per chunk -> latensi streaming terendah
+
+    if (cfg.model.type == "vits") {
+        tcfg.model.vits.model         = cfg.model.model_path.c_str();
+        tcfg.model.vits.tokens        = cfg.model.tokens_path.c_str();
+        tcfg.model.vits.lexicon       = cfg.model.lexicon_path.c_str();
+        tcfg.model.vits.data_dir      = cfg.model.data_dir.c_str();
+        tcfg.model.vits.noise_scale   = cfg.synthesis.noise_scale;
+        tcfg.model.vits.noise_scale_w = cfg.synthesis.noise_scale_w;
+        tcfg.model.vits.length_scale  = cfg.synthesis.length_scale;
+    } else if (cfg.model.type == "kokoro") {
+        if (cfg.model.voices_path.empty() || !fs::is_regular_file(cfg.model.voices_path, ec)) {
+            session.load_status = OperationStatus::ErrorModelNotFound;
+            session.load_error  = "File voices.bin Kokoro tidak ditemukan: " + cfg.model.voices_path;
+            return;
+        }
+        tcfg.model.kokoro.model        = cfg.model.model_path.c_str();
+        tcfg.model.kokoro.voices       = cfg.model.voices_path.c_str();
+        tcfg.model.kokoro.tokens       = cfg.model.tokens_path.c_str();
+        tcfg.model.kokoro.data_dir     = cfg.model.data_dir.c_str();
+        tcfg.model.kokoro.lexicon      = cfg.model.lexicon_path.c_str();
+        tcfg.model.kokoro.length_scale = cfg.synthesis.length_scale;
+    } else if (cfg.model.type == "matcha") {
+        if (cfg.model.vocoder_path.empty() || !fs::is_regular_file(cfg.model.vocoder_path, ec)) {
+            session.load_status = OperationStatus::ErrorModelNotFound;
+            session.load_error  = "File vocoder Matcha tidak ditemukan: " + cfg.model.vocoder_path;
+            return;
+        }
+        tcfg.model.matcha.acoustic_model = cfg.model.model_path.c_str();
+        tcfg.model.matcha.vocoder        = cfg.model.vocoder_path.c_str();
+        tcfg.model.matcha.tokens         = cfg.model.tokens_path.c_str();
+        tcfg.model.matcha.lexicon        = cfg.model.lexicon_path.c_str();
+        tcfg.model.matcha.data_dir       = cfg.model.data_dir.c_str();
+        tcfg.model.matcha.noise_scale    = cfg.synthesis.noise_scale;
+        tcfg.model.matcha.length_scale   = cfg.synthesis.length_scale;
+    } else {
+        session.load_status = OperationStatus::ErrorInvalidConfig;
+        session.load_error  = "Tipe model TTS sherpa-onnx tidak dikenal: " + cfg.model.type;
+        return;
+    }
+
+    session.tts = SherpaOnnxCreateOfflineTts(&tcfg);
+    if (!session.tts) {
+        session.load_status = OperationStatus::ErrorModelLoadFailed;
+        session.load_error  = "SherpaOnnxCreateOfflineTts gagal memuat model: " + cfg.model.model_path;
+        return;
+    }
+
+    session.sample_rate = SherpaOnnxOfflineTtsSampleRate(session.tts);
+    session.load_status = OperationStatus::Success;
+}
+
+std::shared_ptr<SherpaTtsBackend::TtsSession> SherpaTtsBackend::get_or_create_from_file(
+    const std::string& config_path) {
+
+    std::shared_ptr<TtsSession> sess;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        auto it = sessions_.find(config_path);
+        if (it != sessions_.end()) {
+            sess = it->second;
+        } else {
+            sess = std::make_shared<TtsSession>();
+            sess->session_key = config_path;
+            sess->config_path = config_path;
+            sessions_[config_path] = sess;
+        }
+    }
+
+    std::lock_guard<std::mutex> slock(sess->mutex);
+    const uint64_t fp = utils::file_fingerprint(config_path);
+    if (!sess->valid() || fp != sess->config_fingerprint) {
+        try {
+            TtsConfig cfg = load_tts_config(config_path);
+            sess->config_fingerprint = fp;
+            if (!sess->valid() || !same_tts_model_config(sess->config, cfg)) {
+                load_tts(cfg, *sess);
+            } else {
+                sess->config = std::move(cfg);
+            }
+        } catch (const std::exception& e) {
+            sess->load_status = OperationStatus::ErrorInvalidConfig;
+            sess->load_error  = e.what();
+        }
+    }
+    sess->last_used = std::chrono::steady_clock::now();
+    return sess;
+}
+
+std::shared_ptr<SherpaTtsBackend::TtsSession> SherpaTtsBackend::get_or_create_from_struct(
+    const TtsConfig& config) {
+
+    const std::string key = "struct::" + utils::canonical_model_key(config.model.model_path) +
+                            "::" + config.model.type;
+    std::shared_ptr<TtsSession> sess;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        auto it = sessions_.find(key);
+        if (it != sessions_.end()) {
+            sess = it->second;
+        } else {
+            sess = std::make_shared<TtsSession>();
+            sess->session_key = key;
+            sessions_[key] = sess;
+        }
+    }
+
+    std::lock_guard<std::mutex> slock(sess->mutex);
+    if (!sess->valid() || !same_tts_model_config(sess->config, config)) {
+        load_tts(config, *sess);
+    } else {
+        sess->config = config;
+    }
+    sess->last_used = std::chrono::steady_clock::now();
+    return sess;
+}
+
+Result<TtsResult> SherpaTtsBackend::run_synthesize(
+    TtsSession& session,
+    const TtsRequest& request,
+    bool stream,
+    const std::atomic<bool>* runtime_abort) {
+
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+
+    if (!session.valid()) {
+        return Result<TtsResult>::error(session.load_status, session.load_error);
+    }
+    if ((runtime_abort && runtime_abort->load(std::memory_order_relaxed)) ||
+        (request.abort_signal && request.abort_signal->load(std::memory_order_relaxed))) {
+        TtsResult r;
+        r.cancelled = true;
+        r.success = true;
+        return Result<TtsResult>::success(std::move(r));
+    }
+
+    const int32_t sid   = request.speaker_id.value_or(session.config.synthesis.default_speaker_id);
+    const float   speed = request.speed.value_or(session.config.synthesis.default_speed);
+    if (speed <= 0.0f) {
+        return Result<TtsResult>::error(OperationStatus::ErrorInvalidInput,
+                                        "TtsRequest::speed harus > 0");
+    }
+
+    TtsCallbackContext cb_ctx;
+    cb_ctx.request       = &request;
+    cb_ctx.runtime_abort = runtime_abort;
+    cb_ctx.sample_rate   = session.sample_rate;
+    cb_ctx.stream        = stream;
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+    std::unique_ptr<const SherpaOnnxGeneratedAudio,
+                    decltype(&SherpaOnnxDestroyOfflineTtsGeneratedAudio)>
+        audio(SherpaOnnxOfflineTtsGenerateWithCallbackWithArg(
+                  session.tts, request.text.c_str(), sid, speed,
+                  sherpa_tts_stream_callback, &cb_ctx),
+              SherpaOnnxDestroyOfflineTtsGeneratedAudio);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+    TtsResult out;
+    out.cancelled = cb_ctx.cancelled;
+    if (audio && audio->samples && audio->n > 0) {
+        out.audio.sample_rate = audio->sample_rate > 0 ? audio->sample_rate : session.sample_rate;
+        out.audio.samples.assign(audio->samples, audio->samples + audio->n);
+    } else if (!out.cancelled) {
+        return Result<TtsResult>::error(OperationStatus::ErrorInternal,
+                                        "SherpaOnnxOfflineTts menghasilkan 0 sample audio");
+    }
+
+    out.elapsed_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+    const double dur = out.audio.duration_sec();
+    out.rtf     = dur > 0.0 ? ((out.elapsed_ms / 1000.0) / dur) : 0.0;
+    out.success = true;
+    return Result<TtsResult>::success(std::move(out));
+}
+
+Result<TtsResult> SherpaTtsBackend::synthesize(
+    const std::string& config_path,
+    const TtsRequest& request,
+    const EngineConfig&,
+    bool stream,
+    const std::atomic<bool>* runtime_abort) {
+
+    auto sess = get_or_create_from_file(config_path);
+    TtsUseGuard use(sess, &sess->active_users, &sess->last_used);
+    std::lock_guard<std::mutex> slock(sess->mutex);
+    return run_synthesize(*sess, request, stream, runtime_abort);
+}
+
+Result<TtsResult> SherpaTtsBackend::synthesize(
+    const TtsConfig& config,
+    const TtsRequest& request,
+    const EngineConfig&,
+    bool stream,
+    const std::atomic<bool>* runtime_abort) {
+
+    auto sess = get_or_create_from_struct(config);
+    TtsUseGuard use(sess, &sess->active_users, &sess->last_used);
+    std::lock_guard<std::mutex> slock(sess->mutex);
+    return run_synthesize(*sess, request, stream, runtime_abort);
+}
+
+void SherpaTtsBackend::preload(const std::string& config_path, const EngineConfig&) {
+    (void)get_or_create_from_file(config_path);
+}
+
+std::vector<ResidentModelInfo> SherpaTtsBackend::resident_models() const {
+    std::vector<ResidentModelInfo> out;
+    std::lock_guard<std::mutex> lock(registry_mutex_);
+    for (const auto& kv : sessions_) {
+        const auto& s = kv.second;
+        if (!s || !s->valid()) continue;
+        ResidentModelInfo info;
+        info.model_key = s->model_key;
+        info.modality  = ModelModality::Tts;
+        info.in_use    = s->is_in_use() || s.use_count() > 1;
+        info.last_used = s->last_used;
+        out.push_back(std::move(info));
+    }
+    return out;
+}
+
+void SherpaTtsBackend::evict_idle_model(const std::string& model_key) {
+    std::vector<std::shared_ptr<TtsSession>> evicted;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        for (auto it = sessions_.begin(); it != sessions_.end();) {
+            auto& s = it->second;
+            if (s && s->model_key == model_key && !s->is_in_use() && s.use_count() <= 1) {
+                evicted.push_back(std::move(s));
+                it = sessions_.erase(it);
+                continue;
+            }
+            ++it;
+        }
+    }
+    evicted.clear();
+}
+
+void SherpaTtsBackend::shutdown() {
+    std::unordered_map<std::string, std::shared_ptr<TtsSession>> copy;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        copy = std::move(sessions_);
+    }
+    copy.clear();
+}
+
+} // namespace simulacrum::engine
+
+```
+
+## File: modules/runtime-engine/src/backends/sherpa_onnx/sherpa_stt_backend.hpp
+```
+// modules/runtime-engine/src/backends/sherpa_onnx/sherpa_stt_backend.hpp
+#pragma once
+
+#include "core/backend_interface.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct SherpaOnnxOfflineRecognizer;
+
+namespace simulacrum::engine {
+
+class SherpaSttBackend final : public ISttBackend {
+public:
+    SherpaSttBackend() = default;
+    ~SherpaSttBackend() override { shutdown(); }
+
+    Result<SttResult> transcribe(
+        const std::string& config_path,
+        const SttRequest& request,
+        const EngineConfig& engine_cfg,
+        const std::atomic<bool>* runtime_abort) override;
+
+    Result<SttResult> transcribe(
+        const SttConfig& config,
+        const SttRequest& request,
+        const EngineConfig& engine_cfg,
+        const std::atomic<bool>* runtime_abort) override;
+
+    void preload(const std::string& config_path, const EngineConfig& engine_cfg) override;
+
+    std::vector<ResidentModelInfo> resident_models() const;
+    void evict_idle_model(const std::string& model_key);
+    void shutdown();
+
+private:
+    struct SttSession {
+        std::mutex mutex; // Lock per sesi
+        std::atomic<int32_t> active_users{0};
+        std::chrono::steady_clock::time_point last_used = std::chrono::steady_clock::now();
+
+        std::string session_key;
+        std::string config_path;
+        uint64_t config_fingerprint = 0;
+        std::string model_key;
+        SttConfig config;
+
+        const SherpaOnnxOfflineRecognizer* recognizer = nullptr;
+        OperationStatus load_status = OperationStatus::ErrorModelLoadFailed;
+        std::string load_error;
+
+        ~SttSession();
+        bool valid() const { return recognizer != nullptr; }
+        bool is_in_use() const { return active_users.load(std::memory_order_acquire) > 0; }
+    };
+
+    std::shared_ptr<SttSession> get_or_create_from_file(const std::string& config_path);
+    std::shared_ptr<SttSession> get_or_create_from_struct(const SttConfig& config);
+    static void load_recognizer(const SttConfig& cfg, SttSession& session);
+    static Result<SttResult> run_transcribe(
+        SttSession& session,
+        const SttRequest& request,
+        const std::atomic<bool>* runtime_abort);
+
+    mutable std::mutex registry_mutex_;
+    std::unordered_map<std::string, std::shared_ptr<SttSession>> sessions_;
+};
 
 } // namespace simulacrum::engine
 
@@ -9602,459 +10989,6 @@ void SherpaSttBackend::shutdown() {
 
 ```
 
-## File: modules/runtime-engine/src/backends/sherpa_onnx/sherpa_stt_backend.hpp
-```
-// modules/runtime-engine/src/backends/sherpa_onnx/sherpa_stt_backend.hpp
-#pragma once
-
-#include "core/backend_interface.hpp"
-
-#include <atomic>
-#include <chrono>
-#include <cstdint>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <unordered_map>
-#include <vector>
-
-struct SherpaOnnxOfflineRecognizer;
-
-namespace simulacrum::engine {
-
-class SherpaSttBackend final : public ISttBackend {
-public:
-    SherpaSttBackend() = default;
-    ~SherpaSttBackend() override { shutdown(); }
-
-    Result<SttResult> transcribe(
-        const std::string& config_path,
-        const SttRequest& request,
-        const EngineConfig& engine_cfg,
-        const std::atomic<bool>* runtime_abort) override;
-
-    Result<SttResult> transcribe(
-        const SttConfig& config,
-        const SttRequest& request,
-        const EngineConfig& engine_cfg,
-        const std::atomic<bool>* runtime_abort) override;
-
-    void preload(const std::string& config_path, const EngineConfig& engine_cfg) override;
-
-    std::vector<ResidentModelInfo> resident_models() const;
-    void evict_idle_model(const std::string& model_key);
-    void shutdown();
-
-private:
-    struct SttSession {
-        std::mutex mutex; // Lock per sesi
-        std::atomic<int32_t> active_users{0};
-        std::chrono::steady_clock::time_point last_used = std::chrono::steady_clock::now();
-
-        std::string session_key;
-        std::string config_path;
-        uint64_t config_fingerprint = 0;
-        std::string model_key;
-        SttConfig config;
-
-        const SherpaOnnxOfflineRecognizer* recognizer = nullptr;
-        OperationStatus load_status = OperationStatus::ErrorModelLoadFailed;
-        std::string load_error;
-
-        ~SttSession();
-        bool valid() const { return recognizer != nullptr; }
-        bool is_in_use() const { return active_users.load(std::memory_order_acquire) > 0; }
-    };
-
-    std::shared_ptr<SttSession> get_or_create_from_file(const std::string& config_path);
-    std::shared_ptr<SttSession> get_or_create_from_struct(const SttConfig& config);
-    static void load_recognizer(const SttConfig& cfg, SttSession& session);
-    static Result<SttResult> run_transcribe(
-        SttSession& session,
-        const SttRequest& request,
-        const std::atomic<bool>* runtime_abort);
-
-    mutable std::mutex registry_mutex_;
-    std::unordered_map<std::string, std::shared_ptr<SttSession>> sessions_;
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/src/backends/sherpa_onnx/sherpa_tts_backend.cpp
-```
-// modules/runtime-engine/src/backends/sherpa_onnx/sherpa_tts_backend.cpp
-#include "backends/sherpa_onnx/sherpa_tts_backend.hpp"
-#include "utils/file_utils.hpp"
-
-#include "sherpa-onnx/c-api/c-api.h"
-
-#include <algorithm>
-#include <chrono>
-#include <cstring>
-#include <filesystem>
-#include <stdexcept>
-#include <utility>
-
-namespace simulacrum::engine {
-
-namespace fs = std::filesystem;
-
-namespace {
-
-struct TtsUseGuard {
-    std::shared_ptr<void> ref;
-    std::atomic<int32_t>* counter = nullptr;
-    std::chrono::steady_clock::time_point* last_used = nullptr;
-
-    TtsUseGuard(std::shared_ptr<void> r, std::atomic<int32_t>* c,
-                std::chrono::steady_clock::time_point* lu)
-        : ref(std::move(r)), counter(c), last_used(lu) {
-        if (counter) counter->fetch_add(1, std::memory_order_acq_rel);
-    }
-    ~TtsUseGuard() {
-        if (last_used) *last_used = std::chrono::steady_clock::now();
-        if (counter) counter->fetch_sub(1, std::memory_order_acq_rel);
-    }
-};
-
-struct TtsCallbackContext {
-    const TtsRequest*        request = nullptr;
-    const std::atomic<bool>* runtime_abort = nullptr;
-    int32_t                  sample_rate = 22050;
-    bool                     stream = false;
-    bool                     cancelled = false;
-};
-
-int32_t sherpa_tts_stream_callback(const float* samples, int32_t n, void* arg) {
-    auto* ctx = static_cast<TtsCallbackContext*>(arg);
-    if (!ctx) return 1;
-
-    const bool aborted =
-        (ctx->runtime_abort && ctx->runtime_abort->load(std::memory_order_relaxed)) ||
-        (ctx->request && ctx->request->abort_signal &&
-         ctx->request->abort_signal->load(std::memory_order_relaxed));
-    if (aborted) {
-        ctx->cancelled = true;
-        return 0; // Hentikan sintesis kalimat berikutnya secara instan.
-    }
-
-    if (ctx->stream && ctx->request && ctx->request->on_audio_chunk && samples && n > 0) {
-        ctx->request->on_audio_chunk(samples, static_cast<size_t>(n), ctx->sample_rate);
-    }
-    return 1;
-}
-
-bool same_tts_model_config(const TtsConfig& a, const TtsConfig& b) {
-    return a.model.type == b.model.type &&
-           a.model.model_path == b.model.model_path &&
-           a.model.tokens_path == b.model.tokens_path &&
-           a.model.lexicon_path == b.model.lexicon_path &&
-           a.model.data_dir == b.model.data_dir &&
-           a.model.voices_path == b.model.voices_path &&
-           a.model.vocoder_path == b.model.vocoder_path &&
-           a.model.n_threads == b.model.n_threads &&
-           a.model.provider == b.model.provider &&
-           a.synthesis.noise_scale == b.synthesis.noise_scale &&
-           a.synthesis.noise_scale_w == b.synthesis.noise_scale_w &&
-           a.synthesis.length_scale == b.synthesis.length_scale;
-}
-
-} // namespace
-
-SherpaTtsBackend::TtsSession::~TtsSession() {
-    if (tts) {
-        SherpaOnnxDestroyOfflineTts(tts);
-        tts = nullptr;
-    }
-}
-
-void SherpaTtsBackend::load_tts(const TtsConfig& cfg, TtsSession& session) {
-    if (session.tts) {
-        SherpaOnnxDestroyOfflineTts(session.tts);
-        session.tts = nullptr;
-    }
-    session.load_status = OperationStatus::ErrorModelLoadFailed;
-    session.load_error.clear();
-    session.config    = cfg;
-    session.model_key = utils::canonical_model_key(cfg.model.model_path);
-
-    std::error_code ec;
-    if (cfg.model.model_path.empty() || !fs::is_regular_file(cfg.model.model_path, ec)) {
-        session.load_status = OperationStatus::ErrorModelNotFound;
-        session.load_error  = "File model ONNX TTS tidak ditemukan: " + cfg.model.model_path;
-        return;
-    }
-    if (cfg.model.tokens_path.empty() || !fs::is_regular_file(cfg.model.tokens_path, ec)) {
-        session.load_status = OperationStatus::ErrorModelNotFound;
-        session.load_error  = "File tokens.txt TTS tidak ditemukan: " + cfg.model.tokens_path;
-        return;
-    }
-
-    SherpaOnnxOfflineTtsConfig tcfg;
-    std::memset(&tcfg, 0, sizeof(tcfg));
-
-    tcfg.model.num_threads = std::max(1, cfg.model.n_threads);
-    tcfg.model.provider    = cfg.model.provider.empty() ? "cpu" : cfg.model.provider.c_str();
-    tcfg.model.debug       = 0;
-    tcfg.max_num_sentences = 1; // 1 kalimat per chunk -> latensi streaming terendah
-
-    if (cfg.model.type == "vits") {
-        tcfg.model.vits.model         = cfg.model.model_path.c_str();
-        tcfg.model.vits.tokens        = cfg.model.tokens_path.c_str();
-        tcfg.model.vits.lexicon       = cfg.model.lexicon_path.c_str();
-        tcfg.model.vits.data_dir      = cfg.model.data_dir.c_str();
-        tcfg.model.vits.noise_scale   = cfg.synthesis.noise_scale;
-        tcfg.model.vits.noise_scale_w = cfg.synthesis.noise_scale_w;
-        tcfg.model.vits.length_scale  = cfg.synthesis.length_scale;
-    } else if (cfg.model.type == "kokoro") {
-        if (cfg.model.voices_path.empty() || !fs::is_regular_file(cfg.model.voices_path, ec)) {
-            session.load_status = OperationStatus::ErrorModelNotFound;
-            session.load_error  = "File voices.bin Kokoro tidak ditemukan: " + cfg.model.voices_path;
-            return;
-        }
-        tcfg.model.kokoro.model        = cfg.model.model_path.c_str();
-        tcfg.model.kokoro.voices       = cfg.model.voices_path.c_str();
-        tcfg.model.kokoro.tokens       = cfg.model.tokens_path.c_str();
-        tcfg.model.kokoro.data_dir     = cfg.model.data_dir.c_str();
-        tcfg.model.kokoro.lexicon      = cfg.model.lexicon_path.c_str();
-        tcfg.model.kokoro.length_scale = cfg.synthesis.length_scale;
-    } else if (cfg.model.type == "matcha") {
-        if (cfg.model.vocoder_path.empty() || !fs::is_regular_file(cfg.model.vocoder_path, ec)) {
-            session.load_status = OperationStatus::ErrorModelNotFound;
-            session.load_error  = "File vocoder Matcha tidak ditemukan: " + cfg.model.vocoder_path;
-            return;
-        }
-        tcfg.model.matcha.acoustic_model = cfg.model.model_path.c_str();
-        tcfg.model.matcha.vocoder        = cfg.model.vocoder_path.c_str();
-        tcfg.model.matcha.tokens         = cfg.model.tokens_path.c_str();
-        tcfg.model.matcha.lexicon        = cfg.model.lexicon_path.c_str();
-        tcfg.model.matcha.data_dir       = cfg.model.data_dir.c_str();
-        tcfg.model.matcha.noise_scale    = cfg.synthesis.noise_scale;
-        tcfg.model.matcha.length_scale   = cfg.synthesis.length_scale;
-    } else {
-        session.load_status = OperationStatus::ErrorInvalidConfig;
-        session.load_error  = "Tipe model TTS sherpa-onnx tidak dikenal: " + cfg.model.type;
-        return;
-    }
-
-    session.tts = SherpaOnnxCreateOfflineTts(&tcfg);
-    if (!session.tts) {
-        session.load_status = OperationStatus::ErrorModelLoadFailed;
-        session.load_error  = "SherpaOnnxCreateOfflineTts gagal memuat model: " + cfg.model.model_path;
-        return;
-    }
-
-    session.sample_rate = SherpaOnnxOfflineTtsSampleRate(session.tts);
-    session.load_status = OperationStatus::Success;
-}
-
-std::shared_ptr<SherpaTtsBackend::TtsSession> SherpaTtsBackend::get_or_create_from_file(
-    const std::string& config_path) {
-
-    std::shared_ptr<TtsSession> sess;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        auto it = sessions_.find(config_path);
-        if (it != sessions_.end()) {
-            sess = it->second;
-        } else {
-            sess = std::make_shared<TtsSession>();
-            sess->session_key = config_path;
-            sess->config_path = config_path;
-            sessions_[config_path] = sess;
-        }
-    }
-
-    std::lock_guard<std::mutex> slock(sess->mutex);
-    const uint64_t fp = utils::file_fingerprint(config_path);
-    if (!sess->valid() || fp != sess->config_fingerprint) {
-        try {
-            TtsConfig cfg = load_tts_config(config_path);
-            sess->config_fingerprint = fp;
-            if (!sess->valid() || !same_tts_model_config(sess->config, cfg)) {
-                load_tts(cfg, *sess);
-            } else {
-                sess->config = std::move(cfg);
-            }
-        } catch (const std::exception& e) {
-            sess->load_status = OperationStatus::ErrorInvalidConfig;
-            sess->load_error  = e.what();
-        }
-    }
-    sess->last_used = std::chrono::steady_clock::now();
-    return sess;
-}
-
-std::shared_ptr<SherpaTtsBackend::TtsSession> SherpaTtsBackend::get_or_create_from_struct(
-    const TtsConfig& config) {
-
-    const std::string key = "struct::" + utils::canonical_model_key(config.model.model_path) +
-                            "::" + config.model.type;
-    std::shared_ptr<TtsSession> sess;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        auto it = sessions_.find(key);
-        if (it != sessions_.end()) {
-            sess = it->second;
-        } else {
-            sess = std::make_shared<TtsSession>();
-            sess->session_key = key;
-            sessions_[key] = sess;
-        }
-    }
-
-    std::lock_guard<std::mutex> slock(sess->mutex);
-    if (!sess->valid() || !same_tts_model_config(sess->config, config)) {
-        load_tts(config, *sess);
-    } else {
-        sess->config = config;
-    }
-    sess->last_used = std::chrono::steady_clock::now();
-    return sess;
-}
-
-Result<TtsResult> SherpaTtsBackend::run_synthesize(
-    TtsSession& session,
-    const TtsRequest& request,
-    bool stream,
-    const std::atomic<bool>* runtime_abort) {
-
-    using Clock = std::chrono::steady_clock;
-    const auto t0 = Clock::now();
-
-    if (!session.valid()) {
-        return Result<TtsResult>::error(session.load_status, session.load_error);
-    }
-    if ((runtime_abort && runtime_abort->load(std::memory_order_relaxed)) ||
-        (request.abort_signal && request.abort_signal->load(std::memory_order_relaxed))) {
-        TtsResult r;
-        r.cancelled = true;
-        r.success = true;
-        return Result<TtsResult>::success(std::move(r));
-    }
-
-    const int32_t sid   = request.speaker_id.value_or(session.config.synthesis.default_speaker_id);
-    const float   speed = request.speed.value_or(session.config.synthesis.default_speed);
-    if (speed <= 0.0f) {
-        return Result<TtsResult>::error(OperationStatus::ErrorInvalidInput,
-                                        "TtsRequest::speed harus > 0");
-    }
-
-    TtsCallbackContext cb_ctx;
-    cb_ctx.request       = &request;
-    cb_ctx.runtime_abort = runtime_abort;
-    cb_ctx.sample_rate   = session.sample_rate;
-    cb_ctx.stream        = stream;
-
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-    std::unique_ptr<const SherpaOnnxGeneratedAudio,
-                    decltype(&SherpaOnnxDestroyOfflineTtsGeneratedAudio)>
-        audio(SherpaOnnxOfflineTtsGenerateWithCallbackWithArg(
-                  session.tts, request.text.c_str(), sid, speed,
-                  sherpa_tts_stream_callback, &cb_ctx),
-              SherpaOnnxDestroyOfflineTtsGeneratedAudio);
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-
-    TtsResult out;
-    out.cancelled = cb_ctx.cancelled;
-    if (audio && audio->samples && audio->n > 0) {
-        out.audio.sample_rate = audio->sample_rate > 0 ? audio->sample_rate : session.sample_rate;
-        out.audio.samples.assign(audio->samples, audio->samples + audio->n);
-    } else if (!out.cancelled) {
-        return Result<TtsResult>::error(OperationStatus::ErrorInternal,
-                                        "SherpaOnnxOfflineTts menghasilkan 0 sample audio");
-    }
-
-    out.elapsed_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-    const double dur = out.audio.duration_sec();
-    out.rtf     = dur > 0.0 ? ((out.elapsed_ms / 1000.0) / dur) : 0.0;
-    out.success = true;
-    return Result<TtsResult>::success(std::move(out));
-}
-
-Result<TtsResult> SherpaTtsBackend::synthesize(
-    const std::string& config_path,
-    const TtsRequest& request,
-    const EngineConfig&,
-    bool stream,
-    const std::atomic<bool>* runtime_abort) {
-
-    auto sess = get_or_create_from_file(config_path);
-    TtsUseGuard use(sess, &sess->active_users, &sess->last_used);
-    std::lock_guard<std::mutex> slock(sess->mutex);
-    return run_synthesize(*sess, request, stream, runtime_abort);
-}
-
-Result<TtsResult> SherpaTtsBackend::synthesize(
-    const TtsConfig& config,
-    const TtsRequest& request,
-    const EngineConfig&,
-    bool stream,
-    const std::atomic<bool>* runtime_abort) {
-
-    auto sess = get_or_create_from_struct(config);
-    TtsUseGuard use(sess, &sess->active_users, &sess->last_used);
-    std::lock_guard<std::mutex> slock(sess->mutex);
-    return run_synthesize(*sess, request, stream, runtime_abort);
-}
-
-void SherpaTtsBackend::preload(const std::string& config_path, const EngineConfig&) {
-    (void)get_or_create_from_file(config_path);
-}
-
-std::vector<ResidentModelInfo> SherpaTtsBackend::resident_models() const {
-    std::vector<ResidentModelInfo> out;
-    std::lock_guard<std::mutex> lock(registry_mutex_);
-    for (const auto& kv : sessions_) {
-        const auto& s = kv.second;
-        if (!s || !s->valid()) continue;
-        ResidentModelInfo info;
-        info.model_key = s->model_key;
-        info.modality  = ModelModality::Tts;
-        info.in_use    = s->is_in_use() || s.use_count() > 1;
-        info.last_used = s->last_used;
-        out.push_back(std::move(info));
-    }
-    return out;
-}
-
-void SherpaTtsBackend::evict_idle_model(const std::string& model_key) {
-    std::vector<std::shared_ptr<TtsSession>> evicted;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        for (auto it = sessions_.begin(); it != sessions_.end();) {
-            auto& s = it->second;
-            if (s && s->model_key == model_key && !s->is_in_use() && s.use_count() <= 1) {
-                evicted.push_back(std::move(s));
-                it = sessions_.erase(it);
-                continue;
-            }
-            ++it;
-        }
-    }
-    evicted.clear();
-}
-
-void SherpaTtsBackend::shutdown() {
-    std::unordered_map<std::string, std::shared_ptr<TtsSession>> copy;
-    {
-        std::lock_guard<std::mutex> lock(registry_mutex_);
-        copy = std::move(sessions_);
-    }
-    copy.clear();
-}
-
-} // namespace simulacrum::engine
-
-```
-
 ## File: modules/runtime-engine/src/backends/sherpa_onnx/sherpa_tts_backend.hpp
 ```
 // modules/runtime-engine/src/backends/sherpa_onnx/sherpa_tts_backend.hpp
@@ -10139,1171 +11073,237 @@ private:
 
 ```
 
-## File: modules/runtime-engine/include/runtime-engine/embedding_identity.hpp
+## File: modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.hpp
 ```
+// modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.hpp
 #pragma once
 
-#include <string>
-#include <cstdint>
+#include "core/backend_interface.hpp"
 
-namespace simulacrum::engine {
+#include "backend/backend_manager.hpp"
+#include "embedding/embedding_engine.hpp"
+#include "generation/batch_generation_pipeline.hpp"
+#include "generation/generation_pipeline.hpp"
+#include "generation/session_manager.hpp"
+#include "model/model_manager.hpp"
+#include "utils/file_utils.hpp"
 
-enum class EmbeddingPooling {
-    Unspecified = -1,
-    None        = 0,
-    Mean        = 1,
-    Cls         = 2,
-    Last        = 3,
-    Rank        = 4
-};
-
-inline const char* pooling_name(EmbeddingPooling p) {
-    switch (p) {
-        case EmbeddingPooling::None: return "none";
-        case EmbeddingPooling::Mean: return "mean";
-        case EmbeddingPooling::Cls:  return "cls";
-        case EmbeddingPooling::Last: return "last";
-        case EmbeddingPooling::Rank: return "rank";
-        default:                     return "unspecified";
-    }
-}
-
-struct EmbeddingIdentity {
-    std::string      model_id;
-    std::string      model_version;
-    int32_t          dimension = 0;
-    EmbeddingPooling pooling = EmbeddingPooling::Unspecified;
-    bool             normalize = false;
-    std::string      preprocessing_version;
-
-    bool compatible_with(const EmbeddingIdentity& other) const {
-        return model_id == other.model_id
-            && model_version == other.model_version
-            && dimension == other.dimension
-            && pooling == other.pooling
-            && normalize == other.normalize
-            && preprocessing_version == other.preprocessing_version;
-    }
-
-    std::string to_string() const {
-        return model_id + "@" + model_version + " (dim=" + std::to_string(dimension) +
-               ", pool=" + pooling_name(pooling) +
-               ", norm=" + (normalize ? "true" : "false") +
-               ", preprocessing=" + preprocessing_version + ")";
-    }
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/embedding_request.hpp
-```
-#pragma once
-
-#include <string>
-#include <unordered_map>
-#include <vector>
-
-namespace simulacrum::engine {
-
-struct EmbeddingRequest {
-    std::string text;
-    std::string prompt;
-    std::unordered_map<std::string, std::string> variables;
-
-    std::string render() const {
-        if (prompt.empty()) return text;
-
-        std::string result;
-        result.reserve(prompt.size() + text.size());
-
-        size_t i = 0;
-        while (i < prompt.size()) {
-            if (prompt[i] == '{') {
-                const size_t close = prompt.find('}', i + 1);
-                if (close != std::string::npos) {
-                    const std::string key = prompt.substr(i + 1, close - (i + 1));
-                    if (key == "text") {
-                        result += text;
-                        i = close + 1;
-                        continue;
-                    }
-                    auto it = variables.find(key);
-                    if (it != variables.end()) {
-                        result += it->second;
-                        i = close + 1;
-                        continue;
-                    }
-                }
-            }
-            result.push_back(prompt[i]);
-            ++i;
-        }
-
-        return result;
-    }
-
-    bool valid() const { return !text.empty(); }
-};
-
-struct BatchEmbeddingRequest {
-    std::vector<EmbeddingRequest> requests;
-    bool valid() const { return !requests.empty(); }
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/embedding_result.hpp
-```
-#pragma once
-
-#include "runtime-engine/embedding_identity.hpp"
-#include "runtime-engine/runtime_status.hpp"
-
-#include <cstddef>
-#include <string>
-#include <vector>
-#include <cstdint>
-
-namespace simulacrum::engine {
-
-struct EmbeddingResult {
-    std::vector<float> values;
-    int32_t            dimension = 0;
-    EmbeddingIdentity  identity;
-    bool valid() const { return !values.empty(); }
-};
-
-struct BatchEmbeddingResult {
-    struct Item {
-        size_t input_index = 0;
-        OperationStatus status = OperationStatus::Success;
-        EmbeddingResult embedding;
-        std::string error_message;
-
-        bool ok() const { return status == OperationStatus::Success; }
-    };
-
-    std::vector<Item> items;
-
-    size_t successful_count() const {
-        size_t count = 0;
-        for (const auto& item : items) if (item.ok()) ++count;
-        return count;
-    }
-    size_t failed_count() const { return items.size() - successful_count(); }
-    bool valid() const { return !items.empty(); }
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/engine_config.hpp
-```
-#pragma once
-
-#include <string>
-#include <cstdint>
-#include "runtime-engine/runtime_config.hpp"
-
-namespace simulacrum::engine {
-
-enum class LoadStrategy {
-    Lazy,
-    Sequential,
-    Parallel
-};
-
-inline const char* load_strategy_name(LoadStrategy s) {
-    switch (s) {
-        case LoadStrategy::Lazy:       return "lazy";
-        case LoadStrategy::Sequential: return "sequential";
-        case LoadStrategy::Parallel:   return "parallel";
-    }
-    return "unknown";
-}
-
-inline LoadStrategy parse_load_strategy(const std::string& s) {
-    if (s == "sequential") return LoadStrategy::Sequential;
-    if (s == "parallel")   return LoadStrategy::Parallel;
-    return LoadStrategy::Lazy;
-}
-
-enum class ExecutionMode {
-    PerSession,  // Paralel antar sesi, serial per sesi (default)
-    Sequential,  // 1-per-1 global untuk seluruh engine (hemat RAM/CPU)
-    Pooled       // Dibatasi maksimal N slot konkruensi
-};
-
-inline const char* execution_mode_name(ExecutionMode m) {
-    switch (m) {
-        case ExecutionMode::PerSession: return "per_session";
-        case ExecutionMode::Sequential: return "sequential";
-        case ExecutionMode::Pooled:     return "pooled";
-    }
-    return "per_session";
-}
-
-inline ExecutionMode parse_execution_mode(const std::string& s) {
-    if (s == "sequential") return ExecutionMode::Sequential;
-    if (s == "pooled")     return ExecutionMode::Pooled;
-    return ExecutionMode::PerSession;
-}
-
-struct DefaultBackendsConfig {
-    std::string llm       = "llama_cpp";
-    std::string embedding = "llama_cpp";
-    std::string stt       = "sherpa_onnx";
-    std::string tts       = "sherpa_onnx";
-};
-
-struct EngineConfig {
-    LoadStrategy load_strategy = LoadStrategy::Lazy;
-    ExecutionMode execution_mode = ExecutionMode::PerSession;
-    uint32_t max_concurrency = 0;   // Digunakan pada mode 'pooled' (0 = hardware_concurrency)
-    uint32_t max_queue_size = 0;    // 0 = tanpa batas; > 0 tolak dengan ErrorBusy jika antrean penuh
-    uint32_t queue_timeout_ms = 0;  // 0 = tunggu tanpa batas; > 0 timeout jika terlalu lama antre
-    uint32_t max_loaded_models = 0; // 0 = tanpa batas; > 0 batas keras model unik di RAM
-
-    DefaultBackendsConfig default_backends;
-
-    std::string load_mode = "auto";
-    std::string lazy_mode = "auto";
-    std::string session_cache_path = ".cache/simulacrum/session-cache";
-    SessionConfig session;
-    bool verbose = false;
-    std::string backend_plugins_path;
-    bool enable_npu = true;
-};
-
-EngineConfig load_engine_config(const std::string& path);
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/generation_handle.hpp
-```
-#pragma once
-
-#include "runtime-engine/generation_result.hpp"
-#include "runtime-engine/runtime_status.hpp"
-
-#include <future>
-#include <memory>
 #include <atomic>
-#include <chrono>
+#include <mutex>
+#include <string>
+#include <vector>
 
 namespace simulacrum::engine {
 
-class GenerationHandle {
+// Adaptor yang membungkus pipeline llama.cpp yang sudah ada di balik
+// IBackendProvider / ILlmBackend / IEmbeddingBackend.
+class LlamaBackendProvider final
+    : public IBackendProvider,
+      public ILlmBackend,
+      public IEmbeddingBackend {
 public:
-    GenerationHandle(std::future<Result<GenerationResult>> future,
-                     std::shared_ptr<std::atomic<bool>> abort_signal)
-        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
+    LlamaBackendProvider() = default;
+    ~LlamaBackendProvider() override { shutdown(); }
 
-    // 1. Cek apakah proses sudah selesai tanpa memblokir
-    bool is_done() const {
-        if (!future_.valid()) return true;
-        return future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    std::string name() const override { return "llama_cpp"; }
+    BackendCapabilities capabilities() const override {
+        return BackendCapabilities{/*llm=*/true, /*embedding=*/true,
+                                   /*stt=*/false, /*tts=*/false};
     }
 
-    // 2. Batalkan generasi secara instan dari thread luar
-    void cancel() {
-        if (abort_signal_) {
-            abort_signal_->store(true, std::memory_order_relaxed);
-        }
-    }
+    OperationStatus initialize(const EngineConfig& cfg, std::string& err_out) override;
+    void update_config(const EngineConfig& cfg) override;
+    void shutdown() override;
 
-    // 3. Cek apakah request telah dibatalkan
-    bool is_cancelled() const {
-        return abort_signal_ && abort_signal_->load(std::memory_order_relaxed);
-    }
+    std::vector<ResidentModelInfo> resident_models() const override;
+    void evict_idle_model(const std::string& model_key) override;
 
-    // 4. Tunggu sampai selesai (blocking)
-    void wait() const {
-        if (future_.valid()) {
-            future_.wait();
-        }
-    }
+    ILlmBackend*       llm() override       { return this; }
+    IEmbeddingBackend* embedding() override { return this; }
 
-    // 5. Tunggu dengan batas waktu (misal: cek selama 50ms)
-    bool wait_for(std::chrono::milliseconds timeout) const {
-        if (!future_.valid()) return true;
-        return future_.wait_for(timeout) == std::future_status::ready;
-    }
-
-    // 6. Ambil hasil generasi (akan menunggu jika belum selesai)
-    Result<GenerationResult> get() {
-        if (!future_.valid()) {
-            return Result<GenerationResult>::error(
-                OperationStatus::ErrorInternal, "Handle sudah diambil atau tidak valid");
-        }
-        return future_.get();
-    }
-
-private:
-    mutable std::future<Result<GenerationResult>> future_;
-    std::shared_ptr<std::atomic<bool>> abort_signal_;
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/generation_request.hpp
-```
-// modules/runtime-engine/include/runtime-engine/generation_request.hpp
-#pragma once
-
-#include <cstdint>
-#include <string>
-#include <vector>
-#include <functional>
-#include <map>
-#include <atomic>
-#include <memory>
-#include <optional>
-
-namespace simulacrum::engine {
-
-struct GenerationRequest {
-    std::string session_id;
-
-    std::string prompt;
-
-    int32_t max_tokens = 256;
-    std::vector<std::string> stop_strings;
-    std::string grammar_gbnf;
-    std::string grammar_root = "root";
-    std::vector<std::string> banned_tokens;
-
-    struct ChatMessage {
-        struct ToolCall {
-            std::string name;
-            std::string arguments;
-            std::string id;
-        };
-        std::string role;
-        std::string content;
-        std::string reasoning_content;
-        std::string tool_name;
-        std::string tool_call_id;
-        std::vector<ToolCall> tool_calls;
-    };
-    struct ChatTool {
-        std::string name;
-        std::string description;
-        std::string parameters = "{}";
-    };
-    std::vector<ChatMessage> messages;
-    std::vector<ChatTool> tools;
-    std::string tool_choice = "auto";
-    bool parallel_tool_calls = false;
-    std::map<std::string, std::string> chat_template_kwargs;
-    std::string continue_final_message = "none";
-    bool force_pure_content = false;
-
-    std::function<void(const std::string& piece)> on_token;
-    std::function<void(const std::string& log)> on_log;
-    std::function<void(size_t prompt_tokens)> on_prompt_ready;
-
-    // Callback khusus saat model berada dalam fase penalaran (blok thinking).
-    std::function<void(const std::string& piece)> on_reasoning;
-
-    bool strip_thinking = true;
-
-    // Fleksibilitas: Izinkan override sampler per-request (tanpa perlu reload file JSON)
-    std::optional<float>    temperature_override;
-    std::optional<float>    top_p_override;
-    std::optional<int32_t>  top_k_override;
-
-    // Controls how much prior KV state is retained before this generation.
-    // anchor_turn=0 clears all KV; positive values retain tokens before that
-    // 1-based user turn. Positive anchors require chat messages.
-    bool reset_generate = true;
-    uint32_t anchor_turn = 0;
-
-    // Internal signal untuk menghentikan proses generasi di tengah jalan
-    std::shared_ptr<std::atomic<bool>> abort_signal = nullptr;
-
-    bool valid() const {
-        return !prompt.empty() || !messages.empty();
-    }
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/generation_result.hpp
-```
-#pragma once
-
-#include <string>
-#include <vector>
-#include <cstdint>
-
-namespace simulacrum::engine {
-
-enum class FinishReason {
-    Unknown,
-    EOG,            // Model selesai secara alami (EOS token)
-    Length,         // Terhenti karena batas max_tokens tercapai
-    StopString,     // Terhenti karena menemukan salah satu stop_strings
-    ContextLimit,   // Konteks KV n_ctx penuh
-    Cancelled       // Dibatalkan oleh pengguna / abort signal
-};
-
-inline const char* finish_reason_name(FinishReason r) {
-    switch (r) {
-        case FinishReason::EOG:          return "stop";
-        case FinishReason::Length:       return "length";
-        case FinishReason::StopString:   return "stop_string";
-        case FinishReason::ContextLimit: return "context_limit";
-        case FinishReason::Cancelled:    return "cancelled";
-        default:                         return "unknown";
-    }
-}
-
-struct GenerationMetrics {
-    int32_t prompt_tokens    = 0;
-    double  prompt_time_ms   = 0.0;
-    double  prefill_tps      = 0.0;
-
-    int32_t gen_tokens       = 0;
-    double  gen_time_ms      = 0.0;
-    double  generation_tps   = 0.0;
-    double  ttft_ms          = 0.0; // Time-to-First-Token (milidetik)
-
-    double  total_time_ms    = 0.0;
-
-    bool    cache_hit        = false;
-    size_t  reused_tokens    = 0;
-    double  reuse_time_ms    = 0.0;
-    double  reuse_tps        = 0.0;
-
-    size_t  context_size     = 0;
-    double  context_usage_percent = 0.0;
-};
-
-struct GenerationResult {
-    std::string          text;                // Hasil teks utama (bersih)
-    std::string          reasoning_text;      // Teks proses penalaran (<think>) jika ada
-    FinishReason         finish_reason = FinishReason::Unknown;
-    std::string          matched_stop_string; // Stop string spesifik yang memicu terminasi (bila ada)
-    std::vector<int32_t> generated_tokens;    // Daftar ID token yang dihasilkan
-
-    GenerationMetrics    metrics;
-    bool                 success = false;
-    std::string          error_message;
-};
-
-} // namespace simulacrum::engine
-```
-
-## File: modules/runtime-engine/include/runtime-engine/runtime.hpp
-```
-// modules/runtime-engine/include/runtime-engine/runtime.hpp
-#pragma once
-
-#include "runtime-engine/runtime_status.hpp"
-#include "runtime-engine/generation_request.hpp"
-#include "runtime-engine/generation_result.hpp"
-#include "runtime-engine/embedding_request.hpp"
-#include "runtime-engine/embedding_result.hpp"
-#include "runtime-engine/embedding_identity.hpp"
-#include "runtime-engine/engine_config.hpp"
-#include "runtime-engine/runtime_config.hpp"
-#include "runtime-engine/generation_handle.hpp"
-#include "runtime-engine/batch_generation.hpp"
-#include "runtime-engine/stt_types.hpp"
-#include "runtime-engine/tts_types.hpp"
-
-#include <memory>
-#include <string>
-#include <vector>
-
-namespace simulacrum::engine {
-
-class RuntimeImpl;
-
-class Runtime {
-public:
-    Runtime();
-    ~Runtime();
-
-    Runtime(const Runtime&) = delete;
-    Runtime& operator=(const Runtime&) = delete;
-
-    void configure_engine(const std::string& engine_config_path);
-    void configure_engine(const EngineConfig& config);
-
-    // API Non-blocking (Asynchronous)
-    GenerationHandle generate_async(
-        const std::string& config_path,
-        GenerationRequest request,
-        bool stream = false,
-        bool collect_metrics = false
-    );
-
-    // API Sinkron tetap ada sebagai wrapper praktis
     Result<GenerationResult> generate(
-        const std::string& config_path,
-        const GenerationRequest& request,
-        bool stream = false,
-        bool collect_metrics = false
-    );
+        const std::string& config_path, const std::string& session_id,
+        const GenerationRequest& request, const EngineConfig& engine_cfg,
+        bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) override;
 
-    // ================= GENERATION: VIA IN-MEMORY STRUCT =================
     Result<GenerationResult> generate(
-        const LlmConfig& config,
-        const GenerationRequest& request,
-        bool stream = false,
-        bool collect_metrics = false
-    );
+        const LlmConfig& config, const std::string& session_id,
+        const GenerationRequest& request, const EngineConfig& engine_cfg,
+        bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) override;
 
-    GenerationHandle generate_async(
-        const LlmConfig& config,
-        GenerationRequest request,
-        bool stream = false,
-        bool collect_metrics = false
-    );
+    void generate_multi_sequence(
+        const LlmConfig& base_config, const std::string& session_id,
+        const std::vector<MultiSeqSlotInput>& inputs, const EngineConfig& engine_cfg,
+        bool stream, bool collect_metrics, bool fail_fast,
+        std::vector<BatchGenerationResult::Item>& out_items,
+        const std::shared_ptr<std::atomic<bool>>& batch_abort,
+        const std::atomic<bool>* runtime_abort) override;
+
+    void preload(const std::string& config_path, const EngineConfig& engine_cfg) override;
+    void reset_session(const std::string& config_path, const std::string& session_id) override;
+    void reset_session(const std::string& session_id) override;
+    void reset_all_sessions(const std::string& config_path) override;
 
     Result<EmbeddingResult> embed(
-        const std::string& config_path,
-        const EmbeddingRequest& request
-    );
-
-    Result<EmbeddingResult> embed(
-        const std::string& config_path,
-        const std::string& text
-    );
+        const std::string& config_path, const EmbeddingRequest& request,
+        const EngineConfig& engine_cfg) override;
 
     Result<BatchEmbeddingResult> embed_batch(
-        const std::string& config_path,
-        const BatchEmbeddingRequest& request
-    );
-
-    // ================= BATCH GENERATION (HYBRID: MULTI-CONTEXT + MULTI-SEQUENCE) =================
-    // Satu entry point: item stateless dengan Model+Context sama otomatis digabung
-    // menjadi satu grup continuous-batching; item stateful/reuse KV tetap memakai sesi sendiri.
-    Result<BatchGenerationResult> generate_batch(
-        const BatchGenerationRequest& request,
-        bool stream = false,
-        bool collect_metrics = false
-    );
-
-    BatchGenerationHandle generate_batch_async(
-        BatchGenerationRequest request,
-        bool stream = false,
-        bool collect_metrics = false
-    );
-
-    // Convenience wrapper: membangun BatchGenerationRequest dari satu config + banyak request.
-    Result<BatchGenerationResult> generate_batch(
-        const std::string& config_path,
-        const std::vector<GenerationRequest>& requests,
-        bool stream = false,
-        bool collect_metrics = false
-    );
-
-    Result<BatchGenerationResult> generate_batch(
-        const LlmConfig& config,
-        const std::vector<GenerationRequest>& requests,
-        bool stream = false,
-        bool collect_metrics = false
-    );
-
-    // ================= STT =================
-    Result<SttResult> transcribe(const std::string& config_path, const SttRequest& request);
-    Result<SttResult> transcribe(const SttConfig& config, const SttRequest& request);
-    SttHandle         transcribe_async(const std::string& config_path, SttRequest request);
-    SttHandle         transcribe_async(const SttConfig& config, SttRequest request);
-
-    // ================= TTS =================
-    Result<TtsResult> synthesize(const std::string& config_path, const TtsRequest& request, bool stream = false);
-    Result<TtsResult> synthesize(const TtsConfig& config, const TtsRequest& request, bool stream = false);
-    TtsHandle         synthesize_async(const std::string& config_path, TtsRequest request, bool stream = false);
-    TtsHandle         synthesize_async(const TtsConfig& config, TtsRequest request, bool stream = false);
-
-    // ================= MODEL RESIDENCY CONTROL =================
-    // Lepas pin_in_memory agar model bisa dieviksi LRU.
-    void unpin_model(const std::string& model_path_or_key);
-
-    void reset_session(const std::string& config_path, const std::string& session_id);
-    void reset_session(const std::string& session_id);
-    void reset_all_sessions(const std::string& config_path);
-
-    void preload(const std::vector<std::string>& config_paths);
-    void preload(const std::string& config_path);
-
-    void shutdown();
+        const std::string& config_path, const BatchEmbeddingRequest& request,
+        const EngineConfig& engine_cfg) override;
 
 private:
-    std::unique_ptr<RuntimeImpl> impl_;
+    std::mutex init_mutex_;
+    bool initialized_ = false;
+    GenerationSessionManager session_manager_;
+    EmbeddingEngine embedding_engine_;
 };
 
 } // namespace simulacrum::engine
 
 ```
 
-## File: modules/runtime-engine/include/runtime-engine/runtime_config.hpp
+## File: modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.cpp
 ```
-// modules/runtime-engine/include/runtime-engine/runtime_config.hpp
-#pragma once
-
-#include <string>
-#include <cstdint>
+// modules/runtime-engine/src/backends/llama_cpp/llama_backend_provider.cpp
+#include "backends/llama_cpp/llama_backend_provider.hpp"
 
 namespace simulacrum::engine {
 
-struct SessionConfig {
-    std::string default_session_id = "default";
-    size_t max_active_sessions = 3;
-    enum class EvictionPolicy { LRU, FIFO, None };
-    EvictionPolicy eviction = EvictionPolicy::LRU;
-    uint32_t idle_timeout_sec = 0;
-};
-
-struct LlmConfig {
-    struct Backend {
-        std::string plugins_path;
-        bool        enable_npu = true;
-        bool        verbose_logging = false;
-    } backend_options;
-
-    std::string backend = "auto";   // "auto" | "llama_cpp" | ...
-    bool        pin_in_memory = false; // true = tidak dieviksi LRU, tetap dihitung di kuota
-
-    struct Model {
-        std::string path;
-        int32_t     n_gpu_layers = 0;
-        int32_t     main_gpu = 0;
-        bool        check_tensors = false;
-        bool        use_extra_bufts = false;
-        bool        vocab_only = false;
-        bool        no_host = false;
-        bool        no_alloc = false;
-        bool        load_mtp = false;
-    } model;
-
-    std::string system_prompt;
-    std::string chat_template = "model";
-    std::string thinking_mode = "auto";
-    std::string reasoning_format = "none";
-    std::string session_id;
-    bool persistent_cache = false;
-
-    struct Context {
-        uint32_t n_ctx = 4096;
-        uint32_t n_batch = 512;
-        uint32_t n_ubatch = 512;
-        int32_t  n_threads = 4;
-        int32_t  n_threads_batch = 4;
-        bool     embeddings = false;
-        bool     offload_kqv = true;
-        bool     op_offload = true;
-        bool     swa_full = true;
-        bool     kv_unified = true;
-        bool     no_perf = false;
-        std::string flash_attn = "auto";
-        std::string pooling = "unspecified";
-        int32_t type_k = -1;
-        int32_t type_v = -1;
-        std::string ctx_type = "default";
-        std::string rope_scaling_type = "unspecified";
-        std::string attention_type = "unspecified";
-        float rope_freq_base = 0.0f;
-        float rope_freq_scale = 0.0f;
-        float yarn_ext_factor = -1.0f;
-        float yarn_attn_factor = 1.0f;
-        float yarn_beta_fast = 32.0f;
-        float yarn_beta_slow = 1.0f;
-        uint32_t yarn_orig_ctx = 0;
-        float defrag_thold = -1.0f;
-        uint32_t n_seq_max = 1;
-        uint32_t n_rs_seq = 0;
-        size_t moe_cache_size = 0;
-    } context;
-
-    struct Sampler {
-        std::string mode = "standard";
-        float    temperature = 0.6f;
-        float    top_p = 0.95f;
-        float    min_p = 0.0f;
-        int32_t  top_k = 20;
-        int32_t  penalty_last_n = 64;
-        float    penalty_repeat = 1.15f;
-        float    penalty_freq = 0.35f;
-        float    penalty_present = 0.30f;
-        uint32_t seed = 42;
-        float    mirostat_tau = 5.0f;
-        float    mirostat_eta = 0.1f;
-        float    dry_multiplier = 0.8f;
-        float    dry_base = 1.75f;
-        int32_t  dry_allowed_length = 2;
-        int32_t  dry_penalty_last_n = 64;
-        float    banned_token_bias = -100.0f;
-    } sampler;
-
-    struct Generation {
-        int32_t grace_tokens = 100;
-        int32_t max_token_repeat_streak = 4;
-    } generation;
-
-};
-
-struct EmbeddingConfig {
-    std::string backend = "auto";   // "auto" | "llama_cpp" | ...
-    bool        pin_in_memory = false;
-
-    struct Model {
-        std::string path;
-        uint32_t    n_ctx = 2048;
-        uint32_t    n_batch = 128;
-        std::string n_threads = "auto";
-    } model;
-
-    struct Embedding {
-        std::string pooling = "auto";
-        bool        normalize = true;
-        int32_t     dimensions = 0;
-    } embedding;
-
-    struct Processing {
-        int32_t batch_size = 16;
-    } processing;
-};
-
-LlmConfig       load_llm_config(const std::string& path);
-EmbeddingConfig load_embedding_config(const std::string& path);
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/runtime_status.hpp
-```
-#pragma once
-
-#include <string>
-
-namespace simulacrum::engine {
-
-enum class RuntimeStatus {
-    Uninitialized,
-    Loading,
-    Ready,
-    Busy,
-    Error,
-    Shutdown
-};
-
-inline const char* status_name(RuntimeStatus s) {
-    switch (s) {
-        case RuntimeStatus::Uninitialized: return "uninitialized";
-        case RuntimeStatus::Loading:       return "loading";
-        case RuntimeStatus::Ready:         return "ready";
-        case RuntimeStatus::Busy:          return "busy";
-        case RuntimeStatus::Error:         return "error";
-        case RuntimeStatus::Shutdown:      return "shutdown";
+OperationStatus LlamaBackendProvider::initialize(const EngineConfig& cfg, std::string&) {
+    std::lock_guard<std::mutex> lock(init_mutex_);
+    if (!initialized_) {
+        BackendManager::retain();
+        BackendConfig bcfg;
+        bcfg.backend_plugins_path = cfg.backend_plugins_path;
+        bcfg.enable_npu = cfg.enable_npu;
+        bcfg.verbose_logging = cfg.verbose;
+        BackendManager::initialize(bcfg);
+        initialized_ = true;
     }
-    return "unknown";
+    return OperationStatus::Success;
 }
 
-enum class OperationStatus {
-    Success,
-    ErrorInvalidConfig,
-    ErrorModelNotFound,
-    ErrorModelLoadFailed,
-    ErrorContextCreateFailed,
-    ErrorNotReady,
-    ErrorShutdown,
-    ErrorTokenLimit,
-    ErrorEmbeddingNotSupported,
-    ErrorBusy,      // Antrean penuh / sistem sibuk
-    ErrorTimeout,   // Timeout saat menunggu giliran di antrean
-    ErrorBackendNotAvailable,   // Backend tidak terkompilasi / tidak ditemukan
-    ErrorUnsupportedModality,   // Backend ada, tetapi tidak mendukung modality ini
-    ErrorInvalidInput,          // Input audio/teks tidak valid
-    ErrorInternal
-};
-
-inline const char* operation_status_name(OperationStatus s) {
-    switch (s) {
-        case OperationStatus::Success:                  return "success";
-        case OperationStatus::ErrorInvalidConfig:       return "error_invalid_config";
-        case OperationStatus::ErrorModelNotFound:       return "error_model_not_found";
-        case OperationStatus::ErrorModelLoadFailed:     return "error_model_load_failed";
-        case OperationStatus::ErrorContextCreateFailed: return "error_context_create_failed";
-        case OperationStatus::ErrorNotReady:            return "error_not_ready";
-        case OperationStatus::ErrorShutdown:            return "error_shutdown";
-        case OperationStatus::ErrorTokenLimit:          return "error_token_limit";
-        case OperationStatus::ErrorEmbeddingNotSupported: return "error_embedding_not_supported";
-        case OperationStatus::ErrorBusy:                return "error_busy";
-        case OperationStatus::ErrorTimeout:             return "error_timeout";
-        case OperationStatus::ErrorBackendNotAvailable:  return "error_backend_not_available";
-        case OperationStatus::ErrorUnsupportedModality:  return "error_unsupported_modality";
-        case OperationStatus::ErrorInvalidInput:         return "error_invalid_input";
-        case OperationStatus::ErrorInternal:            return "error_internal";
-    }
-    return "unknown";
+void LlamaBackendProvider::update_config(const EngineConfig& cfg) {
+    std::lock_guard<std::mutex> lock(init_mutex_);
+    if (initialized_) BackendManager::set_verbose(cfg.verbose);
 }
 
-template<typename T>
-struct Result {
-    T               value;
-    OperationStatus status = OperationStatus::Success;
-    std::string     error_message;
+void LlamaBackendProvider::shutdown() {
+    std::lock_guard<std::mutex> lock(init_mutex_);
+    if (!initialized_) return;
+    session_manager_.shutdown();
+    embedding_engine_.shutdown();
+    ModelManager::release_unused();
+    BackendManager::release();
+    initialized_ = false;
+}
 
-    bool ok() const { return status == OperationStatus::Success; }
-    explicit operator bool() const { return ok(); }
+std::vector<ResidentModelInfo> LlamaBackendProvider::resident_models() const {
+    auto out = session_manager_.resident_models();
+    auto emb = embedding_engine_.resident_models();
+    out.insert(out.end(), emb.begin(), emb.end());
+    return out;
+}
 
-    static Result success(T v) {
-        return {std::move(v), OperationStatus::Success, ""};
+void LlamaBackendProvider::evict_idle_model(const std::string& model_key) {
+    session_manager_.evict_idle_model(model_key);
+    embedding_engine_.evict_idle_model(model_key);
+    ModelManager::release_unused();
+}
+
+Result<GenerationResult> LlamaBackendProvider::generate(
+    const std::string& config_path, const std::string& session_id,
+    const GenerationRequest& request, const EngineConfig& engine_cfg,
+    bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) {
+
+    SessionLease lease(session_manager_.get_or_create(config_path, session_id, engine_cfg));
+    if (!lease) {
+        return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
+                                               "Gagal inisialisasi sesi");
     }
-    static Result error(OperationStatus s, std::string msg) {
-        return {T{}, s, std::move(msg)};
+    std::lock_guard<std::mutex> lock(lease->mutex);
+    if (!lease->valid()) {
+        return Result<GenerationResult>::error(lease->load_status, lease->load_error);
     }
-};
+    return GenerationPipeline::execute(
+        *lease, config_path, request, engine_cfg, stream, collect_metrics, runtime_abort);
+}
 
-} // namespace simulacrum::engine
-```
+Result<GenerationResult> LlamaBackendProvider::generate(
+    const LlmConfig& config, const std::string& session_id,
+    const GenerationRequest& request, const EngineConfig& engine_cfg,
+    bool stream, bool collect_metrics, const std::atomic<bool>* runtime_abort) {
 
-## File: modules/runtime-engine/include/runtime-engine/batch_generation.hpp
-```
-// modules/runtime-engine/include/runtime-engine/batch_generation.hpp
-#pragma once
-
-#include "runtime-engine/generation_request.hpp"
-#include "runtime-engine/generation_result.hpp"
-#include "runtime-engine/runtime_config.hpp"
-#include "runtime-engine/runtime_status.hpp"
-
-#include <atomic>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
-#include <future>
-#include <memory>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
-
-namespace simulacrum::engine {
-
-// Satu item dalam batch. Konfigurasi bisa berasal dari file JSON atau struct.
-struct BatchGenerationItem {
-    std::string              config_path;
-    std::optional<LlmConfig> llm_config;
-
-    GenerationRequest        request;
-
-    bool has_override_config() const {
-        return !config_path.empty() || llm_config.has_value();
+    SessionLease lease(session_manager_.get_or_create(config, session_id, engine_cfg));
+    if (!lease) {
+        return Result<GenerationResult>::error(OperationStatus::ErrorInternal,
+                                               "Gagal inisialisasi sesi");
     }
-};
-
-struct BatchGenerationRequest {
-    std::vector<BatchGenerationItem> items;
-
-    // Item stateless dengan (Model + Context signature) yang sama otomatis digabung
-    // menjadi satu grup Multi-Sequence (Continuous Batching) pada 1 ExecutionContext.
-    bool auto_multi_sequence = true;
-
-    // Dipakai bila n_seq_max == 1 dan auto_multi_sequence aktif.
-    // 0 = gunakan jumlah item di grup (maksimal 8).
-    uint32_t default_max_seq_per_context = 4;
-
-    // Batas paralelisme antar-grup (0 = ikuti EngineConfig::execution_mode / max_concurrency).
-    size_t max_parallel_groups = 0;
-
-    // true = kegagalan satu item membatalkan item lain yang belum selesai.
-    bool fail_fast = false;
-
-    bool valid() const { return !items.empty(); }
-};
-
-struct BatchGenerationResult {
-    struct Item {
-        size_t           input_index = 0;
-        OperationStatus  status = OperationStatus::Success;
-        GenerationResult generation;
-        std::string      error_message;
-
-        bool ok() const { return status == OperationStatus::Success; }
-    };
-
-    std::vector<Item> items;
-    size_t            execution_groups_count = 0;
-    size_t            multi_seq_groups_count = 0;
-    double            total_elapsed_ms = 0.0;
-
-    size_t successful_count() const {
-        size_t n = 0;
-        for (const auto& item : items) if (item.ok()) ++n;
-        return n;
+    std::lock_guard<std::mutex> lock(lease->mutex);
+    if (!lease->valid()) {
+        return Result<GenerationResult>::error(lease->load_status, lease->load_error);
     }
-    size_t failed_count() const { return items.size() - successful_count(); }
-    bool valid() const { return !items.empty(); }
-};
+    return GenerationPipeline::execute(
+        *lease, config.model.path, request, engine_cfg, stream, collect_metrics, runtime_abort);
+}
 
-class BatchGenerationHandle {
-public:
-    BatchGenerationHandle(std::future<Result<BatchGenerationResult>> future,
-                          std::shared_ptr<std::atomic<bool>> abort_signal)
-        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
+void LlamaBackendProvider::generate_multi_sequence(
+    const LlmConfig& base_config, const std::string& session_id,
+    const std::vector<MultiSeqSlotInput>& inputs, const EngineConfig& engine_cfg,
+    bool stream, bool collect_metrics, bool fail_fast,
+    std::vector<BatchGenerationResult::Item>& out_items,
+    const std::shared_ptr<std::atomic<bool>>& batch_abort,
+    const std::atomic<bool>* runtime_abort) {
 
-    bool is_done() const {
-        if (!future_.valid()) return true;
-        return future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-    }
-
-    void cancel() {
-        if (abort_signal_) abort_signal_->store(true, std::memory_order_relaxed);
-    }
-
-    bool is_cancelled() const {
-        return abort_signal_ && abort_signal_->load(std::memory_order_relaxed);
-    }
-
-    void wait() const {
-        if (future_.valid()) future_.wait();
-    }
-
-    bool wait_for(std::chrono::milliseconds timeout) const {
-        if (!future_.valid()) return true;
-        return future_.wait_for(timeout) == std::future_status::ready;
-    }
-
-    Result<BatchGenerationResult> get() {
-        if (!future_.valid()) {
-            return Result<BatchGenerationResult>::error(
-                OperationStatus::ErrorInternal, "Batch handle sudah diambil atau tidak valid");
+    SessionLease lease(session_manager_.get_or_create(base_config, session_id, engine_cfg));
+    if (!lease) {
+        for (const auto& s : inputs) {
+            out_items[s.input_index].status = OperationStatus::ErrorInternal;
+            out_items[s.input_index].error_message = "Gagal inisialisasi sesi multi-sequence";
         }
-        return future_.get();
+        return;
     }
+    std::lock_guard<std::mutex> lock(lease->mutex);
+    BatchGenerationPipeline::execute_multi_sequence(
+        *lease, inputs, stream, collect_metrics, fail_fast, out_items, batch_abort, runtime_abort);
+}
 
-private:
-    mutable std::future<Result<BatchGenerationResult>> future_;
-    std::shared_ptr<std::atomic<bool>> abort_signal_;
-};
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/stt_types.hpp
-```
-// modules/runtime-engine/include/runtime-engine/stt_types.hpp
-#pragma once
-
-#include "runtime-engine/runtime_status.hpp"
-
-#include <atomic>
-#include <chrono>
-#include <cstdint>
-#include <functional>
-#include <future>
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
-
-namespace simulacrum::engine {
-
-struct AudioBuffer {
-    std::vector<float> samples; // PCM mono float32, rentang [-1.0, 1.0]
-    int32_t            sample_rate = 16000;
-
-    bool empty() const { return samples.empty() || sample_rate <= 0; }
-    double duration_sec() const {
-        return sample_rate > 0 ? static_cast<double>(samples.size()) / sample_rate : 0.0;
+void LlamaBackendProvider::preload(const std::string& config_path, const EngineConfig& engine_cfg) {
+    if (utils::detect_config_type(config_path) == utils::ConfigType::Embedding) {
+        embedding_engine_.preload(config_path, engine_cfg);
+        return;
     }
-};
+    std::string sid = load_llm_config(config_path).session_id;
+    if (sid.empty()) sid = engine_cfg.session.default_session_id;
+    if (sid.empty()) sid = "default";
+    (void)session_manager_.get_or_create(config_path, sid, engine_cfg);
+}
 
-struct SttConfig {
-    std::string backend = "auto"; // "auto" -> sesuai engine.default_backends.stt
-    bool        pin_in_memory = false;
+void LlamaBackendProvider::reset_session(const std::string& config_path,
+                                         const std::string& session_id) {
+    session_manager_.reset_session(config_path, session_id);
+}
 
-    struct Model {
-        std::string type = "whisper"; // "whisper" | "transducer" | "paraformer" | "sense_voice"
-        std::string model_dir;
-        std::string encoder_path;
-        std::string decoder_path;
-        std::string joiner_path;
-        std::string tokens_path;
-        std::string vad_model_path;
-        std::string language = "auto";
-        std::string task = "transcribe";
-        int32_t     n_threads = 4;
-        std::string provider = "cpu";
-    } model;
+void LlamaBackendProvider::reset_session(const std::string& session_id) {
+    session_manager_.reset_session(session_id);
+}
 
-    struct Decoding {
-        std::string method = "greedy_search";
-        int32_t     max_active_paths = 4;
-        bool        enable_vad = false;
-        float       vad_threshold = 0.5f;
-    } decoding;
-};
+void LlamaBackendProvider::reset_all_sessions(const std::string& config_path) {
+    session_manager_.reset_all_sessions(config_path);
+}
 
-struct SttRequest {
-    AudioBuffer audio;
-    std::string wav_path;
-    std::string language_override;
-    std::function<void(const std::string& partial_text)> on_partial;
-    std::shared_ptr<std::atomic<bool>> abort_signal = nullptr;
+Result<EmbeddingResult> LlamaBackendProvider::embed(
+    const std::string& config_path, const EmbeddingRequest& request,
+    const EngineConfig& engine_cfg) {
+    return embedding_engine_.embed(config_path, request, engine_cfg);
+}
 
-    bool valid() const { return !audio.empty() || !wav_path.empty(); }
-};
-
-struct SttSegment {
-    double      start_sec = 0.0;
-    double      end_sec = 0.0;
-    std::string text;
-};
-
-struct SttResult {
-    std::string             text;
-    std::string             detected_language;
-    std::vector<SttSegment> segments;
-    double                  audio_duration_sec = 0.0;
-    double                  elapsed_ms = 0.0;
-    bool                    cancelled = false;
-    bool                    success = false;
-};
-
-class SttHandle {
-public:
-    SttHandle(std::future<Result<SttResult>> future,
-              std::shared_ptr<std::atomic<bool>> abort_signal)
-        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
-
-    bool is_done() const {
-        return !future_.valid() ||
-               future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-    }
-    void cancel() {
-        if (abort_signal_) abort_signal_->store(true, std::memory_order_relaxed);
-    }
-    Result<SttResult> get() {
-        if (!future_.valid()) {
-            return Result<SttResult>::error(OperationStatus::ErrorInternal, "SttHandle tidak valid");
-        }
-        return future_.get();
-    }
-
-private:
-    mutable std::future<Result<SttResult>> future_;
-    std::shared_ptr<std::atomic<bool>> abort_signal_;
-};
-
-SttConfig load_stt_config(const std::string& path);
-
-} // namespace simulacrum::engine
-
-```
-
-## File: modules/runtime-engine/include/runtime-engine/tts_types.hpp
-```
-// modules/runtime-engine/include/runtime-engine/tts_types.hpp
-#pragma once
-
-#include "runtime-engine/runtime_status.hpp"
-#include "runtime-engine/stt_types.hpp" // AudioBuffer
-
-#include <atomic>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <future>
-#include <memory>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
-
-namespace simulacrum::engine {
-
-struct TtsConfig {
-    std::string backend = "auto"; // "auto" -> sesuai engine.default_backends.tts
-    bool        pin_in_memory = false;
-
-    struct Model {
-        std::string type = "vits"; // "vits" (Piper) | "kokoro" | "matcha"
-        std::string model_path;
-        std::string tokens_path;
-        std::string lexicon_path;
-        std::string data_dir;
-        std::string voices_path;
-        std::string vocoder_path;
-        int32_t     n_threads = 2;
-        std::string provider = "cpu";
-    } model;
-
-    struct Synthesis {
-        int32_t default_speaker_id = 0;
-        float   default_speed = 1.0f;
-        float   noise_scale = 0.667f;
-        float   noise_scale_w = 0.8f;
-        float   length_scale = 1.0f;
-    } synthesis;
-};
-
-struct TtsRequest {
-    std::string            text;
-    std::optional<int32_t> speaker_id;
-    std::optional<float>   speed;
-
-    // Streaming audio per kalimat/segmen (PCM float mono + sample_rate).
-    std::function<void(const float* samples, size_t count, int32_t sample_rate)> on_audio_chunk;
-    std::shared_ptr<std::atomic<bool>> abort_signal = nullptr;
-
-    bool valid() const { return !text.empty(); }
-};
-
-struct TtsResult {
-    AudioBuffer audio;
-    double      elapsed_ms = 0.0;
-    double      rtf = 0.0; // < 1.0 berarti lebih cepat dari real-time
-    bool        cancelled = false;
-    bool        success = false;
-};
-
-class TtsHandle {
-public:
-    TtsHandle(std::future<Result<TtsResult>> future,
-              std::shared_ptr<std::atomic<bool>> abort_signal)
-        : future_(std::move(future)), abort_signal_(std::move(abort_signal)) {}
-
-    bool is_done() const {
-        return !future_.valid() ||
-               future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-    }
-    void cancel() {
-        if (abort_signal_) abort_signal_->store(true, std::memory_order_relaxed);
-    }
-    Result<TtsResult> get() {
-        if (!future_.valid()) {
-            return Result<TtsResult>::error(OperationStatus::ErrorInternal, "TtsHandle tidak valid");
-        }
-        return future_.get();
-    }
-
-private:
-    mutable std::future<Result<TtsResult>> future_;
-    std::shared_ptr<std::atomic<bool>> abort_signal_;
-};
-
-TtsConfig load_tts_config(const std::string& path);
+Result<BatchEmbeddingResult> LlamaBackendProvider::embed_batch(
+    const std::string& config_path, const BatchEmbeddingRequest& request,
+    const EngineConfig& engine_cfg) {
+    return embedding_engine_.embed_batch(config_path, request, engine_cfg);
+}
 
 } // namespace simulacrum::engine
 
