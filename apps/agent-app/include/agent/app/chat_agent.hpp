@@ -63,6 +63,7 @@ public:
 
     // Kontrol & visibilitas Cognitive Core (untuk StatsWidget & slash commands)
     std::string cognitive_status_line() const;
+    std::string agents_summary() const;
     std::string goals_summary() const;
     std::string agenda_summary() const;
     std::string add_goal_now(const std::string& title, float importance = 0.70f);
@@ -128,6 +129,7 @@ private:
     std::unique_ptr<ConsolidationEngine>             consolidator_;
 
     persona::PersonaEngine                           persona_engine_;
+    cognitive::WorkerDecideFn worker_generate_;
     cognitive::CognitiveCore                         cognitive_core_;
 
     std::function<void(const std::string&)> memory_ui_cb_;

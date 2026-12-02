@@ -26,11 +26,18 @@ public:
     void close();
     bool is_open() const noexcept { return db_ != nullptr; }
 
+    bool transaction(const std::function<bool()>& operation);
+
     // --- GoalTask CRUD ---
     int64_t                 create_goal(const GoalTask& goal);
     bool                    update_goal(const GoalTask& goal);
     std::optional<GoalTask> get_goal(int64_t goal_id) const;
     std::vector<GoalTask>   list_goals(bool active_only = true, int64_t parent_goal_id = -1) const;
+
+    int64_t create_handoff(const TaskHandoff& handoff);
+    bool update_handoff(const TaskHandoff& handoff);
+    std::optional<TaskHandoff> get_handoff_for_goal(int64_t goal_id) const;
+    std::vector<TaskHandoff> list_handoffs(int64_t goal_id = 0) const;
 
     // --- GoalStep ---
     int64_t               append_step(const GoalStep& step);
@@ -58,7 +65,8 @@ public:
     static float lexical_jaccard(const std::string& a, const std::string& b);
 
 private:
-    mutable std::mutex mutex_;
+    static bool migrate_schema_locked(sqlite3* db, std::string& error);
+    mutable std::recursive_mutex mutex_;
     sqlite3*           db_ = nullptr;
     CognitiveLogSink   log_sink_;
 };

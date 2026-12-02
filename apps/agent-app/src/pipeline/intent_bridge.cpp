@@ -77,6 +77,17 @@ bool IntentBridge::heuristic_is_pure_chitchat(const std::string& lower) {
     return std::find(exact.begin(), exact.end(), cleaned) != exact.end();
 }
 
+static bool fallback_task_request(const std::string& lower) {
+    static const std::vector<std::string> cues = {
+        "tolong kerjakan", "buat rencana", "pecah tugas", "investigasi,", "kerjakan:", "tugas:", "tolong cek file", "tolong periksa file",
+        "cek workspace", "cari di repo", "periksa build", "tolong audit"
+    };
+    for (const auto& c : cues) {
+        if (lower.find(c) != std::string::npos) return true;
+    }
+    return false;
+}
+
 AgentTurnSignals IntentBridge::analyze(const std::string& user_input,
                                        const intent::SystemState& runtime_state) const {
     const auto t0 = std::chrono::steady_clock::now();
@@ -111,6 +122,8 @@ AgentTurnSignals IntentBridge::analyze(const std::string& user_input,
 
         // 2. Baca sinyal dari enriched SystemState (konvensi intents.lam.v5.json)
         const auto& st = res.state;
+        sig.spawn_goal = st.get_bool("cognitive.spawn_goal");
+        sig.needs_plan = st.get_bool("cognitive.needs_plan");
         if (st.get_bool("memory.suppress"))             sig.suppress_recall = true;
         if (st.get_bool("memory.remember"))             sig.priority_remember = true;
         if (st.get_bool("memory.expand.episode"))       sig.expand.episodes = true;
@@ -121,6 +134,8 @@ AgentTurnSignals IntentBridge::analyze(const std::string& user_input,
 
         // Juga periksa per-klausa (multi-question bisa memicu ekspansi hanya pada salah satu klausa!)
         for (const auto& cr : res.clause_results) {
+            sig.spawn_goal |= cr.state.get_bool("cognitive.spawn_goal");
+            sig.needs_plan |= cr.state.get_bool("cognitive.needs_plan");
             if (cr.state.get_bool("memory.remember"))          sig.priority_remember = true;
             if (cr.state.get_bool("memory.expand.episode"))    sig.expand.episodes = true;
             if (cr.state.get_bool("memory.expand.document"))   sig.expand.documents = true;
@@ -134,6 +149,8 @@ AgentTurnSignals IntentBridge::analyze(const std::string& user_input,
             sig.suppress_recall = false;
         }
     } else {
+        sig.spawn_goal = fallback_task_request(lower);
+        sig.needs_plan = sig.spawn_goal && (lower.find("lalu") != std::string::npos || lower.find("rencana") != std::string::npos || lower.find("pecah tugas") != std::string::npos);
         // Fallback ringan bila IntentRecognizer belum dikonfigurasi
         sig.suppress_recall = !sig.priority_remember && heuristic_is_pure_chitchat(lower);
     }
@@ -142,6 +159,7 @@ AgentTurnSignals IntentBridge::analyze(const std::string& user_input,
         sig.query_clauses.push_back(trimmed);
     }
 
+    sig.needs_plan |= sig.spawn_goal && sig.query_clauses.size() >= 2;
     sig.elapsed_ms = std::chrono::duration<double, std::milli>(
                          std::chrono::steady_clock::now() - t0).count();
 

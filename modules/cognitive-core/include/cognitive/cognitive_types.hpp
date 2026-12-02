@@ -35,7 +35,8 @@ enum class GoalStatus : uint8_t {
     WaitingApproval,
     Achieved,
     Failed,
-    Abandoned
+    Abandoned,
+    WaitingChildren
 };
 
 enum class DifficultyClass : uint8_t {
@@ -64,6 +65,7 @@ inline bool parse_goal_source(const std::string& s, GoalSource& out) {
 
 inline const char* goal_status_name(GoalStatus s) {
     switch (s) {
+        case GoalStatus::WaitingChildren: return "waiting_children";
         case GoalStatus::Open:            return "open";
         case GoalStatus::InProgress:      return "in_progress";
         case GoalStatus::Blocked:         return "blocked";
@@ -76,6 +78,7 @@ inline const char* goal_status_name(GoalStatus s) {
 }
 
 inline bool parse_goal_status(const std::string& s, GoalStatus& out) {
+    if (s == "waiting_children") { out = GoalStatus::WaitingChildren; return true; }
     if (s == "open")             { out = GoalStatus::Open;            return true; }
     if (s == "in_progress")      { out = GoalStatus::InProgress;      return true; }
     if (s == "blocked")          { out = GoalStatus::Blocked;         return true; }
@@ -132,11 +135,24 @@ struct GoalTask {
     int64_t         created_at_ms   = 0;
     int64_t         updated_at_ms   = 0;
 
+    std::vector<int64_t> depends_on;
+    std::string required_capability;
+    std::string assigned_agent;
+
     bool is_terminal() const noexcept {
         return status == GoalStatus::Achieved ||
                status == GoalStatus::Failed ||
                status == GoalStatus::Abandoned;
     }
+};
+
+struct TaskHandoff {
+    int64_t handoff_id = 0;
+    int64_t goal_id = 0;
+    std::string from_agent, to_capability, to_agent, objective, success_criteria;
+    std::vector<std::string> input_artifacts, output_artifacts;
+    std::string status = "pending";
+    int64_t created_at_ms = 0, updated_at_ms = 0;
 };
 
 struct GoalStep {

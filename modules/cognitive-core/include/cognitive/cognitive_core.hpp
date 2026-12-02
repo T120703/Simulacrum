@@ -3,8 +3,9 @@
 #include "cognitive/cognitive_store.hpp"
 #include "cognitive/cognitive_types.hpp"
 #include "cognitive/decision_policy.hpp"
+#include "cognitive/goal_planner.hpp"
 #include "cognitive/difficulty_estimator.hpp"
-#include "cognitive/tool_registry.hpp"
+#include "cognitive/agent_registry.hpp"
 #include "cognitive/worker_action_parser.hpp"
 
 #include <atomic>
@@ -39,6 +40,7 @@ struct IncomingMessageInput {
     int64_t     max_defer_ms        = 0; // 0 = pakai traits.default_reply_max_defer_ms
 
     // Jika stimulus juga melahirkan pekerjaan berkelanjutan (GoalTask)
+    std::optional<ParsedGoalPlan> plan;
     bool        spawns_goal         = false;
     std::string goal_title;
     std::string goal_description;
@@ -66,14 +68,6 @@ struct StepOutcome {
 };
 
 // Callback decoupled untuk LLM, Persona, Maintenance, & Outbox
-using WorkerDecideFn = std::function<std::string(
-    const std::string& system_prompt,
-    const std::string& user_prompt,
-    const std::string& gbnf_grammar,
-    const std::shared_ptr<std::atomic<bool>>& abort_signal,
-    bool& cancelled_out,
-    std::string& error_out)>;
-
 using DeferredReplyFn = std::function<std::string(
     const AgendaIntention& reply_intention,
     const std::string& progress_context,
@@ -147,6 +141,8 @@ public:
 
     CognitiveStore&             store()       { return store_; }
     const CognitiveStore&       store() const { return store_; }
+    AgentRegistry& agents() { return agents_; }
+    const AgentRegistry& agents() const { return agents_; }
     ToolRegistry&               tools()       { return tools_; }
     const ToolRegistry&         tools() const { return tools_; }
     DifficultyEstimator&        estimator()   { return estimator_; }
@@ -164,6 +160,8 @@ private:
     void emit_outbox(const ProactiveOutboxItem& item);
     void wake_deferred_replies_for_goal(int64_t goal_id, int64_t now_ms);
 
+    bool on_goal_terminal_locked(const GoalTask& goal, AgendaIntention& intention, int64_t now,
+                                 const GoalStep* step = nullptr);
     StepOutcome execute_goal_step(AgendaIntention& it,
                                   GoalTask& goal,
                                   const CognitiveTraits& traits,
@@ -185,6 +183,7 @@ private:
 
     CognitiveStore            store_;
     ToolRegistry              tools_;
+    AgentRegistry agents_{tools_};
     DifficultyEstimator       estimator_;
     PersonalityDecisionPolicy policy_;
 

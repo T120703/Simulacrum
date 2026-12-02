@@ -79,7 +79,7 @@ AffectContext CognitiveCore::get_affect(const std::string& session_id) const {
     return affect_fn_ ? affect_fn_(session_id) : AffectContext{};
 }
 
-std::string CognitiveCore::worker_system_prompt(const ToolRegistry& tools) {
+static std::string format_worker_prompt(const std::string& available) {
     std::ostringstream oss;
     oss << "Kamu adalah worker kognitif otonom yang menyelesaikan Goal langkah demi langkah.\n"
         << "Pilih TEPAT SATU aksi dalam Format-A berikut:\n"
@@ -89,8 +89,12 @@ std::string CognitiveCore::worker_system_prompt(const ToolRegistry& tools) {
         << "4) ACTION: ASK_USER\n   TEXT: <pertanyaan jelas>\n"
         << "5) ACTION: COMPLETE\n   TEXT: <ringkasan hasil akhir>\n"
         << "6) ACTION: FAIL\n   TEXT: <alasan kegagalan jujur>\n\n"
-        << "TOOLS TERSEDIA:\n" << tools.render_tools_prompt();
+        << "TOOLS TERSEDIA:\n" << available;
     return oss.str();
+}
+
+std::string CognitiveCore::worker_system_prompt(const ToolRegistry& tools) {
+    return format_worker_prompt(tools.render_tools_prompt());
 }
 
 bool CognitiveCore::open(const CognitiveCoreConfig& cfg,
@@ -330,9 +334,10 @@ IncomingMessageResult CognitiveCore::submit_user_message(const IncomingMessageIn
         g.max_steps        = in.goal_max_steps > 0 ? in.goal_max_steps : cfg_.default_max_steps;
         g.created_at_ms    = now;
         g.updated_at_ms    = now;
-        res.created_goal_id = store_.create_goal(g);
+        res.created_goal_id = in.plan ? GoalPlanner::materialize_plan(*in.plan, store_, estimator_, g, sid, &res.work_intention_id)
+                                      : store_.create_goal(g);
 
-        if (res.created_goal_id > 0) {
+        if (res.created_goal_id > 0 && !in.plan) {
             AgendaIntention work;
             work.session_id     = sid;
             work.kind           = IntentionKind::AdvanceGoal;
@@ -362,7 +367,7 @@ IncomingMessageResult CognitiveCore::submit_user_message(const IncomingMessageIn
 
     // 3. Evaluasi lewat PersonalityDecisionPolicy terhadap seluruh niat & goal aktif
     const auto active_ints  = store_.list_intentions(true, sid);
-    const auto active_goals = store_.list_goals(true);
+    const auto active_goals = store_.list_goals(false);
     std::unordered_map<int64_t, GoalTask> goals_by_id;
     for (const auto& g : active_goals) goals_by_id[g.goal_id] = g;
 
@@ -488,6 +493,12 @@ bool CognitiveCore::approve_goal(int64_t goal_id, std::string& message_out) {
     const std::string targs = g->metadata["pending_approval"].value("tool_args", "");
     const std::string root  = !g->workspace_root.empty() ? g->workspace_root : cfg_.default_workspace_root;
 
+    auto profile = g->assigned_agent.empty() ? std::optional<AgentProfile>(agents_.find_for_capability(g->required_capability))
+                                             : agents_.find_by_id(g->assigned_agent);
+    if (!profile || !agents_.is_tool_allowed(*profile, tname)) {
+        message_out = "Tool tidak diizinkan untuk agen ini";
+        return false;
+    }
     const auto tres = tools_.execute(tname, targs, root, cfg_.tool_policy);
     const int64_t now = now_epoch_ms();
 
@@ -620,6 +631,55 @@ StepOutcome CognitiveCore::execute_deferred_reply(AgendaIntention& it,
     return out;
 }
 
+bool CognitiveCore::on_goal_terminal_locked(const GoalTask& goal, AgendaIntention& intention,
+                                            int64_t now, const GoalStep* step) {
+    std::vector<ProactiveOutboxItem> notifications;
+    intention.status = IntentionStatus::Fulfilled;
+    intention.updated_at_ms = now;
+    bool saved = store_.transaction([&] {
+        if (!store_.update_goal(goal) || !store_.update_intention(intention)) return false;
+        if (step && !store_.append_step(*step)) return false;
+        wake_deferred_replies_for_goal(goal.goal_id, now);
+        if (auto h = store_.get_handoff_for_goal(goal.goal_id)) {
+            h->status = goal.status == GoalStatus::Achieved ? "completed" : "failed";
+            h->output_artifacts = {goal.result_summary};
+            h->updated_at_ms = now;
+            if (!store_.update_handoff(*h)) return false;
+        }
+        if (goal.status == GoalStatus::Failed) {
+            for (auto dep : store_.list_goals(true)) {
+                if (std::find(dep.depends_on.begin(), dep.depends_on.end(), goal.goal_id) == dep.depends_on.end()) continue;
+                dep.status = GoalStatus::Blocked;
+                dep.updated_at_ms = now;
+                if (!store_.update_goal(dep)) return false;
+                notifications.push_back({0, intention.session_id, "goal_blocked", dep.goal_id, "Prasyarat gagal: " + goal.title, {}, false, now});
+            }
+        }
+        auto parent = store_.get_goal(goal.parent_goal_id);
+        if (!parent || parent->status != GoalStatus::WaitingChildren) return true;
+        std::string summary;
+        for (const auto& child : store_.list_goals(false, parent->goal_id)) {
+            if (!child.is_terminal()) return true;
+            summary += child.title + " (" + goal_status_name(child.status) + "): " + child.result_summary + "\n";
+        }
+        parent->status = GoalStatus::InProgress;
+        parent->updated_at_ms = now;
+        if (!store_.append_step({0, parent->goal_id, ++parent->step_count, "JOIN", "", "", summary, true, now})) return false;
+        if (!store_.update_goal(*parent)) return false;
+        for (auto it : store_.list_intentions(true)) {
+            if (it.linked_goal_id != parent->goal_id || it.kind != IntentionKind::AdvanceGoal) continue;
+            it.status = IntentionStatus::Active;
+            it.updated_at_ms = it.defer_until_ms = now;
+            if (!store_.update_intention(it)) return false;
+        }
+        return true;
+    });
+    if (saved) {
+        for (const auto& item : notifications) emit_outbox(item);
+    }
+    return saved;
+}
+
 StepOutcome CognitiveCore::execute_goal_step(AgendaIntention& it,
                                              GoalTask& goal,
                                              const CognitiveTraits& traits,
@@ -634,34 +694,54 @@ StepOutcome CognitiveCore::execute_goal_step(AgendaIntention& it,
         goal.status         = GoalStatus::Failed;
         goal.result_summary = "Mencapai batas langkah maksimum (" + std::to_string(goal.max_steps) + ")";
         goal.updated_at_ms  = now_ms;
-        (void)store_.update_goal(goal);
-
-        it.status        = IntentionStatus::Fulfilled;
-        it.updated_at_ms = now_ms;
-        (void)store_.update_intention(it);
+        if (!on_goal_terminal_locked(goal, it, now_ms)) {
+            out.summary = "Gagal menyimpan status terminal";
+            return out;
+        }
 
         (void)estimator_.record_outcome(goal, std::max<int64_t>(0, now_ms - goal.created_at_ms));
         emit_outbox({0, it.session_id, "goal_update", goal.goal_id,
                      "Goal #" + std::to_string(goal.goal_id) + " berhenti: " + goal.result_summary,
                      {{"status", "failed"}}, false, now_ms});
-        wake_deferred_replies_for_goal(goal.goal_id, now_ms);
         out.executed = true;
         out.summary  = goal.result_summary;
         return out;
     }
 
-    if (!worker_decide_fn_) {
+    auto profile = goal.assigned_agent.empty() ? std::optional<AgentProfile>(agents_.find_for_capability(goal.required_capability))
+                                               : agents_.find_by_id(goal.assigned_agent);
+    if (!profile) {
+        out.summary = "Agen yang ditugaskan tidak tersedia";
+        return out;
+    }
+    const auto& worker = profile->custom_worker_fn ? profile->custom_worker_fn : worker_decide_fn_;
+    if (!worker) {
         out.summary = "worker_decide_fn belum dipasang";
         return out;
     }
 
     const auto recent_steps = store_.list_steps(goal.goal_id, 4);
-    const std::string sys_p = worker_system_prompt(tools_);
-    const std::string usr_p = build_worker_user_prompt(goal, recent_steps);
+    goal.assigned_agent = profile->agent_id;
+    store_.update_goal(goal);
+    const std::string sys_p = format_worker_prompt(agents_.render_filtered_tools_prompt(*profile, tools_))
+                            + "\n" + profile->role_instruction;
+    std::string usr_p = build_worker_user_prompt(goal, recent_steps);
+    if (auto h = store_.get_handoff_for_goal(goal.goal_id)) {
+        h->status = "in_progress";
+        h->to_agent = profile->agent_id;
+        h->updated_at_ms = now_ms;
+        store_.update_handoff(*h);
+        usr_p += "\nObjective: " + h->objective + "\nSuccess: " + h->success_criteria;
+        for (const auto& artifact : h->input_artifacts) usr_p += "\nInput: " + artifact;
+    }
+    for (auto dep : goal.depends_on) {
+        if (auto h = store_.get_handoff_for_goal(dep))
+            for (const auto& artifact : h->output_artifacts) usr_p += "\nInput: " + artifact;
+    }
 
     bool cancelled = false;
     std::string llm_err;
-    const std::string raw = worker_decide_fn_(
+    const std::string raw = worker(
         sys_p, usr_p, WorkerActionParser::gbnf_grammar(), abort_sig, cancelled, llm_err);
 
     if (cancelled) {
@@ -693,6 +773,15 @@ StepOutcome CognitiveCore::execute_goal_step(AgendaIntention& it,
 
     // 2. Eksekusi sesuai WorkerActionKind
     if (act.kind == WorkerActionKind::Tool) {
+        if (!agents_.is_tool_allowed(*profile, act.tool_name)) {
+            out.summary = "Tool ditolak untuk " + profile->agent_id + ": " + act.tool_name;
+            store_.append_step({0, goal.goal_id, ++goal.step_count, "TOOL", act.tool_name, act.tool_args,
+                                out.summary, false, now_ms});
+            goal.updated_at_ms = now_ms;
+            store_.update_goal(goal);
+            out.executed = true;
+            return out;
+        }
         // Anti-loop guard: tolak jika (tool_name, tool_args) identik dengan 2 langkah terakhir
         if (recent_steps.size() >= 2) {
             const auto& s1 = recent_steps[recent_steps.size() - 1];
@@ -759,34 +848,45 @@ StepOutcome CognitiveCore::execute_goal_step(AgendaIntention& it,
     }
 
     if (act.kind == WorkerActionKind::Decompose) {
-        // Percabangan tugas -> otomatis mengkategorikan goal induk menjadi Hard!
-        estimator_.escalate_on_branch(goal, static_cast<int>(act.subgoals.size()));
-        goal.step_count   += 1;
-        goal.status        = GoalStatus::InProgress;
-        goal.updated_at_ms = now_ms;
-        (void)store_.update_goal(goal);
-
         std::ostringstream obs;
-        obs << "Bercabang menjadi " << act.subgoals.size() << " sub-goal:";
-        for (const auto& sg_title : act.subgoals) {
-            const auto sg_est = estimator_.estimate_initial(sg_title, "", goal.topic_id);
-            GoalTask sub;
-            sub.parent_goal_id = goal.goal_id;
-            sub.title          = sg_title;
-            sub.topic_id       = goal.topic_id;
-            sub.workspace_root = goal.workspace_root;
-            sub.source         = GoalSource::SubGoal;
-            sub.status         = GoalStatus::Open;
-            // Anti-kudeta prioritas: sub-goal tidak melebihi importance induknya
-            sub.importance     = goal.importance;
-            sub.ease           = sg_est.ease;
-            sub.difficulty     = sg_est.difficulty;
-            sub.max_steps      = std::max(4, goal.max_steps - 2);
-            sub.created_at_ms  = now_ms;
-            sub.updated_at_ms  = now_ms;
-            const int64_t sg_id = store_.create_goal(sub);
+        out.executed = store_.transaction([&] {
+            // Percabangan tugas -> otomatis mengkategorikan goal induk menjadi Hard!
+            estimator_.escalate_on_branch(goal, static_cast<int>(act.subgoals.size()));
+            goal.step_count   += 1;
+            goal.status        = GoalStatus::WaitingChildren;
+            goal.updated_at_ms = now_ms;
+            if (!store_.update_goal(goal)) return false;
 
-            if (sg_id > 0) {
+            obs << "Bercabang menjadi " << act.subgoals.size() << " sub-goal:";
+            for (const auto& sg_title : act.subgoals) {
+                const auto sg_est = estimator_.estimate_initial(sg_title, "", goal.topic_id);
+                GoalTask sub;
+                sub.parent_goal_id = goal.goal_id;
+                sub.title          = sg_title;
+                sub.topic_id       = goal.topic_id;
+                sub.workspace_root = goal.workspace_root;
+                sub.assigned_agent = goal.assigned_agent;
+                sub.required_capability = goal.required_capability;
+                sub.source         = GoalSource::SubGoal;
+                sub.status         = GoalStatus::Open;
+                // Anti-kudeta prioritas: sub-goal tidak melebihi importance induknya
+                sub.importance     = goal.importance;
+                sub.ease           = sg_est.ease;
+                sub.difficulty     = sg_est.difficulty;
+                sub.max_steps      = std::max(4, goal.max_steps - 2);
+                sub.created_at_ms  = now_ms;
+                sub.updated_at_ms  = now_ms;
+                const int64_t sg_id = store_.create_goal(sub);
+
+                if (!sg_id) return false;
+                TaskHandoff handoff;
+                handoff.goal_id = sg_id;
+                handoff.from_agent = goal.assigned_agent;
+                handoff.objective = sg_title;
+                handoff.success_criteria = goal.success_criteria;
+                handoff.created_at_ms = handoff.updated_at_ms = now_ms;
+                handoff.to_capability = sub.required_capability;
+                if (!store_.create_handoff(handoff)) return false;
                 obs << " #" << sg_id << "(" << difficulty_class_name(sg_est.difficulty) << ")";
                 AgendaIntention sub_int;
                 sub_int.session_id     = it.session_id;
@@ -798,25 +898,18 @@ StepOutcome CognitiveCore::execute_goal_step(AgendaIntention& it,
                 sub_int.status         = IntentionStatus::Active;
                 sub_int.created_at_ms  = now_ms;
                 sub_int.updated_at_ms  = now_ms;
-                (void)store_.create_intention(sub_int);
+                if (!store_.create_intention(sub_int)) return false;
             }
-        }
 
-        GoalStep step{0, goal.goal_id, goal.step_count, "DECOMPOSE", "", "", obs.str(), true, now_ms};
-        (void)store_.append_step(step);
+            GoalStep step{0, goal.goal_id, goal.step_count, "DECOMPOSE", "", "", obs.str(), true, now_ms};
+            if (!store_.append_step(step)) return false;
 
-        // Perbarui ease_snapshot niat induk & beri jeda pendek agar sub-goal dievaluasi dulu oleh policy
-        it.ease_snapshot       = goal.ease;
-        it.status              = IntentionStatus::Deferred;
-        it.defer_started_at_ms = now_ms;
-        it.defer_until_ms      = now_ms + 3000;
-        it.max_defer_ms        = traits.default_task_max_defer_ms;
-        it.defer_count        += 1;
-        it.updated_at_ms       = now_ms;
-        (void)store_.update_intention(it);
-
-        out.executed = true;
-        out.summary  = obs.str();
+            it.ease_snapshot = goal.ease;
+            it.status = IntentionStatus::Active;
+            it.updated_at_ms = now_ms;
+            return store_.update_intention(it);
+        });
+        out.summary = out.executed ? obs.str() : "Gagal menyimpan dekomposisi";
         return out;
     }
 
@@ -856,21 +949,16 @@ StepOutcome CognitiveCore::execute_goal_step(AgendaIntention& it,
     goal.result_summary = act.text;
     goal.step_count    += 1;
     goal.updated_at_ms  = now_ms;
-    (void)store_.update_goal(goal);
-
     GoalStep step{0, goal.goal_id, goal.step_count, achieved ? "COMPLETE" : "FAIL", "", "",
                   act.text, achieved, now_ms};
-    (void)store_.append_step(step);
-
-    it.status        = IntentionStatus::Fulfilled;
-    it.updated_at_ms = now_ms;
-    (void)store_.update_intention(it);
-
+    if (!on_goal_terminal_locked(goal, it, now_ms, &step)) {
+        out.summary = "Gagal menyimpan status terminal";
+        return out;
+    }
     (void)estimator_.record_outcome(goal, std::max<int64_t>(0, now_ms - goal.created_at_ms));
     emit_outbox({0, it.session_id, "goal_update", goal.goal_id,
                  "Goal #" + std::to_string(goal.goal_id) + (achieved ? " selesai: " : " gagal: ") + act.text,
                  {{"status", achieved ? "achieved" : "failed"}}, false, now_ms});
-    wake_deferred_replies_for_goal(goal.goal_id, now_ms);
 
     out.executed = true;
     out.summary  = achieved ? "goal achieved" : "goal failed";
@@ -885,7 +973,7 @@ StepOutcome CognitiveCore::step_once(int64_t now_ms) {
     const int64_t now = now_ms > 0 ? now_ms : now_epoch_ms();
 
     // 1. Sinkronkan GoalTask runnable yang belum punya AgendaIntention(AdvanceGoal)
-    const auto active_goals = store_.list_goals(true);
+    const auto active_goals = store_.list_goals(false);
     auto active_ints        = store_.list_intentions(true);
 
     std::unordered_map<int64_t, GoalTask> goals_by_id;

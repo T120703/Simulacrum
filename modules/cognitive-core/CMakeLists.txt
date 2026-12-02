@@ -10,6 +10,8 @@ if(NOT TARGET nlohmann_json::nlohmann_json)
 endif()
 
 set(COGNITIVE_CORE_SOURCES
+    src/agent_registry.cpp
+    src/goal_planner.cpp
     src/cognitive_store.cpp
     src/difficulty_estimator.cpp
     src/decision_policy.cpp
@@ -54,6 +56,9 @@ target_compile_options(cognitive-core PRIVATE
 
 option(COGNITIVE_CORE_BUILD_TESTS "Build cognitive-core unit tests" ON)
 if(COGNITIVE_CORE_BUILD_TESTS)
+    add_executable(cognitive_stage3_tests tests/test_cognitive_stage3.cpp)
+    target_link_libraries(cognitive_stage3_tests PRIVATE Simulacrum::CognitiveCore)
+    add_test(NAME cognitive_stage3_tests COMMAND cognitive_stage3_tests)
     enable_testing()
 
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cognitive_stage1.cpp)

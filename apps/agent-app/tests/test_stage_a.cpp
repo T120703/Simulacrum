@@ -172,6 +172,10 @@ void test_read_path_focus_shift_l1_l2_and_context_assembly() {
 
     // C. Focus Shift ke topik dorman T-RAG
     auto sig_rag = bridge.analyze("Jelaskan mlock SQLite pada rag-store");
+    auto background = recaller.recall("Jelaskan mlock SQLite pada rag-store", sig_rag, 90000, false);
+    require(!background.shallow_items.empty() && !background.cooldown_fired &&
+            focus.state().warm_topic_id == "T-LAM" && focus.state().last_active_at_ms == 2000,
+            "Recall worker harus mempertahankan fokus dan waktu aktivitas");
     auto b_rag = recaller.recall("Jelaskan mlock SQLite pada rag-store", sig_rag, 3000);
     require(b_rag.focus_shifted && focus.state().warm_topic_id == "T-RAG",
             "Topik dorman T-RAG harus menggeser Topik Hangat");

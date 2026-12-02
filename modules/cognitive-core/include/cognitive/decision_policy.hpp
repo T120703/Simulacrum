@@ -77,7 +77,7 @@ public:
         int64_t now_ms) const;
 
 private:
-    static bool is_goal_runnable(const GoalTask* goal);
+    static bool is_goal_runnable(const GoalTask* goal, const std::unordered_map<int64_t, GoalTask>& goals);
 
     CognitiveLogSink log_sink_;
 };

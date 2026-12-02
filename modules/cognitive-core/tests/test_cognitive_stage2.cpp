@@ -139,6 +139,7 @@ void test_cognitive_core_defer_branch_approval_and_timeout() {
     require(st2.executed, "step 2 jalankan DECOMPOSE");
     auto parent_after = core.store().get_goal(sub.created_goal_id);
     require(parent_after.has_value() &&
+            parent_after->status == GoalStatus::WaitingChildren &&
             parent_after->branch_count == 2 &&
             parent_after->difficulty == DifficultyClass::Hard,
             "DECOMPOSE harus menaikkan induk menjadi Hard dengan 2 cabang");
@@ -146,9 +147,12 @@ void test_cognitive_core_defer_branch_approval_and_timeout() {
     auto children = core.store().list_goals(true, sub.created_goal_id);
     require(children.size() == 2, "harus lahir 2 sub-goal anak");
 
+    children.front().depends_on = {children.back().goal_id};
+    require(core.store().update_goal(children.front()), "persist dependency");
+
     // 4. Step 3 (t=2500): anak memanggil fs_write (Tier 1) -> masuk WaitingApproval!
     auto st3 = core.step_once(2500);
-    require(st3.executed && st3.summary.find("waiting_approval") != std::string::npos,
+    require(st3.goal_id == children.back().goal_id && st3.executed && st3.summary.find("waiting_approval") != std::string::npos,
             "fs_write harus menunggu approval");
     const auto snap_wait = core.snapshot(2500);
     require(snap_wait.pending_approvals_count == 1 && snap_wait.reply_deferred,
@@ -171,6 +175,17 @@ void test_cognitive_core_defer_branch_approval_and_timeout() {
     for (const auto& o : outbox) {
         if (o.event_type == "deferred_reply") found_reply = true;
     }
+    require(core.step_once(12000).goal_id == children.back().goal_id, "prerequisite completes first");
+    require(core.step_once(13000).goal_id == children.front().goal_id, "dependent runs next");
+    require(core.store().get_goal(sub.created_goal_id)->status == GoalStatus::InProgress, "parent resumed");
+    auto steps = core.store().list_steps(sub.created_goal_id);
+    bool joined = false;
+    for (const auto& step : steps) {
+        if (step.action_kind == "JOIN")
+            joined = step.observation_summary.find(children.front().title) != std::string::npos &&
+                     step.observation_summary.find(children.back().title) != std::string::npos;
+    }
+    require(joined, "join collects both child outcomes");
     require(found_reply, "deferred_reply harus muncul di proactive_outbox");
 }
 

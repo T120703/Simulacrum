@@ -198,6 +198,10 @@ int main(int argc, char** argv) {
                 }
                 return true;
             }
+            if (cmd == "/agents") {
+                if (cli_ptr) cli_ptr->add_message("system", agent.agents_summary());
+                return true;
+            }
             if (cmd == "/goals") {
                 if (cli_ptr) cli_ptr->add_message("system", agent.goals_summary());
                 return true;

@@ -37,6 +37,8 @@
       "min_similarity": 0.25
     },
     "intents": [
+      {"key": "task.delegate", "role": "action", "examples": ["tolong kerjakan ini", "periksa file di repo lalu perbaiki", "cek kenapa build gagal", "audit kode modul ini"]},
+      {"key": "task.plan", "role": "action", "examples": ["buat rencana perbaikan lalu terapkan", "pecah tugas ini menjadi beberapa langkah", "investigasi, perbaiki, lalu verifikasi"]},
       {
         "key": "chat.chitchat",
         "role": "action",
@@ -78,6 +80,8 @@
   "phase_4_enrich": {
     "emit_diagnostics": true,
     "by_intent": {
+      "task.delegate": {"cognitive.spawn_goal": "true"},
+      "task.plan": {"cognitive.spawn_goal": "true", "cognitive.needs_plan": "true"},
       "chat.chitchat":        { "memory.suppress": "true" },
       "mem.remember":         { "memory.remember": "true" },
       "mem.expand.episode":   { "memory.expand.episode": "true" },

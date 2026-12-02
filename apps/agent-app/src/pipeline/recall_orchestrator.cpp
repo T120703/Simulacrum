@@ -62,11 +62,11 @@ float RecallOrchestrator::compute_entity_boost(const memory::MemoryRecord& rec,
 
 RecallBundle RecallOrchestrator::recall(const std::string& user_input,
                                         const AgentTurnSignals& signals,
-                                        int64_t now_ms) const {
+                                        int64_t now_ms, bool allow_focus_shift) const {
     RecallBundle bundle;
     if (!store_ || !store_->is_open() || store_->is_read_only()) return bundle;
 
-    if (focus_) {
+    if (focus_ && allow_focus_shift) {
         bundle.cooldown_fired = focus_->apply_cooldown(now_ms);
     }
 
@@ -132,7 +132,7 @@ RecallBundle RecallOrchestrator::recall(const std::string& user_input,
         }
     }
 
-    if (focus_) {
+    if (focus_ && allow_focus_shift) {
         bundle.focus_shifted = focus_->evaluate_focus_shift(
             best_warm_score, best_dormant_score,
             best_dormant_tid, best_dormant_tlabel, best_dormant_domain, now_ms);

@@ -41,7 +41,7 @@ public:
 
     RecallBundle recall(const std::string& user_input,
                         const AgentTurnSignals& signals,
-                        int64_t now_ms) const;
+                        int64_t now_ms, bool allow_focus_shift = true) const;
 
 private:
     static int kind_priority(const std::string& storage_group);

@@ -23,6 +23,8 @@ struct ExpansionFlags {
 };
 
 struct AgentTurnSignals {
+    bool spawn_goal = false;
+    bool needs_plan = false;
     bool                     suppress_recall   = false;
     bool                     priority_remember = false; // [!INGAT]
     std::vector<std::string> query_clauses;             // Query shaping dari Phase 0

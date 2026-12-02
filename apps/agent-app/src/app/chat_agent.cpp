@@ -94,16 +94,7 @@ bool looks_like_passive_comment(const std::string& lower) {
     return std::find(cues.begin(), cues.end(), clean) != cues.end();
 }
 
-bool looks_like_task_delegation(const std::string& lower) {
-    static const std::vector<std::string> cues = {
-        "kerjakan:", "tugas:", "tolong cek file", "tolong periksa file",
-        "cek workspace", "cari di repo", "periksa build", "tolong audit"
-    };
-    for (const auto& c : cues) {
-        if (lower.find(c) != std::string::npos) return true;
-    }
-    return false;
-}
+
 
 } // namespace
 
@@ -321,6 +312,53 @@ void ChatAgent::init_cognitive_core(const std::string& abs_mem_dir) {
         return;
     }
 
+    if (memory_ready_ && recaller_) {
+        using cognitive::ToolResult;
+        cognitive_core_.tools().register_tool({"memory_recall", "Cari memori relevan", "kueri",
+            cognitive::ToolRiskTier::ReadOnly, 1800,
+            [this](const std::string& args, const std::string&) -> ToolResult {
+                std::lock_guard<std::mutex> lock(state_mtx_);
+                auto signals = intent_bridge_.analyze(args);
+                signals.suppress_recall = false;
+                auto bundle = recaller_->recall(args, signals, now_epoch_ms(), false);
+                std::string output;
+                for (const auto& item : bundle.shallow_items)
+                    output += memory_store_.render_record(item.record) + "\n";
+                for (const auto& item : bundle.expansion_items)
+                    output += memory_store_.render_record(item.record) + "\n";
+                return {true, output.empty() ? "(tidak ada memori relevan ditemukan)" : output, {}};
+            }});
+        cognitive_core_.tools().register_tool({"memory_note", "Simpan observasi worker", "topik | observasi",
+            cognitive::ToolRiskTier::WorkspaceWrite, 300,
+            [this](const std::string& args, const std::string&) -> ToolResult {
+                const auto split = args.find('|');
+                const auto topic = trim_ws(args.substr(0, split));
+                if (split == std::string::npos || topic.empty() ||
+                    trim_ws(args.substr(split + 1)).empty())
+                    return {false, {}, "Gunakan topik | observasi"};
+                auto result = memory_store_.add("atomic.state", {
+                    {"epistemic", "observation"},
+                    {"metadata", {{"scope", "global"}}},
+                    {"llm_content", {{"topic_label", topic}, {"text", trim_ws(args.substr(split + 1))}}}
+                });
+                if (!result.ok()) return {false, {}, result.error_message};
+                auto saved = memory_store_.flush();
+                return {saved.ok(), result.value.system.memory_id, saved.error_message};
+            }});
+    }
+
+    auto& agents = cognitive_core_.agents();
+    using Tier = cognitive::ToolRiskTier;
+    agents.register_agent({"general", {"general"}, {}, "Koordinasikan hasil pekerjaan.", Tier::SideEffectExec, {}});
+    agents.register_agent({"researcher", {"researcher", "memory", "search"},
+        {"memory_recall", "memory_note", "fs_list", "fs_read", "fs_grep"},
+        "Telusuri bukti dan laporkan temuan beserta sumber.", Tier::ReadOnly, {}});
+    agents.register_agent({"coder", {"coder", "workspace"},
+        {"fs_list", "fs_read", "fs_grep", "fs_write", "memory_recall"},
+        "Terapkan perubahan sesuai tujuan.", Tier::WorkspaceWrite, {}});
+    agents.register_agent({"critic", {"critic", "review", "verify"}, {"fs_read", "fs_grep", "memory_recall"},
+        "Verifikasi hasil berdasarkan kriteria sukses.", Tier::ReadOnly, {}});
+
     // 1. Traits provider: baca dari PersonaProfile::extensions["cognitive"] + fallback AgentConfig
     cognitive_core_.set_traits_provider([this]() {
         cognitive::CognitiveTraits t;
@@ -351,7 +389,7 @@ void ChatAgent::init_cognitive_core(const std::string& abs_mem_dir) {
     });
 
     // 3. WorkerDecideFn -> sesi lam-worker (Single-Turn Clean Slate + GBNF opsional + abort_signal)
-    cognitive_core_.set_worker_decide_fn([this](const std::string& sys_prompt,
+    worker_generate_ = [this](const std::string& sys_prompt,
                                                 const std::string& user_prompt,
                                                 const std::string& gbnf,
                                                 const std::shared_ptr<std::atomic<bool>>& abort_sig,
@@ -398,7 +436,8 @@ void ChatAgent::init_cognitive_core(const std::string& abs_mem_dir) {
             return {};
         }
         return res.value.text;
-    });
+    };
+    cognitive_core_.set_worker_decide_fn(worker_generate_);
 
     // 4. DeferredReplyFn -> merakit balasan tertunda memakai lam-chat + progres goal
     cognitive_core_.set_deferred_reply_fn([this](const cognitive::AgendaIntention& reply_it,
@@ -446,7 +485,9 @@ std::string ChatAgent::generate_deferred_reply_text(
     AssembledContext ctx;
     {
         std::lock_guard<std::mutex> lock(state_mtx_);
-        ctx = assembler_->assemble(reply_it.cue_text, RecallBundle{}, nullptr,
+        auto signals = intent_bridge_.analyze(reply_it.cue_text);
+        auto recall = recaller_->recall(reply_it.cue_text, signals, now_epoch_ms(), false);
+        ctx = assembler_->assemble(reply_it.cue_text, recall, &memory_store_,
                                    focus_.state().warm_topic_label, extra_pos3);
     }
 
@@ -581,7 +622,7 @@ std::string ChatAgent::send_turn(const std::string& user_input,
         const std::string low = ascii_lower(user_input);
         const bool has_qmark  = (user_input.find('?') != std::string::npos);
         const bool passive    = looks_like_passive_comment(low);
-        const bool task_req   = looks_like_task_delegation(low);
+        const bool task_req   = signals.spawn_goal;
 
         cognitive::IncomingMessageInput cin;
         cin.session_id         = chat_session_id_;
@@ -596,6 +637,17 @@ std::string ChatAgent::send_turn(const std::string& user_input,
             cin.goal_importance = 0.80f;
         }
 
+        if (signals.needs_plan && task_req) {
+            auto memory = cognitive_core_.tools().execute("memory_recall", user_input, "");
+            std::string prompt = user_input;
+            if (memory.ok) prompt += "\nMemori relevan:\n" + memory.output;
+            bool cancelled = false;
+            std::string error;
+            auto raw = worker_generate_(cognitive::GoalPlanner::system_prompt({"general", "researcher", "coder", "critic"}),
+                                        prompt, cognitive::GoalPlanner::gbnf_grammar(), {}, cancelled, error);
+            cin.plan = cognitive::GoalPlanner::parse_plan(raw);
+            if (!cin.plan) logger_.log(LogTag::Error, "GoalPlanner gagal, melanjutkan dengan satu goal", error);
+        }
         const auto cres    = cognitive_core_.submit_user_message(cin);
         reply_intention_id = cres.reply_intention_id;
 
@@ -622,8 +674,11 @@ std::string ChatAgent::send_turn(const std::string& user_input,
     RecallBundle recall_bundle;
     if (memory_ready_ && recaller_) {
         if (cb.on_log) cb.on_log("[MEMORY] Menelusuri memori aktif & asosiasi...");
-        recall_bundle = recaller_->recall(user_input, signals, now);
-        if (turn_stream_.is_open()) (void)turn_stream_.save_focus_state(focus_.state());
+        {
+            std::lock_guard<std::mutex> lock(state_mtx_);
+            recall_bundle = recaller_->recall(user_input, signals, now);
+            if (turn_stream_.is_open()) (void)turn_stream_.save_focus_state(focus_.state());
+        }
         if (!recall_bundle.ui_summary.empty()) {
             std::function<void(const std::string&)> ui_cb;
             {
@@ -812,6 +867,16 @@ std::string ChatAgent::goals_summary() const {
             << " br=" << g.branch_count << "] " << g.title << "\n";
     }
     return oss.str();
+}
+
+std::string ChatAgent::agents_summary() const {
+    std::string result;
+    for (const auto& p : cognitive_core_.agents().list()) {
+        result += p.agent_id + " [" + cognitive::tool_risk_tier_name(p.max_risk_tier) + "]";
+        for (const auto& cap : p.capabilities) result += " " + cap;
+        result += "\n";
+    }
+    return result;
 }
 
 std::string ChatAgent::agenda_summary() const {

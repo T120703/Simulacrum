@@ -64,8 +64,12 @@ float compute_deadline_boost(int64_t deadline_ms, int64_t now_ms) {
 PersonalityDecisionPolicy::PersonalityDecisionPolicy(CognitiveLogSink log_sink)
     : log_sink_(std::move(log_sink)) {}
 
-bool PersonalityDecisionPolicy::is_goal_runnable(const GoalTask* goal) {
+bool PersonalityDecisionPolicy::is_goal_runnable(const GoalTask* goal, const std::unordered_map<int64_t, GoalTask>& goals) {
     if (!goal) return false;
+    for (auto id : goal->depends_on) {
+        auto dep = goals.find(id);
+        if (dep == goals.end() || dep->second.status != GoalStatus::Achieved) return false;
+    }
     return goal->status == GoalStatus::Open || goal->status == GoalStatus::InProgress;
 }
 
@@ -161,7 +165,7 @@ ReplyDecision PersonalityDecisionPolicy::evaluate_incoming_reply(
         const GoalTask* cg = nullptr;
         if (comp.linked_goal_id > 0) {
             auto git = goals_by_id.find(comp.linked_goal_id);
-            if (git == goals_by_id.end() || !is_goal_runnable(&git->second)) continue;
+            if (git == goals_by_id.end() || !is_goal_runnable(&git->second, goals_by_id)) continue;
             cg = &git->second;
         }
 
@@ -223,7 +227,7 @@ IntentionSelection PersonalityDecisionPolicy::select_next_intention(
         if (it.linked_goal_id > 0) {
             auto git = goals_by_id.find(it.linked_goal_id);
             if (git != goals_by_id.end()) goal = &git->second;
-            if (it.kind == IntentionKind::AdvanceGoal && !is_goal_runnable(goal)) {
+            if (it.kind == IntentionKind::AdvanceGoal && !is_goal_runnable(goal, goals_by_id)) {
                 continue;
             }
         }

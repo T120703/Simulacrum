@@ -51,6 +51,9 @@ std::unordered_set<std::string> tokenize_lower(const std::string& s) {
     return out;
 }
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(TaskHandoff, from_agent, to_capability, to_agent, objective,
+                                    success_criteria, input_artifacts, output_artifacts, created_at_ms, updated_at_ms)
+
 GoalTask read_goal_row(sqlite3_stmt* stmt) {
     GoalTask g;
     g.goal_id          = sqlite3_column_int64(stmt, 0);
@@ -73,6 +76,9 @@ GoalTask read_goal_row(sqlite3_stmt* stmt) {
     g.metadata         = parse_json_obj(col_text(stmt, 17));
     g.created_at_ms    = sqlite3_column_int64(stmt, 18);
     g.updated_at_ms    = sqlite3_column_int64(stmt, 19);
+    g.depends_on = nlohmann::json::parse(col_text(stmt, 20)).get<std::vector<int64_t>>();
+    g.required_capability = col_text(stmt, 21);
+    g.assigned_agent = col_text(stmt, 22);
     return g;
 }
 
@@ -118,7 +124,7 @@ float CognitiveStore::lexical_jaccard(const std::string& a, const std::string& b
 }
 
 bool CognitiveStore::open(const std::string& db_path, std::string& error_out, CognitiveLogSink log_sink) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (db_) {
         sqlite3_close_v2(db_);
         db_ = nullptr;
@@ -236,12 +242,112 @@ bool CognitiveStore::open(const std::string& db_path, std::string& error_out, Co
         return false;
     }
 
+    if (!migrate_schema_locked(raw, error_out)) {
+        sqlite3_close_v2(raw);
+        return false;
+    }
     db_ = raw;
     return true;
 }
 
+bool CognitiveStore::migrate_schema_locked(sqlite3* db, std::string& error) {
+    auto run = [&](const std::string& sql) {
+        if (sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK) return true;
+        error = sqlite3_errmsg(db);
+        return false;
+    };
+    if (!run("BEGIN IMMEDIATE")) return false;
+    sqlite3_stmt* columns = nullptr;
+    std::unordered_set<std::string> names;
+    bool ok = sqlite3_prepare_v2(db, "PRAGMA table_info(goal_tasks)", -1, &columns, nullptr) == SQLITE_OK;
+    if (ok) {
+        int rc;
+        while ((rc = sqlite3_step(columns)) == SQLITE_ROW) names.insert(col_text(columns, 1));
+        ok = rc == SQLITE_DONE;
+    }
+    sqlite3_finalize(columns);
+    for (std::string name : {"depends_on_json", "required_capability", "assigned_agent"}) {
+        if (ok && !names.count(name))
+            ok = run("ALTER TABLE goal_tasks ADD COLUMN " + name + " TEXT NOT NULL DEFAULT " +
+                     (name == "depends_on_json" ? "'[]'" : "''"));
+    }
+    if (ok && run("CREATE TABLE IF NOT EXISTS task_handoffs (handoff_id INTEGER PRIMARY KEY, "
+                  "goal_id INTEGER NOT NULL UNIQUE, status TEXT NOT NULL, data TEXT NOT NULL);"
+                  "CREATE INDEX IF NOT EXISTS idx_th_goal ON task_handoffs(goal_id,status)") && run("COMMIT")) return true;
+    if (error.empty()) error = sqlite3_errmsg(db);
+    run("ROLLBACK");
+    return false;
+}
+
+int64_t CognitiveStore::create_handoff(const TaskHandoff& h) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    sqlite3_stmt* stmt = nullptr;
+    if (!db_ || sqlite3_prepare_v2(db_, "INSERT INTO task_handoffs(status,data,goal_id) VALUES (?,?,?)", -1, &stmt, nullptr) != SQLITE_OK) return 0;
+    nlohmann::json data;
+    to_json(data, h);
+    sqlite3_bind_text(stmt, 1, h.status.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, data.dump().c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 3, h.goal_id);
+    bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok ? sqlite3_last_insert_rowid(db_) : 0;
+}
+
+bool CognitiveStore::update_handoff(const TaskHandoff& h) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    sqlite3_stmt* stmt = nullptr;
+    if (!db_ || sqlite3_prepare_v2(db_, "UPDATE task_handoffs SET status=?,data=? WHERE handoff_id=?", -1, &stmt, nullptr) != SQLITE_OK) return 0;
+    nlohmann::json data;
+    to_json(data, h);
+    sqlite3_bind_text(stmt, 1, h.status.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, data.dump().c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 3, h.handoff_id);
+    bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok && sqlite3_changes(db_) > 0;
+}
+
+std::vector<TaskHandoff> CognitiveStore::list_handoffs(int64_t goal_id) const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    std::vector<TaskHandoff> rows;
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql = "SELECT handoff_id,goal_id,status,data FROM task_handoffs WHERE ?1=0 OR goal_id=?1 ORDER BY handoff_id";
+    if (!db_ || sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) return rows;
+    sqlite3_bind_int64(stmt, 1, goal_id);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        TaskHandoff h;
+        from_json(nlohmann::json::parse(col_text(stmt, 3)), h);
+        h.handoff_id = sqlite3_column_int64(stmt, 0);
+        h.goal_id = sqlite3_column_int64(stmt, 1);
+        h.status = col_text(stmt, 2);
+        rows.push_back(std::move(h));
+    }
+    sqlite3_finalize(stmt);
+    return rows;
+}
+
+std::optional<TaskHandoff> CognitiveStore::get_handoff_for_goal(int64_t goal_id) const {
+    if (goal_id <= 0) return std::nullopt;
+    auto rows = list_handoffs(goal_id);
+    if (rows.empty()) return std::nullopt;
+    return rows.front();
+}
+
+bool CognitiveStore::transaction(const std::function<bool()>& operation) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!db_ || sqlite3_exec(db_, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) return false;
+    try {
+        if (operation() && sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK) return true;
+    } catch (...) {
+        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+        throw;
+    }
+    sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+    return false;
+}
+
 void CognitiveStore::close() {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (db_) {
         sqlite3_close_v2(db_);
         db_ = nullptr;
@@ -249,7 +355,7 @@ void CognitiveStore::close() {
 }
 
 int64_t CognitiveStore::create_goal(const GoalTask& g) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || g.title.empty()) return 0;
 
     const int64_t now     = now_epoch_ms();
@@ -263,8 +369,8 @@ int64_t CognitiveStore::create_goal(const GoalTask& g) {
         "INSERT INTO goal_tasks("
         "  parent_goal_id, title, description, success_criteria, topic_id, workspace_root,"
         "  source, status, importance, ease, difficulty, branch_count, step_count, max_steps,"
-        "  deadline_ms, result_summary, metadata_json, created_at_ms, updated_at_ms"
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+        "  deadline_ms, result_summary, metadata_json, created_at_ms, updated_at_ms, depends_on_json, required_capability, assigned_agent"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
 
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) return 0;
@@ -288,6 +394,9 @@ int64_t CognitiveStore::create_goal(const GoalTask& g) {
     sqlite3_bind_text(stmt, 17, mj.c_str(), static_cast<int>(mj.size()), SQLITE_TRANSIENT);
     sqlite3_bind_int64(stmt, 18, created);
     sqlite3_bind_int64(stmt, 19, updated);
+    sqlite3_bind_text(stmt, 20, nlohmann::json(g.depends_on).dump().c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 21, g.required_capability.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 22, g.assigned_agent.c_str(), -1, SQLITE_TRANSIENT);
 
     const int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -295,7 +404,7 @@ int64_t CognitiveStore::create_goal(const GoalTask& g) {
 }
 
 bool CognitiveStore::update_goal(const GoalTask& g) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || g.goal_id <= 0) return false;
 
     const int64_t updated    = g.updated_at_ms > 0 ? g.updated_at_ms : now_epoch_ms();
@@ -307,7 +416,7 @@ bool CognitiveStore::update_goal(const GoalTask& g) {
         "UPDATE goal_tasks SET "
         "  title = ?, description = ?, success_criteria = ?, topic_id = ?, workspace_root = ?,"
         "  status = ?, importance = ?, ease = ?, difficulty = ?, branch_count = ?, step_count = ?,"
-        "  max_steps = ?, deadline_ms = ?, result_summary = ?, metadata_json = ?, updated_at_ms = ? "
+        "  max_steps = ?, deadline_ms = ?, result_summary = ?, metadata_json = ?, updated_at_ms = ?, depends_on_json = ?, required_capability = ?, assigned_agent = ? "
         "WHERE goal_id = ?;";
 
     sqlite3_stmt* stmt = nullptr;
@@ -329,7 +438,10 @@ bool CognitiveStore::update_goal(const GoalTask& g) {
     sqlite3_bind_text(stmt, 14, g.result_summary.c_str(), static_cast<int>(g.result_summary.size()), SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 15, mj.c_str(), static_cast<int>(mj.size()), SQLITE_TRANSIENT);
     sqlite3_bind_int64(stmt, 16, updated);
-    sqlite3_bind_int64(stmt, 17, g.goal_id);
+    sqlite3_bind_text(stmt, 17, nlohmann::json(g.depends_on).dump().c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 18, g.required_capability.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 19, g.assigned_agent.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 20, g.goal_id);
 
     const int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -337,14 +449,14 @@ bool CognitiveStore::update_goal(const GoalTask& g) {
 }
 
 std::optional<GoalTask> CognitiveStore::get_goal(int64_t goal_id) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || goal_id <= 0) return std::nullopt;
 
     const char* sql =
         "SELECT goal_id, parent_goal_id, title, description, success_criteria, topic_id,"
         "       workspace_root, source, status, importance, ease, difficulty, branch_count,"
         "       step_count, max_steps, deadline_ms, result_summary, metadata_json,"
-        "       created_at_ms, updated_at_ms "
+        "       created_at_ms, updated_at_ms, depends_on_json, required_capability, assigned_agent "
         "FROM goal_tasks WHERE goal_id = ?;";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) return std::nullopt;
@@ -357,7 +469,7 @@ std::optional<GoalTask> CognitiveStore::get_goal(int64_t goal_id) const {
 }
 
 std::vector<GoalTask> CognitiveStore::list_goals(bool active_only, int64_t parent_goal_id) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<GoalTask> out;
     if (!db_) return out;
 
@@ -365,9 +477,9 @@ std::vector<GoalTask> CognitiveStore::list_goals(bool active_only, int64_t paren
         "SELECT goal_id, parent_goal_id, title, description, success_criteria, topic_id,"
         "       workspace_root, source, status, importance, ease, difficulty, branch_count,"
         "       step_count, max_steps, deadline_ms, result_summary, metadata_json,"
-        "       created_at_ms, updated_at_ms "
+        "       created_at_ms, updated_at_ms, depends_on_json, required_capability, assigned_agent "
         "FROM goal_tasks WHERE 1=1";
-    if (active_only)         sql += " AND status IN ('open','in_progress','blocked','waiting_approval')";
+    if (active_only)         sql += " AND status IN ('open','in_progress','blocked','waiting_approval','waiting_children')";
     if (parent_goal_id >= 0) sql += " AND parent_goal_id = ?";
     sql += " ORDER BY importance DESC, goal_id ASC;";
 
@@ -380,7 +492,7 @@ std::vector<GoalTask> CognitiveStore::list_goals(bool active_only, int64_t paren
 }
 
 int64_t CognitiveStore::append_step(const GoalStep& s) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || s.goal_id <= 0) return 0;
 
     const int64_t ts = s.created_at_ms > 0 ? s.created_at_ms : now_epoch_ms();
@@ -406,7 +518,7 @@ int64_t CognitiveStore::append_step(const GoalStep& s) {
 }
 
 std::vector<GoalStep> CognitiveStore::list_steps(int64_t goal_id, size_t limit) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<GoalStep> out;
     if (!db_ || goal_id <= 0 || limit == 0) return out;
 
@@ -438,7 +550,7 @@ std::vector<GoalStep> CognitiveStore::list_steps(int64_t goal_id, size_t limit) 
 }
 
 int64_t CognitiveStore::create_intention(const AgendaIntention& it) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_) return 0;
 
     const int64_t now     = now_epoch_ms();
@@ -481,7 +593,7 @@ int64_t CognitiveStore::create_intention(const AgendaIntention& it) {
 }
 
 bool CognitiveStore::update_intention(const AgendaIntention& it) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || it.intention_id <= 0) return false;
 
     const int64_t updated = it.updated_at_ms > 0 ? it.updated_at_ms : now_epoch_ms();
@@ -517,7 +629,7 @@ bool CognitiveStore::update_intention(const AgendaIntention& it) {
 }
 
 std::optional<AgendaIntention> CognitiveStore::get_intention(int64_t intention_id) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || intention_id <= 0) return std::nullopt;
 
     const char* sql =
@@ -538,7 +650,7 @@ std::optional<AgendaIntention> CognitiveStore::get_intention(int64_t intention_i
 
 std::vector<AgendaIntention> CognitiveStore::list_intentions(bool active_or_deferred_only,
                                                              const std::string& session_id) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<AgendaIntention> out;
     if (!db_) return out;
 
@@ -563,7 +675,7 @@ std::vector<AgendaIntention> CognitiveStore::list_intentions(bool active_or_defe
 }
 
 int64_t CognitiveStore::record_experience(const TaskExperience& e) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || e.goal_title.empty()) return 0;
 
     const int64_t ts = e.created_at_ms > 0 ? e.created_at_ms : now_epoch_ms();
@@ -591,7 +703,7 @@ int64_t CognitiveStore::record_experience(const TaskExperience& e) {
 std::vector<TaskExperience> CognitiveStore::find_similar_experiences(const std::string& query_text,
                                                                      const std::string& topic_id,
                                                                      size_t limit) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || limit == 0) return {};
 
     const char* sql =
@@ -637,7 +749,7 @@ std::vector<TaskExperience> CognitiveStore::find_similar_experiences(const std::
 }
 
 int64_t CognitiveStore::push_outbox(const ProactiveOutboxItem& item) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_ || item.message.empty()) return 0;
 
     const std::string sid = item.session_id.empty() ? "default" : item.session_id;
@@ -665,7 +777,7 @@ int64_t CognitiveStore::push_outbox(const ProactiveOutboxItem& item) {
 
 std::vector<ProactiveOutboxItem> CognitiveStore::pop_undelivered_outbox(const std::string& session_id,
                                                                         size_t limit) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<ProactiveOutboxItem> out;
     if (!db_ || limit == 0) return out;
 
@@ -713,7 +825,7 @@ std::vector<ProactiveOutboxItem> CognitiveStore::pop_undelivered_outbox(const st
 }
 
 size_t CognitiveStore::undelivered_outbox_count(const std::string& session_id) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_) return 0;
     std::string sql = "SELECT COUNT(*) FROM proactive_outbox WHERE delivered = 0";
     if (!session_id.empty()) sql += " AND session_id = ?";
