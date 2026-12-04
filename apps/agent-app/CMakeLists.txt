@@ -6,10 +6,12 @@ endif()
 
 add_library(agent-core STATIC
     # App config & logging
+    src/app/chat_agent.cpp
     src/app/debug_logger.cpp
     src/app/agent_config.cpp
     # LAM v2 Memory Read/Write Pipeline
     src/pipeline/intent_bridge.cpp
+    src/pipeline/work_reference.cpp
     src/pipeline/focus_manager.cpp
     src/pipeline/recall_orchestrator.cpp
     src/pipeline/context_assembler.cpp
@@ -27,10 +29,11 @@ target_include_directories(agent-core
 target_link_libraries(agent-core
     PUBLIC
         Simulacrum::Engine
+        Simulacrum::ChatInterface
         Simulacrum::Memory
-        Simulacrum::IntentInjector
-        Simulacrum::Persona
-        Simulacrum::CognitiveCore
+        Simulacrum::IntentEngine
+        Simulacrum::PersonaEngine
+        Simulacrum::CognitiveEngine
         nlohmann_json::nlohmann_json
     PRIVATE
         SQLite::SQLite3
@@ -48,7 +51,6 @@ target_compile_options(agent-core PRIVATE
 )
 
 add_executable(agent-app
-    src/app/chat_agent.cpp
     src/main.cpp
 )
 
@@ -91,4 +93,12 @@ if(AGENT_APP_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage
     add_executable(agent-stage-b-tests tests/test_stage_b.cpp)
     target_link_libraries(agent-stage-b-tests PRIVATE agent-core)
     add_test(NAME agent_stage_b_tests COMMAND agent-stage-b-tests)
+endif()
+if(AGENT_APP_BUILD_TESTS)
+    add_executable(agent-fast-reply-test tests/test_fast_reply.cpp)
+    target_link_libraries(agent-fast-reply-test PRIVATE agent-core)
+    add_test(NAME agent_fast_reply COMMAND agent-fast-reply-test "${CMAKE_SOURCE_DIR}/config")
+    add_test(NAME agent_work_context COMMAND agent-fast-reply-test "${CMAKE_SOURCE_DIR}/config" work-context)
+    add_test(NAME agent_fast_reply_worker_active COMMAND agent-fast-reply-test "${CMAKE_SOURCE_DIR}/config" worker-active)
+    set_tests_properties(agent_fast_reply agent_fast_reply_worker_active agent_work_context PROPERTIES SKIP_RETURN_CODE 77 LABELS "local-model")
 endif()

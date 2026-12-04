@@ -57,7 +57,8 @@ public:
                               const RecallBundle& recall,
                               const memory::MemoryStore* store,
                               const std::string& warm_topic_label = "",
-                              const std::string& extra_position3 = "") const;
+                              const std::string& extra_position3 = "",
+                              bool fast_reply = false) const;
 
     // Tambahkan giliran BERSIH ke Posisi 2 (Working Memory)
     void append_clean_turn(const WorkingTurn& turn);

@@ -1,3 +1,5 @@
+#include "agent/pipeline/work_reference.hpp"
+#include "agent/pipeline/cached_embedding_adapter.hpp"
 #include "agent/app/agent_config.hpp"
 #include "agent/pipeline/context_assembler.hpp"
 #include "agent/app/debug_logger.hpp"
@@ -41,6 +43,7 @@ struct TempDir {
 
 class MockAgentEmbedder : public memory::MemoryEmbeddingAdapter {
 public:
+    size_t calls = 0;
     bool initialize(const std::string&) override { return true; }
     bool ready() const override { return true; }
     int32_t dimension() const override { return 5; }
@@ -48,6 +51,7 @@ public:
         return {"mock-agent-emb", "v1", 5, "mean", true, "pre1"};
     }
     std::vector<float> embed(const std::string& text) override {
+        ++calls;
         std::string t = text;
         for (char& c : t) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
         static const std::vector<std::vector<std::string>> kw = {
@@ -70,6 +74,31 @@ public:
         return v;
     }
 };
+
+void test_embedding_cache() {
+    auto mock = std::make_shared<MockAgentEmbedder>();
+    CachedEmbeddingAdapter cache(mock);
+    cache.initialize("model");
+    auto batch = cache.embed_batch({"lam", "rag", "lam"});
+    require(mock->calls == 2 && batch[0] == batch[2], "deduplicate batch");
+    for (int i = 0; i < 30; ++i) cache.embed(std::to_string(i));
+    require(cache.embed("lam") == batch[0] && mock->calls == 32, "single hits batch cache");
+    cache.embed("new");
+    cache.embed("rag");
+    require(mock->calls == 34, "evict least recently used");
+    cache.initialize("next-model");
+    cache.embed("lam");
+    require(mock->calls == 35, "reset cache on reinitialize");
+    IntentBridge bridge;
+    auto sig = bridge.analyze("Tolong tulis laporan dalam 3 bab");
+    require(sig.spawn_goal && sig.needs_plan && sig.needs_reasoning, "multi-chapter request needs planner");
+    auto simple = bridge.analyze("Ringkas paragraf ini.");
+    require(!simple.spawn_goal && !simple.needs_reasoning && simple.suppress_recall, "fast transformation");
+    auto comparison = bridge.analyze("Bandingkan dua usulan ini dan pilih satu.");
+    require(!comparison.spawn_goal && comparison.needs_reasoning, "reason within conversation");
+    auto status = bridge.analyze("Sudah sampai mana laporan tadi?");
+    require(status.asks_work_status && !status.spawn_goal && !status.needs_reasoning, "fast status lookup");
+}
 
 void test_debug_logger_file_and_ring_buffer() {
     TempDir tmp;
@@ -197,6 +226,8 @@ void test_read_path_focus_shift_l1_l2_and_context_assembly() {
     require(assembler.needs_consolidation_pressure(), "tekanan working memory terdeteksi");
 
     auto ctx = assembler.assemble("Apa konflik LAM?", b_lam, &store, "Proyek/LAM");
+    require(ctx.messages.back().content.find("Pesan pengguna:\nApa konflik LAM?") != std::string::npos,
+            "Batas antara catatan latar dan permintaan harus eksplisit");
     require(ctx.messages.size() == 4, "3 working messages + 1 active user msg");
     require(ctx.ephemeral_position3.find("[MEMORI AKTIF]") != std::string::npos &&
             ctx.ephemeral_position3.find("[EKSPANSI ASOSIASI]") != std::string::npos,
@@ -204,8 +235,64 @@ void test_read_path_focus_shift_l1_l2_and_context_assembly() {
     require(ctx.ephemeral_position3.find("M-000001") == std::string::npos,
             "ID internal sistem TIDAK boleh bocor ke Posisi 3 LLM!");
 
+    auto fast = assembler.assemble("Apa konflik LAM?", b_lam, &store, "Proyek/LAM",
+                                   std::string(900, 'x'), true);
+    require(fast.messages.size() <= 3 && fast.ephemeral_position3.size() <= 640 &&
+            fast.messages.back().content.find("Pesan pengguna:\nApa konflik LAM?") != std::string::npos,
+            "fast reply caps history and notes, preserving the active message");
+
     assembler.drop_turns_up_to(2);
     require(assembler.working_turn_count() == 1, "Block Sliding Window menggeser giliran 1..2");
+}
+
+void test_persistent_work_reference() {
+    TempDir tmp;
+    cognitive::CognitiveStore store;
+    std::string error;
+    auto db = (tmp.path / "cognitive.sqlite").string();
+    require(store.open(db, error), "open work store");
+    auto create = [&](const std::string& session, const std::string& title, int64_t parent = 0) {
+        cognitive::GoalTask goal;
+        goal.title = title;
+        goal.parent_goal_id = parent;
+        const auto id = store.create_goal(goal);
+        cognitive::AgendaIntention it;
+        it.session_id = session;
+        it.kind = cognitive::IntentionKind::AdvanceGoal;
+        it.linked_goal_id = id;
+        require(id && store.create_intention(it), "create task and agenda");
+        return id;
+    };
+    auto first = create("a", "Susun laporan energi");
+    auto second = create("a", "Susun laporan pasar");
+    auto child = create("a", "Bab kedua", first);
+    auto foreign = create("b", "Laporan privat");
+    auto ambiguous = resolve_work_reference(store, "a", "pendekkan bab kedua");
+    require(!ambiguous.step && !ambiguous.clarification.empty() && !store.referenced_work("a"),
+            "ambiguous revision needs clarification before binding");
+    require(store.select_work("a", second), "select report");
+    auto named = resolve_work_reference(store, "a", "sudah sampai mana laporan energi?");
+    require(named.root_id == first, "explicit name overrides previous report");
+    require(!resolve_work_reference(store, "a", "status laporan asing?").step, "unknown name cannot target previous report");
+    auto step = resolve_work_reference(store, "a", "#" + std::to_string(child));
+    require(step.root_id == first && step.step->goal_id == child, "step and work have distinct identities");
+    require(store.select_work("a", child) && !store.select_work("a", foreign), "session isolation");
+    require(!resolve_work_reference(store, "a", "#" + std::to_string(foreign)).step, "foreign goal hidden");
+    require(store.select_work("b", foreign), "independent reference");
+    store.close();
+    require(store.open(db, error), "restart work store");
+    auto resumed = resolve_work_reference(store, "a", "sudah sampai mana laporan tadi?");
+    require(resumed.root_id == first && store.referenced_work("b") == foreign, "references survive restart");
+    auto chapter = resolve_work_reference(store, "a", "Pendekkan bab 2");
+    require(chapter.root_id == first && chapter.step->goal_id == child, "chapter resolves to its step");
+    require(store.get_goal(first)->status == cognitive::GoalStatus::Open, "reading progress leaves work runnable");
+    IntentBridge bridge;
+    require(!bridge.analyze("Jelaskan apa itu kondensasi").refers_to_work, "ordinary topic uses conversation context");
+    require(bridge.analyze("Tunda laporan itu dulu").work_command == cognitive::WorkCommand::Pause, "pause work");
+    require(bridge.analyze("Lanjutkan laporan itu").work_command == cognitive::WorkCommand::Resume, "resume work");
+    require(bridge.analyze("Pakai contoh embun di bab kedua").work_command == cognitive::WorkCommand::Revise, "revise chapter");
+    auto revision = bridge.analyze("Pendekkan bab kedua");
+    require(revision.refers_to_work && !revision.spawn_goal, "revision targets existing work");
 }
 
 void test_turn_stream_store_persistence() {
@@ -238,6 +325,14 @@ void test_turn_stream_store_persistence() {
         require(fs.warm_topic_id == "T-LAM" && fs.last_active_at_ms == 5000,
                 "FocusState pulih setelah restart");
 
+        TurnStreamStore other;
+        require(other.open(db_path, err, "other-session"), "open second conversation");
+        require(other.get_recent_turns(10).empty() && !other.load_focus_state().has_warm_topic(),
+                "other session has separate history and focus");
+        require(other.append_turn("user", "other conversation", false, 6000) > 0, "append other turn");
+        require(other.mark_consolidated(100) && ts.unconsolidated_count() == 2, "consolidate only own turns");
+        require(other.clear_all() && ts.get_recent_turns(10).size() == 2 &&
+                ts.load_focus_state().warm_topic_id == "T-LAM", "clearing other session preserves context");
         require(ts.mark_consolidated(2), "mark_consolidated");
         require(ts.unconsolidated_count() == 0, "antrean bersih setelah konsolidasi");
     }
@@ -247,8 +342,10 @@ void test_turn_stream_store_persistence() {
 
 int main() {
     const std::vector<std::pair<const char*, std::function<void()>>> suite = {
+        {"Shared embedding LRU and chapter intent", test_embedding_cache},
         {"AgentDebugLogger file auto-flush & ring buffer",      test_debug_logger_file_and_ring_buffer},
         {"Read Path L1/L2, Focus Shift, Cooldown, & Context",   test_read_path_focus_shift_l1_l2_and_context_assembly},
+        {"Persistent work and step references", test_persistent_work_reference},
         {"TurnStreamStore crash-safe queue & FocusState",       test_turn_stream_store_persistence},
     };
 

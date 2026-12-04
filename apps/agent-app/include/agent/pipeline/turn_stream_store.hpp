@@ -23,7 +23,7 @@ public:
     TurnStreamStore(const TurnStreamStore&) = delete;
     TurnStreamStore& operator=(const TurnStreamStore&) = delete;
 
-    bool open(const std::string& db_path, std::string& error_out);
+    bool open(const std::string& db_path, std::string& error_out, const std::string& session_id = "lam-chat");
     void close();
     bool is_open() const noexcept { return db_ != nullptr; }
 
@@ -47,6 +47,7 @@ public:
     bool clear_all();
 
 private:
+    std::string session_id_;
     mutable std::mutex mutex_;
     sqlite3*           db_ = nullptr;
 };

@@ -12,7 +12,7 @@
 #include "chat-interface/generation_controller.hpp"
 #include "chat-interface/stats_formatter.hpp"
 #include "cognitive/cognitive_core.hpp"
-#include "intent-injector/runtime_embedding_adapter.hpp"
+#include "intent-engine/intent_engine.hpp"
 #include "memory/memory_store.hpp"
 #include "memory/runtime_embedding_adapter.hpp"
 #include "persona/persona_engine.hpp"
@@ -118,8 +118,8 @@ private:
     std::string chat_session_id_;
     std::string writer_session_id_;
 
-    std::shared_ptr<memory::RuntimeEmbeddingAdapter> memory_embedder_;
-    std::shared_ptr<intent::RuntimeEmbeddingAdapter> shared_intent_embedder_;
+    memory::MemoryEmbeddingAdapter::Ptr memory_embedder_;
+    intent::EmbeddingAdapter::Ptr shared_intent_embedder_;
     memory::MemoryStore                              memory_store_;
     TurnStreamStore                                  turn_stream_;
     FocusManager                                     focus_;

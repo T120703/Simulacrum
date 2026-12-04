@@ -1,7 +1,9 @@
+#include "agent/pipeline/cached_embedding_adapter.hpp"
+#include "agent/pipeline/work_reference.hpp"
 #include "agent/app/chat_agent.hpp"
 
-#include "intent-injector/intent_definition.hpp"
-#include "intent-injector/intent_recognizer.hpp"
+#include "intent-recognizer/intent_definition.hpp"
+#include "intent-recognizer/intent_recognizer.hpp"
 #include "memory/memory_config.hpp"
 #include "persona/persona_prompt_formatter.hpp"
 
@@ -177,7 +179,7 @@ void ChatAgent::init_memory_pipeline(const std::string& abs_mem_dir) {
     mem_cfg.storage_dir = abs_mem_dir;
 
     std::string ts_err;
-    if (!turn_stream_.open((fs::path(abs_mem_dir) / "turn_stream.sqlite").string(), ts_err)) {
+    if (!turn_stream_.open((fs::path(abs_mem_dir) / "turn_stream.sqlite").string(), ts_err, chat_session_id_)) {
         logger_.log(LogTag::Error, "TurnStreamStore gagal dibuka: " + ts_err);
     } else {
         focus_.configure(cfg_.recall, &logger_);
@@ -193,7 +195,8 @@ void ChatAgent::init_memory_pipeline(const std::string& abs_mem_dir) {
     const bool has_embed_cfg = !cfg_.embedding_config_path.empty() &&
                                fs::is_regular_file(cfg_.embedding_config_path);
     if (has_embed_cfg) {
-        memory_embedder_ = std::make_shared<memory::RuntimeEmbeddingAdapter>(runtime_);
+        auto cached = std::make_shared<CachedEmbeddingAdapter>(std::make_shared<memory::RuntimeEmbeddingAdapter>(runtime_));
+        memory_embedder_ = cached;
         if (memory_embedder_->initialize(cfg_.embedding_config_path)) {
             auto mr = memory_store_.open(mem_cfg, memory_embedder_);
             if (mr.ok()) {
@@ -212,8 +215,8 @@ void ChatAgent::init_memory_pipeline(const std::string& abs_mem_dir) {
             logger_.log(LogTag::Error, "Gagal inisialisasi MemoryEmbeddingAdapter: " + cfg_.embedding_config_path);
         }
 
-        shared_intent_embedder_ = std::make_shared<intent::RuntimeEmbeddingAdapter>(runtime_);
-        if (shared_intent_embedder_->initialize(cfg_.embedding_config_path)) {
+        shared_intent_embedder_ = cached;
+        if (cached->ready()) {
             if (!cfg_.intent_config_path.empty() && fs::is_regular_file(cfg_.intent_config_path)) {
                 auto defs = std::make_shared<intent::IntentDefinitionSet>(
                     intent::load_definitions_from_json(cfg_.intent_config_path));
@@ -448,9 +451,9 @@ void ChatAgent::init_cognitive_core(const std::string& abs_mem_dir) {
     });
 
     // 5. MaintenanceFn -> menjalankan ConsolidationEngine di dalam slot agenda latar belakang
-    cognitive_core_.set_maintenance_fn([this](const std::shared_ptr<std::atomic<bool>>&) {
+    cognitive_core_.set_maintenance_fn([this](const std::shared_ptr<std::atomic<bool>>& abort) {
         if (memory_ready_ && consolidator_) {
-            (void)consolidator_->run_once("agenda");
+            (void)consolidator_->run_once("agenda", abort);
         }
     });
 
@@ -473,13 +476,7 @@ std::string ChatAgent::generate_deferred_reply_text(
 
     std::string extra_pos3 = "[STATUS PEKERJAAN]\n" + progress_context + "\n";
     if (persona_engine_.is_open()) {
-        persona::GuidanceQuery gq;
-        gq.session_id = chat_session_id_;
-        gq.intent_tag = "casual";
-        gq.cue_text   = reply_it.cue_text;
-        if (auto guid = persona_engine_.select_guidance(gq); guid.ok()) {
-            extra_pos3 += persona::PersonaPromptFormatter::format_guidance_block(guid.value.to_format_input());
-        }
+        extra_pos3 += "Nada jawaban: " + persona_engine_.snapshot(chat_session_id_).display_label + ".\n";
     }
 
     AssembledContext ctx;
@@ -570,6 +567,7 @@ std::string ChatAgent::send_turn(const std::string& user_input,
         throw std::runtime_error("ChatAgent belum diinisialisasi.");
     }
 
+    const auto turn_started = std::chrono::steady_clock::now();
     struct ChatTurnGuard {
         std::atomic<bool>&        flag;
         std::atomic<int64_t>&     ts;
@@ -617,6 +615,7 @@ std::string ChatAgent::send_turn(const std::string& user_input,
     }
 
     // 3. CognitiveCore Appraisal: tentukan ReplyNow | DeferReply | NoReply
+    WorkReference reference;
     int64_t reply_intention_id = 0;
     if (cognitive_core_.is_open()) {
         const std::string low = ascii_lower(user_input);
@@ -625,6 +624,22 @@ std::string ChatAgent::send_turn(const std::string& user_input,
         const bool task_req   = signals.spawn_goal;
 
         cognitive::IncomingMessageInput cin;
+        cin.work_command = signals.work_command;
+        if (signals.refers_to_work) {
+            const auto choice = trim_ws(user_input);
+            if (choice.size() > 1 && choice.front() == '#' && choice.find_first_not_of("0123456789", 1) == std::string::npos) {
+                cognitive::AgendaIntention last;
+                for (const auto& it : cognitive_core_.store().list_intentions(false, chat_session_id_))
+                    if (it.kind == cognitive::IntentionKind::ReplyUser && it.intention_id > last.intention_id) last = it;
+                if (last.payload.contains("pending_work_command")) {
+                    cin.work_command = last.payload.at("pending_work_command").get<cognitive::WorkCommand>();
+                    cin.work_instruction = last.payload.value("work_instruction", "");
+                }
+            }
+            const auto target_query = cin.work_instruction.empty() ? user_input : choice + " " + cin.work_instruction;
+            reference = resolve_work_reference(cognitive_core_.store(), chat_session_id_, target_query);
+            if (reference.step) cin.referenced_goal_id = reference.step->goal_id;
+        }
         cin.session_id         = chat_session_id_;
         cin.user_text          = user_input;
         cin.topic_id           = focus_.state().warm_topic_id;
@@ -632,6 +647,7 @@ std::string ChatAgent::send_turn(const std::string& user_input,
         cin.social_expectation = passive ? 0.15f : (has_qmark ? 0.85f : 0.65f);
         cin.urgency            = passive ? 0.10f : (has_qmark ? 0.65f : 0.45f);
         cin.spawns_goal        = task_req;
+        cin.foreground_reply   = !task_req && !passive;
         if (task_req) {
             cin.goal_title      = user_input;
             cin.goal_importance = 0.80f;
@@ -639,17 +655,30 @@ std::string ChatAgent::send_turn(const std::string& user_input,
 
         if (signals.needs_plan && task_req) {
             auto memory = cognitive_core_.tools().execute("memory_recall", user_input, "");
-            std::string prompt = user_input;
+            std::string prompt = user_input + "\nPecah permintaan ini menjadi langkah kerja dalam SUBGOALS. Gunakan after untuk prasyarat.";
             if (memory.ok) prompt += "\nMemori relevan:\n" + memory.output;
             bool cancelled = false;
             std::string error;
+            logger_.log(LogTag::LlmChat, "request_goal_plan");
             auto raw = worker_generate_(cognitive::GoalPlanner::system_prompt({"general", "researcher", "coder", "critic"}),
-                                        prompt, cognitive::GoalPlanner::gbnf_grammar(), {}, cancelled, error);
+                                        prompt, cognitive::GoalPlanner::gbnf_grammar(true), {}, cancelled, error);
             cin.plan = cognitive::GoalPlanner::parse_plan(raw);
-            if (!cin.plan) logger_.log(LogTag::Error, "GoalPlanner gagal, melanjutkan dengan satu goal", error);
+            if (!cin.plan || cin.plan->subgoals.empty()) {
+                logger_.log(LogTag::System, "GoalPlanner memakai DAG cadangan untuk permintaan kompleks", error);
+                cognitive::ParsedGoalPlan plan;
+                plan.title = user_input;
+                plan.success = "Seluruh bagian permintaan pengguna selesai dan diperiksa.";
+                plan.capability = "general";
+                plan.importance = cin.goal_importance;
+                plan.subgoals = {{"Susun kerangka dan kriteria tiap bagian", "researcher", {}},
+                                 {"Kerjakan seluruh bagian sesuai kerangka", "general", {1}},
+                                 {"Periksa kelengkapan hasil terhadap permintaan pengguna", "critic", {2}}};
+                cin.plan = std::move(plan);
+            }
         }
         const auto cres    = cognitive_core_.submit_user_message(cin);
         reply_intention_id = cres.reply_intention_id;
+        if (!cres.work_confirmation.empty()) reference.clarification = cres.work_confirmation;
 
         if (cres.decision.kind == cognitive::ReplyDecisionKind::NoReply) {
             if (cb.on_log) cb.on_log("[COGNITIVE] Memilih diam (" + cres.decision.reason + ")");
@@ -670,13 +699,22 @@ std::string ChatAgent::send_turn(const std::string& user_input,
         }
     }
 
+    const bool fast_reply = !signals.spawn_goal && !signals.needs_reasoning;
     // 4. Read Path 2-Lapis (Non-LLM)
     RecallBundle recall_bundle;
     if (memory_ready_ && recaller_) {
         if (cb.on_log) cb.on_log("[MEMORY] Menelusuri memori aktif & asosiasi...");
         {
             std::lock_guard<std::mutex> lock(state_mtx_);
-            recall_bundle = recaller_->recall(user_input, signals, now);
+            auto recall_signals = signals;
+            if (fast_reply) {
+                recall_signals.expand = {};
+                if (recall_signals.query_clauses.size() > 1)
+                    recall_signals.query_clauses = {user_input};
+            }
+            recall_bundle = recaller_->recall(user_input, recall_signals, now);
+            if (fast_reply && recall_bundle.shallow_items.size() > 1)
+                recall_bundle.shallow_items.resize(1);
             if (turn_stream_.is_open()) (void)turn_stream_.save_focus_state(focus_.state());
         }
         if (!recall_bundle.ui_summary.empty()) {
@@ -692,37 +730,36 @@ std::string ChatAgent::send_turn(const std::string& user_input,
     // 5. Persona Guidance (dipilih hanya karena AI memutuskan ReplyNow!)
     std::string extra_pos3;
     std::string resolved_intent_tag = "casual";
-    std::vector<std::string> used_exemplar_ids;
 
     if (persona_engine_.is_open() && appraised.has_value()) {
         resolved_intent_tag = appraised->resolved_intent_tag;
-        auto gq = persona::GuidanceQuery::from_appraisal(*appraised, user_input);
-        if (auto guid = persona_engine_.select_guidance(gq); guid.ok()) {
-            used_exemplar_ids = guid.value.used_exemplar_ids;
-            extra_pos3 += persona::PersonaPromptFormatter::format_guidance_block(
-                guid.value.to_format_input());
-            if (cb.on_log) {
-                cb.on_log("[PERSONA] " + guid.value.display_label +
-                          " intent=" + resolved_intent_tag +
-                          " exemplars=" + std::to_string(guid.value.exemplars.size()));
-            }
-        }
+        const auto& tone = appraised->emotion_transition.display_label;
+        extra_pos3 += "Nada jawaban: " + tone + ".\n";
+        if (appraised->feedback.is_greeting)
+            extra_pos3 += "Waktu lokal: " + appraised->greeting.time_label_id + ".\n";
+        if (cb.on_log) cb.on_log("[PERSONA] " + tone + " intent=" + resolved_intent_tag);
     }
 
-    // Sisipkan ringkasan Goal aktif ke Posisi 3 agar lam-chat sadar pekerjaan background
-    if (cognitive_core_.is_open()) {
-        const auto active_goals = cognitive_core_.store().list_goals(true);
-        if (!active_goals.empty()) {
-            std::ostringstream gblock;
-            gblock << "[GOAL AKTIF]\n";
-            for (size_t i = 0; i < std::min<size_t>(3, active_goals.size()); ++i) {
-                const auto& g = active_goals[i];
-                gblock << "- #" << g.goal_id << " (" << cognitive::goal_status_name(g.status)
-                       << ", " << cognitive::difficulty_class_name(g.difficulty) << "): " << g.title << "\n";
-            }
-            extra_pos3 += gblock.str();
+    if (reference.step) {
+        const auto& goal = *reference.step;
+        extra_pos3 += "Pekerjaan #" + std::to_string(reference.root_id) + "\n";
+        if (auto root = cognitive_core_.store().get_goal(reference.root_id);
+            root && root->metadata.value("work_paused", false)) extra_pos3 += "Pengerjaan ditunda pengguna.\n";
+        extra_pos3 += "Tujuan #" + std::to_string(goal.goal_id) + ": " + goal.title + "\nStatus: " +
+                      cognitive::goal_status_name(goal.status) + "\n";
+        const auto steps = cognitive_core_.store().list_steps(goal.goal_id, 1);
+        if (!goal.result_summary.empty()) extra_pos3 += "Hasil: " + goal.result_summary + "\n";
+        else if (!steps.empty()) extra_pos3 += "Langkah terakhir: " + steps.front().observation_summary + "\n";
+        const auto children = cognitive_core_.store().list_goals(false, goal.goal_id);
+        if (!children.empty()) {
+            const auto done = std::count_if(children.begin(), children.end(), [](const auto& child) {
+                return child.status == cognitive::GoalStatus::Achieved;
+            });
+            extra_pos3 += "Subgoal tercapai: " + std::to_string(done) + "/" + std::to_string(children.size()) + "\n";
         }
     }
+    if (signals.needs_reasoning && !signals.spawn_goal)
+        extra_pos3 += "Pertimbangkan informasi yang relevan dan jelaskan alasan kesimpulanmu secara ringkas.\n";
 
     // 6. Context Assembly (4 Posisi)
     if (cb.on_log) cb.on_log("[CONTEXT] Menyusun konteks 4 posisi...");
@@ -738,7 +775,7 @@ std::string ChatAgent::send_turn(const std::string& user_input,
             recall_bundle,
             memory_ready_ ? &memory_store_ : nullptr,
             focus_.state().warm_topic_label,
-            extra_pos3);
+            extra_pos3, fast_reply);
     }
 
     if (logger_.enabled() && logger_.config().log_full_prompt) {
@@ -756,15 +793,31 @@ std::string ChatAgent::send_turn(const std::string& user_input,
     req.messages        = std::move(ctx.messages);
     req.max_tokens      = cfg_.budget.max_response_tokens;
     req.strip_thinking  = strip_think;
-    req.on_token        = cb.on_token;
+    double turn_ttft_ms = -1;
+    req.on_token = [&](const std::string& piece) {
+        if (!piece.empty() && turn_ttft_ms < 0)
+            turn_ttft_ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - turn_started).count();
+        if (cb.on_token) cb.on_token(piece);
+    };
     req.on_reasoning    = cb.on_reasoning;
     req.on_prompt_ready = cb.on_prompt_ready;
     req.abort_signal    = cb.abort_signal;
     req.reset_generate  = false;
     req.anchor_turn     = 0;
 
-    if (cb.on_log) cb.on_log("[LLM] Menjalankan inferensi...");
-    auto res = runtime_.generate(llm_cfg_snapshot, req, /*stream=*/true, /*collect_metrics=*/true);
+    engine::Result<engine::GenerationResult> res;
+    if (!reference.clarification.empty()) {
+        res.value.text = reference.clarification;
+        res.value.finish_reason = engine::FinishReason::EOG;
+        res.value.success = true;
+        req.on_token(res.value.text);
+    } else {
+        if (cb.on_log) cb.on_log("[LLM] Menjalankan inferensi...");
+        logger_.log(LogTag::LlmChat, std::string("request_reply route=") +
+                    (signals.spawn_goal ? "work" : signals.needs_reasoning ? "reasoning" : "fast"));
+        res = runtime_.generate(llm_cfg_snapshot, req, /*stream=*/true, /*collect_metrics=*/true);
+    }
 
     if (!res.ok()) {
         const std::string err_msg =
@@ -775,7 +828,8 @@ std::string ChatAgent::send_turn(const std::string& user_input,
 
     const auto& m = res.value.metrics;
     logger_.log(LogTag::LlmChat, "prompt_tokens=" + std::to_string(m.prompt_tokens) +
-        " reused=" + std::to_string(m.reused_tokens) + " ttft_ms=" + std::to_string(m.ttft_ms));
+        " reused=" + std::to_string(m.reused_tokens) + " ttft_ms=" + std::to_string(m.ttft_ms) +
+        " turn_ttft_ms=" + std::to_string(turn_ttft_ms));
     out_stats.prompt_tokens         = static_cast<size_t>(m.prompt_tokens);
     out_stats.decode_time_ms        = m.prompt_time_ms;
     out_stats.decode_tps            = m.prefill_tps;
@@ -821,7 +875,6 @@ std::string ChatAgent::send_turn(const std::string& user_input,
             rec.response_role     = "assistant";
             rec.response_text     = res.value.text;
             rec.intent_tag        = resolved_intent_tag;
-            rec.used_exemplar_ids = std::move(used_exemplar_ids);
             rec.now_ms            = end_ts;
             (void)persona_engine_.record_response(rec);
         }
@@ -1006,7 +1059,7 @@ std::string ChatAgent::generate_startup_greeting() {
     rec.intent_tag                 = "startup_greeting";
     rec.now_ms                     = now_epoch_ms();
     rec.stage_for_feedback         = false;
-    rec.remember_as_proactive_note = true;
+    rec.remember_as_proactive_note = false;
     (void)persona_engine_.record_response(rec);
     return greeting;
 }
@@ -1167,7 +1220,7 @@ void ChatAgent::prepare_idle_greeting() {
     cue.content = "Tulis satu kalimat sapaan pembuka baru sesuai persona, dengan emosi " +
         variant.emotion + " dan intensitas " + variant.intensity +
         ". Gunakan bahasa Indonesia. Jangan menyebut waktu atau topik tertentu. "
-        "Keluarkan hanya sapaannya. Variasikan sapaan sebelumnya: " + variant.reply_text;
+        "Tulis hanya satu sapaan baru.";
     req.messages.push_back(std::move(cue));
     auto result = runtime_.generate(config, req, false, false);
     runtime_.reset_session(config.session_id);

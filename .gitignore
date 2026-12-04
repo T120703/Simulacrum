@@ -6,3 +6,8 @@ modules/rag-store/build
 modules/runtime-engine/build
 .kilo/
 .cache/
+.agents/
+.codex/
+.aws/
+tts_cache/
+vits-piper-id_ID-news_tts-medium/

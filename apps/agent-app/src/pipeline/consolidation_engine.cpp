@@ -107,6 +107,20 @@ void ConsolidationEngine::attach_runtime(engine::Runtime* runtime,
         user_msg.role    = "user";
         user_msg.content = user_prompt;
         req.messages.push_back(std::move(user_msg));
+        req.grammar_root = "root";
+        req.grammar_gbnf = sys_prompt == step1_system_prompt()
+            ? R"(root ::= ("SKIP" | episode ("\n" episode)*) "\n"?
+episode ::= "EPISODE\nTOPIC: " name "/" line "\nTURNS: " num "-" num "\nTITLE: " line "\nSUMMARY: " line "\nEVENTS:\n- " line ("\n- " line)* "\nEXTRACT: " ("yes" | "no")
+name ::= [^/\r\n]+
+line ::= [^\r\n]+
+num ::= [0-9]+
+)"
+            : R"(root ::= ("ACTION: NONE" | op ("\n---\n" op)*) "\n"?
+op ::= "ACTION: " action "\nSCOPE: " ("topic" | "global") "\nKIND: " ("decision" | "preference" | "fact" | "state" | "procedure") "\nEPISTEMIC: " ("user_fact" | "observation" | "hypothesis") "\nTEXT: " line "\nENTITIES:" (" " line)? ("\nLINK: " ("related_to" | "depends_on" | "supports") " " ref)?
+action ::= "ADD" | "REINFORCE " ref (" PROMOTE")? | ("SUPERSEDE " | "CONTRADICT ") ref
+ref ::= "#" [1-9] [0-9]*
+line ::= [^\r\n]+
+)";
         req.max_tokens     = 512;
         req.strip_thinking = true;
         // Strategi Single-Turn LAM v2 Bab 8: Prefix Statis aturan Pilihan A tetap di-cache KV
@@ -265,7 +279,10 @@ ConsolidationSummary ConsolidationEngine::execute_batch_locked(
         fb.from_turn      = first_tid;
         fb.to_turn        = last_tid;
         fb.title          = "Catatan prioritas pengguna";
-        fb.summary        = "Pengguna meminta sistem mengingat informasi penting.";
+        for (const auto& t : turns) {
+            if (t.priority_marked && t.role == "user") fb.events.push_back(t.content);
+        }
+        if (!fb.events.empty()) fb.summary = fb.events.front();
         fb.extract_atomic = true;
         episode_drafts.push_back(std::move(fb));
     }
@@ -312,7 +329,6 @@ ConsolidationSummary ConsolidationEngine::execute_batch_locked(
             sum.created_ids.push_back(created_ep_id);
         }
 
-        if (!ep.extract_atomic) continue;
 
         // =====================================================================
         // LANGKAH 2 — MENULIS ATOMIC MEMORY (COMPARE-THEN-DECIDE + GATEKEEPER)
@@ -329,6 +345,8 @@ ConsolidationSummary ConsolidationEngine::execute_batch_locked(
             ep_turns = turns;
             ep_has_priority = batch_has_priority;
         }
+
+        if (!ep.extract_atomic && !ep_has_priority) continue;
 
         // Ambil kandidat Atomic aktif lama yang relevan (#1..#K)
         std::vector<memory::MemoryRecord> candidates;
@@ -501,14 +519,15 @@ ConsolidationSummary ConsolidationEngine::execute_batch_locked(
     return sum;
 }
 
-ConsolidationSummary ConsolidationEngine::run_once(const std::string& trigger_reason) {
+ConsolidationSummary ConsolidationEngine::run_once(const std::string& trigger_reason,
+                                                    std::shared_ptr<std::atomic<bool>> abort_sig) {
     std::lock_guard<std::mutex> lock(exec_mtx_);
-    auto abort_sig = std::make_shared<std::atomic<bool>>(false);
-    active_abort_ = abort_sig;
+    if (!abort_sig) abort_sig = std::make_shared<std::atomic<bool>>(false);
+    std::atomic_store(&active_abort_, abort_sig);
     running_.store(true, std::memory_order_release);
     auto res = execute_batch_locked(trigger_reason, abort_sig);
     running_.store(false, std::memory_order_release);
-    active_abort_.reset();
+    std::atomic_store(&active_abort_, std::shared_ptr<std::atomic<bool>>{});
     return res;
 }
 
@@ -522,7 +541,7 @@ bool ConsolidationEngine::trigger_async(const std::string& trigger_reason) {
     }
 
     auto abort_sig = std::make_shared<std::atomic<bool>>(false);
-    active_abort_  = abort_sig;
+    std::atomic_store(&active_abort_, abort_sig);
     running_.store(true, std::memory_order_release);
 
     worker_thread_ = std::thread([this, trigger_reason, abort_sig]() {
@@ -537,13 +556,13 @@ bool ConsolidationEngine::trigger_async(const std::string& trigger_reason) {
 
 void ConsolidationEngine::preempt_for_chat() {
     std::lock_guard<std::mutex> tlock(thread_mtx_);
-    if (active_abort_) {
-        active_abort_->store(true, std::memory_order_relaxed);
+    if (auto abort = std::atomic_load(&active_abort_)) {
+        abort->store(true, std::memory_order_relaxed);
     }
     if (worker_thread_.joinable()) {
         worker_thread_.join();
     }
-    active_abort_.reset();
+    std::atomic_store(&active_abort_, std::shared_ptr<std::atomic<bool>>{});
     running_.store(false, std::memory_order_release);
 }
 

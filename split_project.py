@@ -1,30 +1,29 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-split_project.py — Orkestrator Edition
---------------------------------------
-Membaca langsung dari folder project dan memecahnya menjadi pack terpisah:
+split_project.py — Orkestrator Edition (Nested Packs + Submodule-Aware)
+------------------------------------------------------------------------
+Membaca langsung dari folder project dan memecahnya ke dalam subfolder packs/:
 
-  Pack ROOT (pack_root.md) berisi:
-    - File root (CMakeLists, LICENSE, .gitmodules, scripts)
-    - config/*.json
-    - apps/agent-app/** (SELURUHNYA — orkestrator utama)
-    - modules/*/docs/** (HANYA docs — panduan penggunaan tiap modul)
-
-  Pack MODULES (pack_modules_<name>.md) berisi:
-    - include/, src/, tests/, examples/, CMakeLists.txt
-    - TIDAK termasuk docs/ (sudah ada di pack_root)
-
-Tujuan:
-  - Agent-app cukup baca pack_root untuk memahami cara orkestrasi modul
-  - Pack modules hanya dibuka saat perlu ubah implementasi internal modul
-  - Token tidak membengkak karena docs tidak diduplikasi
+  packs/
+    ├── pack_structure.md
+    ├── pack_root.md                      (root + config + apps/** + modules/**/docs/**)
+    └── modules/
+        ├── <module>.md                   (modul tunggal)
+        └── <umbrella>/
+            ├── <umbrella>.md             (payung CMake & facade)
+            ├── primitives/
+            │   └── <submodule>.md         (implementasi submodule dasar)
+            └── orchestration/
+                └── <submodule>.md         (implementasi submodule orkestrasi)
 
 Cara pakai:
   python3 split_project.py ./my-project --mode analyze
   python3 split_project.py ./my-project --mode split   --out ./packs
   python3 split_project.py ./my-project --mode index   --out ./packs
   python3 split_project.py ./my-project --mode split   --out ./packs --no-stats
+  python3 split_project.py ./my-project --mode split   --out ./packs --no-submodules
+  python3 split_project.py ./my-project --mode split   --out ./packs --flat
 """
 
 from __future__ import annotations
@@ -33,7 +32,6 @@ import argparse
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 
 # =============================================================================
@@ -52,7 +50,15 @@ IGNORE_DIRS = {
     ".idea", ".vscode", ".vs",
     "data", "logs", "model", "models",
     ".cache", ".tmp", "tmp",
-    "packs", "output", "restored",
+    "packs", "output", "restored", "tts_cache",
+    "vits-piper-id_ID-news_tts-medium",
+}
+
+# Nama subfolder standar di dalam sebuah modul (BUKAN submodule)
+NON_SUBMODULE_DIRS = {
+    "include", "src", "tests", "test", "examples", "example",
+    "docs", "doc", "cmake", "scripts", "assets", "resources",
+    "fixtures", "data",
 }
 
 # Ekstensi file yang dianggap teks (whitelist)
@@ -103,9 +109,7 @@ MAX_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
 class FileEntry:
     path: str
     content: str
-    # root | modules/<name>
-    # "root" berisi: file root + config + apps/** + modules/*/docs/**
-    # "modules/<name>" berisi: modules/<name>/** KECUALI docs/
+    # "root" | "modules/<name>" | legacy or nested submodule category
     category: str = "root"
     module_name: str = ""
 
@@ -116,6 +120,7 @@ class ScanReport:
     total_bytes: int = 0
     total_chars: int = 0
     by_category: dict = field(default_factory=dict)
+    submodules: set[tuple[str, ...]] = field(default_factory=set)
     skipped_binary: int = 0
     skipped_too_large: int = 0
     skipped_ignored_dir: int = 0
@@ -128,7 +133,7 @@ class ScanReport:
 # =============================================================================
 def should_ignore_dir(dir_name: str) -> bool:
     """Cek apakah direktori harus diabaikan."""
-    return dir_name in IGNORE_DIRS
+    return dir_name in IGNORE_DIRS or dir_name.startswith("build-")
 
 
 def has_text_extension(path: Path) -> bool:
@@ -155,16 +160,49 @@ def looks_binary_file(file_path: Path, sample_size: int = 4096) -> bool:
         return True
 
 
-def classify_path(path: str) -> tuple[str, str]:
-    """Klasifikasi path ke kategori pack.
+def detect_submodules(project_dir: Path) -> set[tuple[str, ...]]:
+    """Detect legacy direct and nested module submodule layouts."""
+    submodules: set[tuple[str, ...]] = set()
+    modules_dir = project_dir / "modules"
+    if not modules_dir.is_dir():
+        return submodules
 
-    Aturan:
-      - apps/**                     → root (orkestrator utama)
-      - modules/<name>/docs/**      → root (panduan penggunaan, tidak diduplikasi)
-      - modules/<name>/<lainnya>    → modules/<name> (implementasi internal)
-      - config/**                   → root
-      - file root lain              → root
-    """
+    def is_submodule(directory: Path) -> bool:
+        return ((directory / "CMakeLists.txt").is_file() or
+                (directory / "include").is_dir() or
+                (directory / "src").is_dir())
+
+    for mod_dir in modules_dir.iterdir():
+        if not mod_dir.is_dir() or should_ignore_dir(mod_dir.name):
+            continue
+
+        # Older modules placed submodules directly under modules/<module>/.
+        for sub_dir in mod_dir.iterdir():
+            if not sub_dir.is_dir() or should_ignore_dir(sub_dir.name):
+                continue
+            if sub_dir.name in NON_SUBMODULE_DIRS:
+                continue
+            if sub_dir.name != "submodules" and is_submodule(sub_dir):
+                submodules.add((mod_dir.name, sub_dir.name))
+
+        # Current layout: modules/<module>/submodules/<layer>/<submodule>/.
+        submodules_dir = mod_dir / "submodules"
+        if not submodules_dir.is_dir():
+            continue
+        for layer_dir in submodules_dir.iterdir():
+            if not layer_dir.is_dir() or should_ignore_dir(layer_dir.name):
+                continue
+            for sub_dir in layer_dir.iterdir():
+                if (sub_dir.is_dir() and not should_ignore_dir(sub_dir.name)
+                        and is_submodule(sub_dir)):
+                    submodules.add((mod_dir.name, layer_dir.name, sub_dir.name))
+    return submodules
+
+
+def classify_path(path: str,
+                  submodules: set[tuple[str, ...]] | None = None
+                  ) -> tuple[str, str]:
+    """Klasifikasi path ke kategori pack."""
     parts = Path(path).parts
     if not parts:
         return "root", ""
@@ -178,10 +216,22 @@ def classify_path(path: str) -> tuple[str, str]:
     # modules/<name>/...
     if head == "modules" and len(parts) >= 2:
         module_name = parts[1]
-        # modules/<name>/docs/** → root (panduan penggunaan)
-        if len(parts) >= 3 and parts[2] == "docs":
+
+        # Module and nested-submodule documentation belongs in the root pack.
+        if len(parts) >= 3 and "docs" in parts[2:]:
             return "root", ""
-        # modules/<name>/<lainnya> → modules/<name> (implementasi)
+
+        # Match both (module, submodule) and (module, layer, submodule).
+        for submodule in submodules or ():
+            if len(submodule) == 2:
+                prefix = ("modules", *submodule)
+            else:
+                prefix = ("modules", submodule[0], "submodules", *submodule[1:])
+            if parts[:len(prefix)] == prefix:
+                category = "/".join(("modules", *submodule))
+                return category, "/".join(submodule)
+
+        # modules/<name>/<lainnya> → modules/<name>
         return f"modules/{module_name}", module_name
 
     # config/** → root
@@ -192,7 +242,9 @@ def classify_path(path: str) -> tuple[str, str]:
     return "root", ""
 
 
-def scan_directory(project_dir: Path) -> tuple[list[FileEntry], ScanReport]:
+def scan_directory(project_dir: Path,
+                   split_submodules: bool = True
+                   ) -> tuple[list[FileEntry], ScanReport]:
     """Scan seluruh file teks di direktori project."""
     entries: list[FileEntry] = []
     report = ScanReport()
@@ -201,8 +253,10 @@ def scan_directory(project_dir: Path) -> tuple[list[FileEntry], ScanReport]:
         raise ValueError(f"Bukan direktori: {project_dir}")
 
     project_dir = project_dir.resolve()
+    submodules = detect_submodules(project_dir) if split_submodules else set()
+    report.submodules = submodules
 
-    for file_path in project_dir.rglob("*"):
+    for file_path in sorted(project_dir.rglob("*")):
         if file_path.is_dir():
             continue
 
@@ -246,8 +300,8 @@ def scan_directory(project_dir: Path) -> tuple[list[FileEntry], ScanReport]:
             report.errors.append(f"{file_path}: {err}")
             continue
 
-        rel_path = str(file_path.relative_to(project_dir))
-        cat, mod = classify_path(rel_path)
+        rel_path = file_path.relative_to(project_dir).as_posix()
+        cat, mod = classify_path(rel_path, submodules)
 
         entries.append(FileEntry(
             path=rel_path,
@@ -266,11 +320,26 @@ def scan_directory(project_dir: Path) -> tuple[list[FileEntry], ScanReport]:
 # =============================================================================
 # UTILITAS
 # =============================================================================
-def pack_name_for(category: str) -> str:
-    """Nama pack tujuan untuk sebuah kategori."""
+def pack_relpath_for(category: str,
+                     umbrellas: set[str] | None = None,
+                     flat: bool = False) -> Path:
+    """Path relatif file pack tujuan di dalam folder output."""
     if category == "root":
-        return PACK_ROOT_NAME
-    return "pack_" + category.replace("/", "_") + ".md"
+        return Path(PACK_ROOT_NAME)
+
+    if flat:
+        return Path("pack_" + category.replace("/", "_") + ".md")
+
+    parts = Path(category).parts
+    if len(parts) == 2 and parts[0] == "modules":
+        mod = parts[1]
+        if umbrellas and mod in umbrellas:
+            return Path("modules") / mod / f"{mod}.md"
+        return Path("modules") / f"{mod}.md"
+    if len(parts) >= 3 and parts[0] == "modules":
+        return Path(*parts[:-1]) / f"{parts[-1]}.md"
+
+    return Path(category + ".md")
 
 
 def est_tokens(n_chars: int) -> int:
@@ -289,8 +358,10 @@ def human_size(n: int) -> str:
 # =============================================================================
 # MODE: ANALYZE
 # =============================================================================
-def analyze(entries: list[FileEntry]) -> ScanReport:
+def analyze(entries: list[FileEntry],
+            submodules: set[tuple[str, ...]] | None = None) -> ScanReport:
     rep = ScanReport()
+    rep.submodules = submodules or set()
     for e in entries:
         rep.total_files += 1
         rep.total_bytes += len(e.content.encode("utf-8"))
@@ -301,7 +372,8 @@ def analyze(entries: list[FileEntry]) -> ScanReport:
     return rep
 
 
-def print_report(rep: ScanReport) -> None:
+def print_report(rep: ScanReport, flat: bool = False) -> None:
+    umbrellas = {submodule[0] for submodule in rep.submodules}
     print("=" * 70)
     print("  LAPORAN ANALISIS PROJECT (ORCHESTRATOR EDITION)")
     print("=" * 70)
@@ -310,6 +382,9 @@ def print_report(rep: ScanReport) -> None:
     print(f"  Total karakter : {rep.total_chars:,}")
     est_tok = rep.total_chars // 4
     print(f"  Estimasi token : ~{est_tok:,} (1 token ≈ 4 char)")
+    if rep.submodules:
+        subs_fmt = ", ".join("/".join(submodule) for submodule in sorted(rep.submodules))
+        print(f"  Submodule      : {subs_fmt}")
     print("-" * 70)
     print("  File yang dilewati:")
     print(f"    Binary         : {rep.skipped_binary}")
@@ -320,58 +395,77 @@ def print_report(rep: ScanReport) -> None:
     print("  Rincian per pack:")
     for cat in sorted(rep.by_category.keys()):
         info = rep.by_category[cat]
-        label = "pack_root.md" if cat == "root" else f"pack_{cat.replace('/', '_')}.md"
-        print(f"    {label:<36} {info['count']:>4} file  {info['bytes']:>10,} byte")
-    print("=" * 70)
-    print("\n  CATATAN DESAIN:")
-    print("    pack_root.md berisi:")
-    print("      - File root (CMakeLists, LICENSE, .gitmodules, scripts)")
-    print("      - config/*.json")
-    print("      - apps/agent-app/** (SELURUHNYA — orkestrator utama)")
-    print("      - modules/*/docs/** (HANYA docs — panduan penggunaan)")
-    print("    pack_modules_<name>.md berisi:")
-    print("      - include/, src/, tests/, examples/, CMakeLists.txt")
-    print("      - TIDAK termasuk docs/ (sudah ada di pack_root)")
+        label = pack_relpath_for(cat, umbrellas, flat).as_posix()
+        print(f"    {label:<46} {info['count']:>4} file  {info['bytes']:>10,} byte")
     print("=" * 70)
 
 
 # =============================================================================
 # MODE: SPLIT (buat pack terpisah per kategori)
 # =============================================================================
-def describe_pack_contents(category: str, entries: list[FileEntry]) -> str:
+def describe_pack_contents(category: str,
+                           entries: list[FileEntry],
+                           submodules: set[tuple[str, ...]],
+                           flat: bool = False) -> str:
     """Deskripsi isi pack untuk header."""
+    umbrellas = {submodule[0] for submodule in submodules}
+
     if category == "root":
         apps_count = sum(1 for e in entries if e.path.startswith("apps/"))
-        docs_count = sum(1 for e in entries
-                         if e.path.startswith("modules/") and "/docs/" in e.path)
+        docs_count = sum(1 for e in entries if e.path.startswith("modules/"))
         config_count = sum(1 for e in entries if e.path.startswith("config/"))
         root_files_count = len(entries) - apps_count - docs_count - config_count
 
+        mod_hint = "pack_modules_<name>.md" if flat else "modules/<name>.md"
         lines = [
             "Pack ini adalah **otak orkestrator** + **manual book** seluruh modul.",
             "",
             f"- **File root** (CMakeLists, LICENSE, .gitmodules, scripts): {root_files_count} file",
             f"- **config/** (JSON konfigurasi): {config_count} file",
             f"- **apps/agent-app/** (orkestrator utama): {apps_count} file",
-            f"- **modules/*/docs/** (panduan penggunaan tiap modul): {docs_count} file",
+            f"- **modules/**/docs/** (panduan penggunaan tiap modul/submodule): {docs_count} file",
             "",
             "**Cara pakai AI:** Baca pack ini DULU untuk memahami cara agent-app memanggil modul.",
-            "Buka pack `modules/<name>` hanya jika perlu ubah implementasi internal modul.",
+            f"Buka pack `{mod_hint}` hanya jika perlu ubah implementasi internal.",
         ]
         return "\n".join(lines)
-    else:
-        module_name = category.split("/", 1)[1] if "/" in category else category
-        return (
-            f"Pack ini berisi **implementasi internal modul `{module_name}`**.\n\n"
-            f"- `include/{module_name}/` — header publik\n"
-            f"- `src/` — implementasi\n"
-            f"- `tests/` — unit test\n"
-            f"- `examples/` — contoh penggunaan (jika ada)\n"
-            f"- `CMakeLists.txt` — build config\n\n"
-            f"**PENTING:** Panduan penggunaan lengkap sudah ada di `pack_root.md` "
-            f"(bagian `modules/{module_name}/docs/`). Buka pack ini hanya jika perlu "
-            f"modifikasi implementasi internal."
+
+    category_parts = Path(category).parts
+    module_name = category_parts[1] if len(category_parts) > 1 else category
+    is_umbrella_pack = len(category_parts) == 2 and module_name in umbrellas
+    if is_umbrella_pack:
+        umbrella_submodules = sorted(
+            "/".join(submodule[1:])
+            for submodule in submodules
+            if submodule[0] == module_name
         )
+        sub_packs = ", ".join(
+            f"`{pack_relpath_for(f'modules/{module_name}/{submodule}', umbrellas, flat).as_posix()}`"
+            for submodule in umbrella_submodules
+        )
+        return (
+            f"Pack ini berisi **payung CMake & facade publik modul `{module_name}`**.\n\n"
+            f"- `include/{module_name}/` — header facade gabungan\n"
+            f"- `tests/` — smoke test facade\n"
+            f"- `CMakeLists.txt` — build config payung\n"
+            f"- Submodule terpisah: {sub_packs}\n\n"
+            f"**PENTING:** Panduan penggunaan ada di `pack_root.md`."
+        )
+
+    module_rel = "/".join(category_parts[1:]) if len(category_parts) > 1 else category
+    leaf_name = Path(module_rel).name
+
+    return (
+        f"Pack ini berisi **implementasi internal modul `{module_rel}`**.\n\n"
+        f"- `include/{leaf_name}/` — header publik\n"
+        f"- `src/` — implementasi\n"
+        f"- `tests/` — unit test\n"
+        f"- `examples/` — contoh penggunaan (jika ada)\n"
+        f"- `CMakeLists.txt` — build config\n\n"
+        f"**PENTING:** Panduan penggunaan lengkap sudah ada di `pack_root.md` "
+        f"(bagian `modules/{module_rel}/docs/`). Buka pack ini hanya jika perlu "
+        f"modifikasi implementasi internal."
+    )
 
 
 def build_tree(paths: list[str], root_label: str) -> str:
@@ -397,7 +491,12 @@ def build_tree(paths: list[str], root_label: str) -> str:
     return "\n".join(lines)
 
 
-def render_pack(title: str, source: str, category: str, entries: list[FileEntry]) -> str:
+def render_pack(title: str,
+                source: str,
+                category: str,
+                entries: list[FileEntry],
+                submodules: set[tuple[str, ...]],
+                flat: bool = False) -> str:
     """Render satu pack markdown dari kumpulan FileEntry."""
     total_bytes = sum(len(e.content.encode("utf-8")) for e in entries)
     total_chars = sum(len(e.content) for e in entries)
@@ -413,7 +512,7 @@ def render_pack(title: str, source: str, category: str, entries: list[FileEntry]
     lines.append("")
     lines.append("## Isi Pack Ini")
     lines.append("")
-    lines.append(describe_pack_contents(category, entries))
+    lines.append(describe_pack_contents(category, entries, submodules, flat))
     lines.append("")
     lines.append("## Directory Structure")
     lines.append("")
@@ -434,28 +533,41 @@ def render_pack(title: str, source: str, category: str, entries: list[FileEntry]
     return "\n".join(lines)
 
 
-def split(entries: list[FileEntry], out_dir: Path, source_name: str) -> ScanReport:
-    """Pecah entries menjadi beberapa pack file di out_dir."""
+def split(entries: list[FileEntry],
+          out_dir: Path,
+          source_name: str,
+          submodules: set[tuple[str, ...]] | None = None,
+          flat: bool = False) -> ScanReport:
+    """Pecah entries menjadi beberapa pack file (dengan subfolder di out_dir)."""
     rep = ScanReport()
+    subs = submodules or set()
+    rep.submodules = subs
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    umbrellas = {submodule[0] for submodule in subs}
 
     groups: dict[str, list[FileEntry]] = {}
     for e in entries:
         groups.setdefault(e.category, []).append(e)
 
-    for group_name, items in groups.items():
+    for group_name, items in sorted(groups.items()):
+        rel_out = pack_relpath_for(group_name, umbrellas, flat)
         if group_name == "root":
-            out_name = PACK_ROOT_NAME
             title = "Root + Agent-App + Module Docs (Orkestrator)"
         else:
-            safe = group_name.replace("/", "_")
-            out_name = f"pack_{safe}.md"
-            module_name = group_name.split("/", 1)[1] if "/" in group_name else group_name
-            title = f"Module: {module_name} (Implementasi Internal)"
+            category_parts = Path(group_name).parts
+            module_name = category_parts[1] if len(category_parts) > 1 else group_name
+            module_rel = "/".join(category_parts[1:]) if len(category_parts) > 1 else group_name
+            if len(category_parts) == 2 and module_name in umbrellas:
+                title = f"Module Facade: {module_name} (Payung & Header Gabungan)"
+            else:
+                title = f"Module: {module_rel} (Implementasi Internal)"
 
-        content = render_pack(title, source_name, group_name, items)
-        target = out_dir / out_name
+        content = render_pack(title, source_name, group_name, items, subs, flat)
+        target = out_dir / rel_out
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
+
         rep.total_files += 1
         rep.total_bytes += len(content.encode("utf-8"))
         rep.by_category[group_name] = {
@@ -474,7 +586,6 @@ class TreeNode:
 
     def __init__(self) -> None:
         self.dirs: dict[str, TreeNode] = {}
-        # (nama, bytes, token)
         self.files: list[tuple[str, int, int]] = []
 
 
@@ -515,13 +626,15 @@ def render_node(node: TreeNode, prefix: str, show_stats: bool
     return lines, size_sum, tok_sum
 
 
-def render_index(entries: list[FileEntry], source_name: str,
-                 show_stats: bool = True) -> str:
-    """Render pack_structure.md: peta folder + tabel pack + aturan pakai.
+def render_index(entries: list[FileEntry],
+                 source_name: str,
+                 show_stats: bool = True,
+                 submodules: set[tuple[str, ...]] | None = None,
+                 flat: bool = False) -> str:
+    """Render pack_structure.md: peta folder + tabel pack + aturan pakai."""
+    subs = submodules or set()
+    umbrellas = {submodule[0] for submodule in subs}
 
-    Menggunakan list-of-strings untuk menghindari masalah f-string triple-quoted
-    yang mengandung markdown code fence (```).
-    """
     # 1. Bangun pohon dari path asli
     root = TreeNode()
     for e in entries:
@@ -539,10 +652,10 @@ def render_index(entries: list[FileEntry], source_name: str,
 
     tree_lines, total_bytes, total_tokens = render_node(root, "", show_stats)
 
-    # 2. Peta pack: kategori -> file pack tujuan
+    # 2. Peta pack: kategori -> path file pack tujuan
     groups: dict[str, dict] = {}
     for e in entries:
-        pname = pack_name_for(e.category)
+        pname = pack_relpath_for(e.category, umbrellas, flat).as_posix()
         g = groups.setdefault(pname, {"count": 0, "bytes": 0, "tokens": 0, "cats": set()})
         g["count"] += 1
         g["bytes"] += len(e.content.encode("utf-8"))
@@ -555,19 +668,29 @@ def render_index(entries: list[FileEntry], source_name: str,
     for pname in sorted(groups, key=lambda p: (p != PACK_ROOT_NAME, p)):
         g = groups[pname]
         if pname == PACK_ROOT_NAME:
-            scope = "root + config + apps/agent-app + modules/*/docs"
+            scope = "root + config + apps/agent-app + modules/**/docs"
         else:
             cats_list = list(g["cats"])
-            module_name = cats_list[0].split("/", 1)[1] if cats_list else "?"
-            scope = f"modules/{module_name}/** (tanpa docs/)"
+            category_parts = Path(cats_list[0]).parts if cats_list else ()
+            module_name = category_parts[1] if len(category_parts) > 1 else "?"
+            if len(category_parts) == 2 and module_name in umbrellas:
+                scope = f"modules/{module_name}/* (payung & facade, tanpa submodule/docs)"
+            else:
+                module_rel = "/".join(category_parts[1:]) if len(category_parts) > 1 else module_name
+                scope = f"modules/{module_rel}/** (tanpa docs/)"
         map_rows.append(
             f"| `{pname}` | {scope} | {g['count']} | "
             f"{g['bytes'] / 1024:.1f}KB | ~{g['tokens']:,} |"
         )
 
     index_self_tokens = est_tokens(sum(len(l) for l in tree_lines) + 1500)
+    mod_pack_example = (
+        "pack_modules_<name>.md"
+        if flat
+        else "modules/<name>.md (atau modules/<umbrella>/<layer>/<submodule>.md)"
+    )
 
-    # 3. Bangun output dengan list-of-strings (AMAN dari masalah f-string)
+    # 3. Bangun output
     lines: list[str] = []
     lines.append("# Repository Map — Orchestrator Edition")
     lines.append("")
@@ -594,8 +717,8 @@ def render_index(entries: list[FileEntry], source_name: str,
     lines.append("   - Cara agent-app mengorkestrasi seluruh modul")
     lines.append("   - Panduan penggunaan tiap modul (dari docs/)")
     lines.append("   - Konfigurasi JSON (config/*.json)")
-    lines.append("3. Muat pack_modules_<name>.md HANYA JIKA:")
-    lines.append("   - Perlu ubah implementasi internal modul tersebut")
+    lines.append(f"3. Muat {mod_pack_example} HANYA JIKA:")
+    lines.append("   - Perlu ubah implementasi internal modul/submodule tersebut")
     lines.append("   - Perlu debug bug di level modul")
     lines.append("   - Perlu lihat test suite modul")
     lines.append("```")
@@ -608,7 +731,7 @@ def render_index(entries: list[FileEntry], source_name: str,
     lines.append("3. **Prioritas muat:**")
     lines.append('   - Untuk pertanyaan "bagaimana cara pakai modul X?" → `pack_root.md`')
     lines.append("     (karena docs/ sudah ada di sana).")
-    lines.append('   - Untuk pertanyaan "bagaimana implementasi internal X?" → `pack_modules_X.md`.')
+    lines.append(f'   - Untuk pertanyaan "bagaimana implementasi internal X?" → `{mod_pack_example}`.')
     lines.append("4. **Dilarang** memuat seluruh pack sekaligus — token akan membengkak.")
     lines.append("")
     lines.append("## Directory Structure")
@@ -621,11 +744,15 @@ def render_index(entries: list[FileEntry], source_name: str,
     return "\n".join(lines)
 
 
-def write_index(entries: list[FileEntry], out_dir: Path, source_name: str,
-                show_stats: bool = True) -> Path:
+def write_index(entries: list[FileEntry],
+                out_dir: Path,
+                source_name: str,
+                show_stats: bool = True,
+                submodules: set[tuple[str, ...]] | None = None,
+                flat: bool = False) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / PACK_INDEX_NAME
-    content = render_index(entries, source_name, show_stats)
+    content = render_index(entries, source_name, show_stats, submodules, flat)
     target.write_text(content, encoding="utf-8")
     return target
 
@@ -635,8 +762,7 @@ def write_index(entries: list[FileEntry], out_dir: Path, source_name: str,
 # =============================================================================
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Scan folder project dan pecah menjadi pack terpisah "
-                    "(root+agent-app+docs jadi satu pack, modules impl terpisah)",
+        description="Scan folder project dan pecah menjadi pack terpisah ke subfolder packs/",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("project_dir", type=Path, help="Path ke direktori project")
@@ -647,6 +773,10 @@ def main() -> int:
                     help="Direktori output (untuk split/index)")
     ap.add_argument("--no-stats", action="store_true",
                     help="Sembunyikan ukuran/token per baris di pack struktur")
+    ap.add_argument("--no-submodules", action="store_true",
+                    help="Jangan pecah submodule di dalam modules/<umbrella>/ menjadi pack terpisah")
+    ap.add_argument("--flat", action="store_true",
+                    help="Simpan semua pack datar di dalam --out tanpa subfolder")
     args = ap.parse_args()
 
     if not args.project_dir.is_dir():
@@ -654,8 +784,13 @@ def main() -> int:
         return 1
 
     print(f"[*] Scanning: {args.project_dir}")
-    entries, scan_report = scan_directory(args.project_dir)
+    entries, scan_report = scan_directory(
+        args.project_dir,
+        split_submodules=not args.no_submodules,
+    )
     print(f"[*] Ditemukan {len(entries)} file teks")
+    if scan_report.submodules:
+        print(f"    Submodule terdeteksi : {len(scan_report.submodules)}")
     print(f"    Skip binary          : {scan_report.skipped_binary}")
     print(f"    Skip terlalu besar   : {scan_report.skipped_too_large}")
     print(f"    Skip direktori ignor : {scan_report.skipped_ignored_dir}")
@@ -667,26 +802,39 @@ def main() -> int:
             print(f"    - {e}")
 
     if args.mode == "analyze":
-        rep = analyze(entries)
-        print_report(rep)
+        rep = analyze(entries, scan_report.submodules)
+        print_report(rep, flat=args.flat)
         return 0
 
     if args.mode == "split":
         print(f"[*] Mode split -> {args.out}")
-        rep = split(entries, args.out, args.project_dir.name)
+        rep = split(
+            entries, args.out, args.project_dir.name,
+            submodules=scan_report.submodules,
+            flat=args.flat,
+        )
+        umbrellas = {submodule[0] for submodule in scan_report.submodules}
         print(f"[✓] {rep.total_files} pack dibuat:")
         for cat, info in sorted(rep.by_category.items()):
-            label = PACK_ROOT_NAME if cat == "root" else f"pack_{cat.replace('/', '_')}.md"
-            print(f"    {label:<36} {info['count']:>3} file  {info['bytes']:>8,} byte")
-        idx = write_index(entries, args.out, args.project_dir.name,
-                          show_stats=not args.no_stats)
+            label = pack_relpath_for(cat, umbrellas, args.flat).as_posix()
+            print(f"    {label:<46} {info['count']:>3} file  {info['bytes']:>8,} byte")
+        idx = write_index(
+            entries, args.out, args.project_dir.name,
+            show_stats=not args.no_stats,
+            submodules=scan_report.submodules,
+            flat=args.flat,
+        )
         idx_size = idx.stat().st_size
         print(f"[✓] Peta struktur: {idx} ({idx_size:,} byte, ~{idx_size // 4:,} token)")
         return 0
 
     if args.mode == "index":
-        target = write_index(entries, args.out, args.project_dir.name,
-                             show_stats=not args.no_stats)
+        target = write_index(
+            entries, args.out, args.project_dir.name,
+            show_stats=not args.no_stats,
+            submodules=scan_report.submodules,
+            flat=args.flat,
+        )
         size = target.stat().st_size
         print(f"[✓] Pack struktur: {target} ({size:,} byte, ~{size // 4:,} token)")
         return 0

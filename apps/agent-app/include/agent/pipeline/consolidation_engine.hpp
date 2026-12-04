@@ -66,7 +66,8 @@ public:
     void set_writer_fn(WriterLlmFn fn);
 
     // Jalankan 1 batch konsolidasi secara sinkron (dipakai /consolidate & test)
-    ConsolidationSummary run_once(const std::string& trigger_reason = "manual");
+    ConsolidationSummary run_once(const std::string& trigger_reason = "manual",
+                                  std::shared_ptr<std::atomic<bool>> abort_sig = {});
 
     // Jadwalkan 1 batch konsolidasi di thread latar belakang (non-blocking)
     bool trigger_async(const std::string& trigger_reason);

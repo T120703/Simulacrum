@@ -37,7 +37,7 @@ set(LLAMA_BUILD_COMMON   ON  CACHE BOOL "" FORCE)
 add_subdirectory(third-party/llama.cpp)
 
 # =============================================================================
-# nlohmann/json (needed by runtime-engine and intent-injector)
+# nlohmann/json (needed by runtime-engine, intent-injector and prompt-injector)
 # =============================================================================
 find_package(nlohmann_json QUIET)
 if(NOT nlohmann_json_FOUND)
@@ -55,10 +55,11 @@ endif()
 add_subdirectory(modules/rag-store)
 add_subdirectory(modules/runtime-engine)
 add_subdirectory(modules/chat-interface)
-add_subdirectory(modules/intent-injector)
-add_subdirectory(modules/persona)
+add_subdirectory(modules/intent-engine)
+add_subdirectory(modules/persona-engine)
 add_subdirectory(modules/memory)
-add_subdirectory(modules/cognitive-core)
+add_subdirectory(modules/cognitive-engine)
+add_subdirectory(modules/tts-expressive)
 
 # =============================================================================
 # Applications

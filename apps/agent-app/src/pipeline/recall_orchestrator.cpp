@@ -73,7 +73,7 @@ RecallBundle RecallOrchestrator::recall(const std::string& user_input,
     if (signals.suppress_recall) {
         bundle.suppressed = true;
         if (logger_ && logger_->enabled()) {
-            logger_->log(LogTag::MemoryL1, "suppressed=true (basa-basi / nir-substansi)");
+            logger_->log(LogTag::MemoryL1, "suppressed=true");
         }
         return bundle;
     }

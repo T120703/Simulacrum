@@ -1,3 +1,4 @@
+#include <regex>
 #include "agent/pipeline/intent_bridge.hpp"
 
 #include <algorithm>
@@ -159,7 +160,48 @@ AgentTurnSignals IntentBridge::analyze(const std::string& user_input,
         sig.query_clauses.push_back(trimmed);
     }
 
+    // A request to produce several chapters explicitly calls for a structured deliverable.
+    static const std::regex chapters(R"(\b(multi[- ]?bab|beberapa bab|bab per bab|([2-9]|[1-9][0-9]+|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh) bab)\b)");
+    static const std::regex compose(R"(\b(buat(kan)?|tulis(kan)?|susun(kan)?|kerjakan)\b)");
+    static const std::regex transform(R"(^(tolong |mohon |bisa |coba )*(ringkas(kan)?|rangkum(kan)?|terjemahkan|translate|summari[sz]e)\b)");
+    static const std::regex compare(R"(^(tolong |mohon |coba )*(bandingkan|pertimbangkan|analisis|compare|weigh)\b)");
+    static const std::regex status(R"(\b(sudah sampai mana|sampai mana|bagaimana (status|progres)|apa (status|progres)|status (goal|tugas|laporan)|progres (goal|tugas|laporan))\b)");
+    static const std::regex followup(R"(\b(lalu|kemudian|setelah itu|dan) (kirim|simpan|periksa|terapkan|beri tahu|perbaiki|kerjakan|tulis)\b)");
+    // The text after the colon in a transformation request is source material.
+    const bool transformation = std::regex_search(lower, transform);
+    const auto instruction = transformation ? lower.substr(0, lower.find(':')) : lower;
+    static const std::regex background(R"(\b(di latar belakang|beri tahu saya setelah|beri tahu saya saat|secara berkala)\b)");
+    const bool explicit_work = std::regex_search(instruction, background) ||
+                               (std::regex_search(instruction, chapters) && std::regex_search(instruction, compose)) ||
+                               std::regex_search(instruction, followup);
+    sig.asks_work_status = !transformation && !explicit_work && std::regex_search(instruction, status);
+    static const std::regex work_ref(R"((^\s*#\d+|\b(kembali ke|lanjutkan pembahasan|bahas lagi) (laporan|proyek|tugas|pekerjaan)\b|\b(goal|tugas|langkah|laporan|pekerjaan)\s*#\d+|\b(tugas|laporan|pekerjaan) (itu|tadi|tersebut)|\b(pendekkan|revisi|ubah|perbaiki|panjangkan) (bagian|bab)\b))");
+    sig.refers_to_work = sig.asks_work_status || (!transformation && std::regex_search(instruction, work_ref));
+    static const std::regex pause(R"(^(?:tolong |mohon )?(?:tunda|jeda|jeda dulu|hentikan sementara)\s+(?:dulu\s+)?(?:laporan|tugas|pekerjaan|proyek|goal|#)\b)");
+    static const std::regex resume(R"(^(?:tolong |mohon )?(?:lanjutkan|teruskan|resume)\s+(?:lagi\s+)?(?:laporan|tugas|pekerjaan|proyek|goal|#)\b)");
+    static const std::regex revise(R"(^(?:tolong |mohon )?(?:pendekkan|panjangkan|revisi|ubah|pakai|gunakan|tambahkan|ganti|perbaiki)\b)");
+    static const std::regex scope(R"(\b(bab|bagian|laporan|tugas|pekerjaan|proyek|goal)\b|#\d+)");
+    if (std::regex_search(lower, pause)) sig.work_command = cognitive::WorkCommand::Pause;
+    else if (std::regex_search(lower, resume)) sig.work_command = cognitive::WorkCommand::Resume;
+    else if (std::regex_search(lower, revise) && std::regex_search(lower, scope))
+        sig.work_command = cognitive::WorkCommand::Revise;
+    sig.refers_to_work |= sig.work_command != cognitive::WorkCommand::None;
+    const bool comparison = std::regex_search(lower, compare) || sig.primary_intent == "chat.reason";
+    const bool direct = transformation || comparison || sig.refers_to_work || sig.primary_intent == "chat.direct";
+    static const std::regex recall_reference(R"(\b(kemarin|minggu lalu|yang lalu|yang pernah|memori|keputusan kita)\b)");
+    const bool uses_memory = transformation && std::regex_search(instruction, recall_reference);
+    if (explicit_work && !sig.refers_to_work) {
+        sig.spawn_goal = true;
+        sig.needs_plan = true;
+    } else if (direct) {
+        sig.spawn_goal = false;
+        sig.needs_plan = false;
+        if (transformation) sig.suppress_recall = !uses_memory;
+        if (sig.refers_to_work) sig.suppress_recall = true;
+    }
     sig.needs_plan |= sig.spawn_goal && sig.query_clauses.size() >= 2;
+    sig.needs_reasoning = comparison || sig.needs_plan || sig.expand.any();
+    if (sig.asks_work_status || (transformation && !sig.spawn_goal)) sig.needs_reasoning = false;
     sig.elapsed_ms = std::chrono::duration<double, std::milli>(
                          std::chrono::steady_clock::now() - t0).count();
 

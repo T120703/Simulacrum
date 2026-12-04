@@ -214,11 +214,13 @@ void test_two_step_consolidation_and_priority_fallback() {
 
     // Uji Gerbang #5 Safe Fallback [!INGAT]: LLM selalu menjawab NONE
     ts.append_turn("user", "Tolong ingat deadline rilis hari Jumat.", true, 2000);
-    engine.set_writer_fn([](const std::string& sys, const std::string&,
+    engine.set_writer_fn([](const std::string& sys, const std::string& prompt,
                             const std::shared_ptr<std::atomic<bool>>&,
                             bool& cancelled, std::string&) -> std::string {
         cancelled = false;
         if (sys.find("penulis Episode") != std::string::npos) return "SKIP";
+        require(prompt.find("SUMMARY: Tolong ingat deadline rilis hari Jumat.") != std::string::npos,
+                "Episode fallback harus memuat isi pesan prioritas");
         return "NONE";
     });
 

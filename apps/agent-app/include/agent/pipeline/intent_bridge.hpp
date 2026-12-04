@@ -1,7 +1,8 @@
 #pragma once
 
 #include "agent/app/debug_logger.hpp"
-#include "intent-injector/intent_recognizer.hpp"
+#include "cognitive/cognitive_types.hpp"
+#include "intent-recognizer/intent_recognizer.hpp"
 
 #include <memory>
 #include <string>
@@ -23,6 +24,10 @@ struct ExpansionFlags {
 };
 
 struct AgentTurnSignals {
+    bool needs_reasoning = false;
+    cognitive::WorkCommand work_command = cognitive::WorkCommand::None;
+    bool refers_to_work = false;
+    bool asks_work_status = false;
     bool spawn_goal = false;
     bool needs_plan = false;
     bool                     suppress_recall   = false;

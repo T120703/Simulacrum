@@ -37,8 +37,10 @@
       "min_similarity": 0.25
     },
     "intents": [
+      {"key": "chat.direct", "role": "action", "examples": ["ringkas paragraf ini", "terjemahkan kalimat ini ke bahasa Inggris", "jawab pertanyaan singkat ini"]},
+      {"key": "chat.reason", "role": "action", "examples": ["bandingkan dua usulan ini dan pilih satu", "pertimbangkan kelebihan dan kekurangan kedua pilihan ini"]},
       {"key": "task.delegate", "role": "action", "examples": ["tolong kerjakan ini", "periksa file di repo lalu perbaiki", "cek kenapa build gagal", "audit kode modul ini"]},
-      {"key": "task.plan", "role": "action", "examples": ["buat rencana perbaikan lalu terapkan", "pecah tugas ini menjadi beberapa langkah", "investigasi, perbaiki, lalu verifikasi"]},
+      {"key": "task.plan", "role": "action", "examples": ["buat rencana perbaikan lalu terapkan", "pecah tugas ini menjadi beberapa langkah", "investigasi, perbaiki, lalu verifikasi", "tulis laporan beberapa bab", "susun buku multi-bab beserta kesimpulan"]},
       {
         "key": "chat.chitchat",
         "role": "action",
