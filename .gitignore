@@ -11,3 +11,12 @@ modules/runtime-engine/build
 .aws/
 tts_cache/
 vits-piper-id_ID-news_tts-medium/
+
+# Local inference checkout, model weights and build caches
+/third-party/open_rknpu2_lm_infer/
+
+# Generated runtime logs and memory files
+/logs/
+/data/lam/memory/**/*.sqlite*
+/data/lam/memory/search_index/
+/data/lam/memory/intent_tool_proto.bin

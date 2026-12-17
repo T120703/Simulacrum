@@ -4,3 +4,12 @@
 [submodule "third-party/sherpa-onnx"]
 	path = third-party/sherpa-onnx
 	url = https://github.com/k2-fsa/sherpa-onnx.git
+[submodule "third-party/glfw"]
+	path = third-party/glfw
+	url = https://github.com/glfw/glfw.git
+[submodule "third-party/imgui"]
+	path = third-party/imgui
+	url = https://github.com/ocornut/imgui.git
+[submodule "third-party/imnodes"]
+	path = third-party/imnodes
+	url = https://github.com/Nelarius/imnodes.git
