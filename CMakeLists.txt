@@ -6,10 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Monolithic build: one self-contained agent-app executable. All internal modules,
-# llama.cpp, SQLite and ncurses are linked statically so the runtime loader cannot
-# pick an incompatible Miniforge ncurses/SQLite at startup.
-option(LAM_MONOLITHIC "Build agent-app as a fully static monolithic binary" ON)
+option(LAM_MONOLITHIC "Prefer static libraries for the active modules" ON)
 
 if(LAM_MONOLITHIC)
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -37,7 +34,7 @@ set(LLAMA_BUILD_COMMON   ON  CACHE BOOL "" FORCE)
 add_subdirectory(third-party/llama.cpp)
 
 # =============================================================================
-# nlohmann/json (needed by runtime-engine, intent-injector and prompt-injector)
+# Shared JSON dependency
 # =============================================================================
 find_package(nlohmann_json QUIET)
 if(NOT nlohmann_json_FOUND)
@@ -52,20 +49,16 @@ endif()
 # =============================================================================
 # Active modules
 # =============================================================================
-add_subdirectory(modules/rag-store)
-add_subdirectory(modules/runtime-engine)
+option(MACHINA_ENABLE_LLAMA_CPP "Enable llama.cpp backend in Machina" ON)
+option(CONSILIUM_BUILD_MEMORIA_ADAPTER "Connect Consilium to Memoria" ON)
+option(CONSILIUM_BUILD_MACHINA_ADAPTER "Connect Consilium to Machina" ON)
+add_subdirectory(modules/machina)
+add_subdirectory(modules/memoria)
+add_subdirectory(modules/consilium)
 add_subdirectory(modules/chat-interface)
-add_subdirectory(modules/intent-engine)
-add_subdirectory(modules/persona-engine)
-add_subdirectory(modules/memory)
-add_subdirectory(modules/cognitive-engine)
 add_subdirectory(modules/tts-expressive)
+add_subdirectory(modules/nexus)
+add_subdirectory(modules/contextus)
 
-# =============================================================================
-# Applications
-# =============================================================================
-add_subdirectory(apps/agent-app)
-
-# The archived tree (src/, include/, tests/, config/, modules/llama-runtime)
-# lives in legacy/ and is NOT built from this CMakeLists. Build it manually:
-#   cmake -S legacy -B build-legacy && cmake --build build-legacy -j
+# The previous agent and its dependencies are archived under legacy/.
+add_subdirectory(apps/trace-viewer)

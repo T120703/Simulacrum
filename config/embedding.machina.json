@@ -1,0 +1,19 @@
+{
+  "modality": "embedding",
+  "backend": "llama_cpp",
+  "path": "/media/edelweiss/nvme/Documents/llm/embeddinggemma-2-Q8_0/embeddinggemma-2-Q8_0.gguf",
+  "threads": 2,
+  "context_length": 2048,
+  "params": {
+    "pooling": "auto",
+    "normalize": true,
+    "dimensions": 0,
+    "batch_size": 16
+  },
+  "backends": {
+    "llama_cpp": {
+      "n_batch": 512,
+      "n_ubatch": 512
+    }
+  }
+}

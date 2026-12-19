@@ -1,0 +1,15 @@
+{
+  "nexus": {
+    "enabled": false,
+    "manifest_dir": "config/nexus.d",
+    "manifest_scan_interval_ms": 2000,
+    "unix_socket_listen_path": "",
+    "listener_framing": "ndjson",
+    "auth_token": "",
+    "max_queue_depth_per_endpoint": 256,
+    "max_frame_bytes": 4194304,
+    "handshake_timeout_ms": 5000,
+    "default_request_timeout_ms": 30000,
+    "start_clock_driver": true
+  }
+}

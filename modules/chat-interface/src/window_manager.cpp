@@ -111,6 +111,7 @@ WINDOW* WindowManager::create_window_for_leaf(LayoutNode* leaf) {
 
     if (!win) return nullptr;
 
+    // Borders are drawn by the mounted ChatWidgets so they survive redraws.
     // Setup khusus per window
     if (leaf->name() == "input") {
         keypad(win, TRUE);

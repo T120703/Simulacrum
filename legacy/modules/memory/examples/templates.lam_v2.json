@@ -1,0 +1,172 @@
+{
+  "version": 1,
+  "templates": {
+    "memory.root": {
+      "abstract": true,
+      "memory_system": {
+        "layer": "surface",
+        "searchable": true,
+        "id_prefix": "M-",
+        "storage_group": "general",
+        "allowed_statuses": ["active", "superseded", "archived"],
+        "default_status": "active",
+        "epistemic_enabled": true,
+        "default_epistemic": "observation",
+        "allow_extra_fields": false,
+        "embed_fields": [],
+        "search_index_fields": ["metadata.topic_id"]
+      },
+      "fields": {
+        "metadata": {
+          "topic_id": { "type": "string", "default": "" }
+        },
+        "llm_content": {
+          "topic_label": { "type": "string", "default": "Global" }
+        }
+      }
+    },
+
+    "atomic": {
+      "extends": "memory.root",
+      "abstract": true,
+      "memory_system": {
+        "layer": "surface",
+        "searchable": true,
+        "id_prefix": "M-",
+        "embed_fields": ["llm_content.text"],
+        "search_index_fields": ["+metadata.scope", "+metadata.domain"]
+      },
+      "fields": {
+        "metadata": {
+          "scope":                  { "type": "enum", "values": ["global", "topic"], "default": "topic", "required": true },
+          "domain":                 { "type": "string", "default": "Umum" },
+          "entities":               { "type": "string_array", "default": [] },
+          "priority_marked":        { "type": "bool", "default": false },
+          "origin_episode_id":      { "type": "string", "default": "" },
+          "supporting_episode_ids": { "type": "string_array", "default": [] },
+          "doc_ref": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "document_id": { "type": "string", "required": true },
+              "section_id":  { "type": "string", "required": true }
+            }
+          }
+        },
+        "llm_content": {
+          "kind_label":  { "type": "string", "default": "Memori" },
+          "source_hint": { "type": "string", "nullable": true },
+          "text":        { "type": "string", "required": true, "min_length": 1 }
+        }
+      },
+      "render": {
+        "item": "- [{llm_content.kind_label} | {llm_content.topic_label} | {system.epistemic_label}{system.conflict_badge}] {llm_content.text}"
+      }
+    },
+
+    "atomic.decision": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "decision", "default_epistemic": "user_fact" },
+      "fields": {
+        "metadata":    { "topic_id":   { "required": true } },
+        "llm_content": { "kind_label": { "default": "Keputusan" } }
+      }
+    },
+
+    "atomic.preference": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "preference", "default_epistemic": "user_fact" },
+      "fields": {
+        "metadata":    { "scope":      { "default": "global" } },
+        "llm_content": { "kind_label": { "default": "Preferensi" } }
+      }
+    },
+
+    "atomic.fact": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "fact", "default_epistemic": "user_fact" },
+      "fields": {
+        "llm_content": { "kind_label": { "default": "Fakta" } }
+      }
+    },
+
+    "atomic.state": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "state", "default_epistemic": "observation" },
+      "fields": {
+        "llm_content": { "kind_label": { "default": "Status" } }
+      }
+    },
+
+    "atomic.procedure": {
+      "extends": "atomic",
+      "memory_system": { "storage_group": "procedure", "default_epistemic": "observation" },
+      "fields": {
+        "llm_content": { "kind_label": { "default": "Prosedur" } }
+      }
+    },
+
+    "atomic.doc_anchor": {
+      "extends": "atomic",
+      "memory_system": {
+        "storage_group": "doc_anchor",
+        "default_epistemic": "observation",
+        "embed_fields": ["llm_content.text", "llm_content.source_hint"]
+      },
+      "fields": {
+        "metadata":    { "doc_ref":     { "nullable": false, "required": true } },
+        "llm_content": {
+          "kind_label":  { "default": "Jangkar Dokumen" },
+          "source_hint": { "nullable": false, "required": true }
+        }
+      },
+      "render": {
+        "item": "- [{llm_content.kind_label} | {llm_content.topic_label} | {system.epistemic_label}] {llm_content.text} (Sumber: {llm_content.source_hint})"
+      }
+    },
+
+    "episode": {
+      "extends": "memory.root",
+      "abstract": false,
+      "memory_system": {
+        "layer": "deep",
+        "searchable": false,
+        "id_prefix": "E-",
+        "storage_group": "episode",
+        "allowed_statuses": ["active_deep", "archived_cold"],
+        "default_status": "active_deep",
+        "epistemic_enabled": false,
+        "embed_fields": [],
+        "search_index_fields": []
+      },
+      "fields": {
+        "metadata": {
+          "topic_id":            { "required": true },
+          "secondary_topic_ids": { "type": "string_array", "default": [] },
+          "prev_episode_id":     { "type": "string", "nullable": true, "default": null },
+          "source_turns": {
+            "type": "object",
+            "required": true,
+            "properties": {
+              "from_turn": { "type": "int", "required": true },
+              "to_turn":   { "type": "int", "required": true }
+            }
+          },
+          "started_at":          { "type": "int", "default": 0 },
+          "ended_at":            { "type": "int", "default": 0 },
+          "origin_goal_id":      { "type": "int", "default": 0 },
+          "episode_kind":        { "type": "string", "default": "conversation" }
+        },
+        "llm_content": {
+          "time_label": { "type": "string", "required": true },
+          "title":      { "type": "string", "required": true, "min_length": 1 },
+          "summary":    { "type": "string", "required": true, "min_length": 1 },
+          "events":     { "type": "string_array", "default": [] }
+        }
+      },
+      "render": {
+        "item": "- [Episode | {llm_content.topic_label} | {llm_content.time_label}] {llm_content.title}\n  Ringkasan: {llm_content.summary}\n{llm_content.events|bullet:  * }"
+      }
+    }
+  }
+}

@@ -1,16 +1,18 @@
 {
   "agent": {
     "paths": {
-      "runtime":    "config/runtime.json",
-      "llm_chat":   "config/llm.json",
+      "runtime": "config/runtime.json",
+      "llm_chat": "config/llm.json",
       "llm_writer": "config/llm_writer.json",
-      "embedding":  "config/embedding.json",
-      "intent":     "config/intents.lam.v5.json",
-      "memory":     "config/memory.json"
+      "embedding": "config/embedding.machina.json",
+      "intent": "config/intents.lam.v5.json",
+      "memory": "config/memory.json",
+      "tool_intent": "config/intents.tool.v5.json"
     },
     "chat_session_id": "lam-chat",
     "writer_session_id": "lam-writer",
     "strip_thinking": true,
+    "strict_memory_grounding": false,
     "context_budget": {
       "hard_n_ctx": 8192,
       "soft_budget_tokens": 4096,
@@ -25,6 +27,8 @@
       "global_threshold": 0.45,
       "dormant_wake_threshold": 0.62,
       "dormant_margin_over_warm": 0.12,
+      "strong_association_threshold": 0.62,
+      "strong_association_max_items": 4,
       "entity_exact_boost": 0.15,
       "focus_cooldown_sec": 1800,
       "shallow_top_k": 8,
@@ -40,18 +44,75 @@
       "min_turns_for_consolidation": 4,
       "max_turns_per_batch": 12,
       "candidate_top_k": 10,
-      "dedup_cosine_threshold": 0.90,
+      "dedup_cosine_threshold": 0.9,
       "max_atomic_sentences": 2,
       "gatekeeper_max_retries": 2,
-      "domains": ["Pribadi", "Proyek", "Teknis", "Pengetahuan", "Tugas", "Umum"]
+      "domains": [
+        "Pribadi",
+        "Proyek",
+        "Teknis",
+        "Pengetahuan",
+        "Tugas",
+        "Umum"
+      ]
+    },
+    "persona": {
+      "enabled": false,
+      "startup_greeting": false,
+      "startup_greeting_max_tokens": 128
     },
     "debug": {
       "enabled": true,
       "log_file": "logs/agent_debug.log",
+      "split_long_logs": true,
+      "artifact_dir": "logs/artifacts",
+      "graph_db": "logs/trace_graph.sqlite",
       "log_full_prompt": true,
       "log_llm_reasoning": true,
       "log_consolidation_raw": true,
       "ring_buffer_size": 100
+    },
+    "tiers": {
+      "chat": {
+        "llm_config": "config/llm.json",
+        "session_id": "lam-chat",
+        "thinking_mode": "disabled",
+        "max_tokens": 512,
+        "pin_in_memory": true,
+        "eviction_priority": 0
+      },
+      "reasoning": {
+        "llm_config": "config/llm.json",
+        "session_id": "lam-reasoning",
+        "thinking_mode": "auto",
+        "max_tokens": 768,
+        "pin_in_memory": false,
+        "eviction_priority": 1
+      },
+      "worker": {
+        "llm_config": "config/llm_writer.json",
+        "session_id": "lam-worker",
+        "thinking_mode": "disabled",
+        "max_tokens": 256,
+        "pin_in_memory": false,
+        "eviction_priority": 2
+      }
+    },
+    "cognitive": {
+      "enabled": true,
+      "three_tier_enabled": false,
+
+      "worker_session_id": "lam-worker",
+      "workspace_root": ".",
+      "use_gbnf_grammar": true,
+      "allow_workspace_write_auto": false,
+      "default_max_steps": 10,
+      "default_reply_max_defer_ms": 25000,
+      "allow_deferred_reply": true,
+      "allow_silence": true,
+      "tier1_intent_confidence_min": 0.42,
+      "memory_persist_medium_threshold": 0.5,
+      "memory_persist_high_threshold": 0.75
     }
   }
 }

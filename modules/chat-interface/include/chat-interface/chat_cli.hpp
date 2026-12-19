@@ -44,7 +44,15 @@ public:
 
     std::shared_ptr<StatsWidget> stats_widget() const { return stats_widget_; }
     std::shared_ptr<ChatWidget>  chat_widget()  const { return chat_widget_; }
+    std::shared_ptr<ChatWidget>  tier2_widget() const { return tier2_widget_; }
+    std::shared_ptr<ChatWidget>  tier3_widget() const { return tier3_widget_; }
     std::shared_ptr<InputWidget> input_widget() const { return input_widget_; }
+
+    void add_cognitive_message(const std::string& tier, const std::string& role,
+                               const std::string& content);
+    void set_cognitive_context(const std::string& tier, const std::string& system_prompt,
+                               const std::string& memory, const std::string& input,
+                               const std::string& output);
 
     // Sisipkan blok konteks (rag / memory / tool / doc) tepat sebelum jawaban asisten
     void add_pending_context(const std::string& role, const std::string& content);
@@ -65,9 +73,12 @@ private:
     bool           quit_requested_ = false;
     bool           input_locked_   = false;
     std::string    input_lock_reason_;
+    std::string    focused_panel_ = "chat";
 
     std::shared_ptr<StatsWidget> stats_widget_;
     std::shared_ptr<ChatWidget>  chat_widget_;
+    std::shared_ptr<ChatWidget>  tier2_widget_;
+    std::shared_ptr<ChatWidget>  tier3_widget_;
     std::shared_ptr<InputWidget> input_widget_;
 
     std::unique_ptr<NcursesGuard>         ncurses_;

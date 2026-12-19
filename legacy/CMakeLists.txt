@@ -42,10 +42,10 @@ endif()
 # =============================================================================
 add_subdirectory(modules/llama-runtime)
 
-# Modul yang tetap aktif di root baru, dipakai oleh executable legacy.
-add_subdirectory(${LLAMA_SEED_ROOT_DIR}/modules/rag-store
+# Dependensi executable lama. Chat interface tetap tersedia di root.
+add_subdirectory(${LLAMA_SEED_ROOT_DIR}/legacy/modules/rag-store
                  ${CMAKE_BINARY_DIR}/rag-store)
-add_subdirectory(${LLAMA_SEED_ROOT_DIR}/modules/runtime-engine
+add_subdirectory(${LLAMA_SEED_ROOT_DIR}/legacy/modules/runtime-engine
                  ${CMAKE_BINARY_DIR}/runtime-engine)
 add_subdirectory(${LLAMA_SEED_ROOT_DIR}/modules/chat-interface
                  ${CMAKE_BINARY_DIR}/chat-interface)
@@ -150,7 +150,7 @@ if(LLAMA_SEED_BUILD_TESTS)
         )
         target_include_directories(intent-aware-injector-tests PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/include
-            ${LLAMA_SEED_ROOT_DIR}/modules/rag-store/include
+            ${LLAMA_SEED_ROOT_DIR}/legacy/modules/rag-store/include
             ${CMAKE_CURRENT_SOURCE_DIR}/modules/llama-runtime/include
             ${LLAMA_SEED_ROOT_DIR}/third-party/llama.cpp/include
             ${LLAMA_SEED_ROOT_DIR}/third-party/llama.cpp/common

@@ -1,0 +1,7 @@
+add_library(consilium-coordinator STATIC src/consilium_coordinator.cpp include/consilium/coordinator/consilium_coordinator.hpp)
+add_library(Simulacrum::Consilium::Coordinator ALIAS consilium-coordinator)
+target_include_directories(consilium-coordinator PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+target_link_libraries(consilium-coordinator PUBLIC Simulacrum::Consilium::Intentio Simulacrum::Consilium::Voluntas)
+target_compile_features(consilium-coordinator PUBLIC cxx_std_17)
+set_target_properties(consilium-coordinator PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+target_compile_options(consilium-coordinator PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic;-Werror;-Wno-unused-parameter>)

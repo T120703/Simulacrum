@@ -34,7 +34,7 @@ find_package(Threads REQUIRED)
 find_package(ALSA QUIET)
 
 # Sherpa-ONNX (opsional — jika belum ada, modul tetap build dengan MockSynthesizer)
-option(TTS_EXPRESSIVE_ENABLE_SHERPA "Enable sherpa-onnx VITS backend" ON)
+option(TTS_EXPRESSIVE_ENABLE_SHERPA "Enable sherpa-onnx VITS backend" OFF)
 set(SHERPA_ONNX_ROOT "" CACHE PATH "Path ke prebuilt sherpa-onnx (berisi include/ dan lib/)")
 
 set(TTS_SHERPA_LIBS "")

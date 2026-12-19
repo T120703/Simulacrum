@@ -11,13 +11,18 @@ namespace simulacrum::ui {
 ChatCLI::ChatCLI(const AppInfo& info, InputProcessor processor, CommandHandler cmd_handler)
     : cmd_handler_(std::move(cmd_handler)) {
     ncurses_     = std::make_unique<NcursesGuard>();
-    windows_     = std::make_unique<WindowManager>(presets::classic_chat());
+    windows_     = std::make_unique<WindowManager>(presets::cognitive_chat());
     cached_rows_ = LINES;
     cached_cols_ = COLS;
 
     stats_widget_ = std::make_shared<StatsWidget>("stats");
     chat_widget_  = std::make_shared<ChatWidget>("chat");
+    tier2_widget_ = std::make_shared<ChatWidget>("tier2");
+    tier3_widget_ = std::make_shared<ChatWidget>("tier3");
     input_widget_ = std::make_shared<InputWidget>("input");
+
+    tier2_widget_->add_message("system", "Menunggu aktivitas Tier 2");
+    tier3_widget_->add_message("system", "Menunggu aktivitas Tier 3");
 
     chat_widget_->set_show_thinking(!state_.strip_thinking);
 
@@ -29,7 +34,9 @@ ChatCLI::ChatCLI(const AppInfo& info, InputProcessor processor, CommandHandler c
 
     input_widget_->set_key_callback([this](int key, bool is_key_code) -> bool {
         if (is_key_code && handle_scroll_key(key)) {
-            chat_widget_->render();
+            if (focused_panel_ == "tier2") tier2_widget_->render();
+            else if (focused_panel_ == "tier3") tier3_widget_->render();
+            else chat_widget_->render();
             return true;
         }
         return false;
@@ -68,20 +75,54 @@ void ChatCLI::mount_widgets() {
     if (WINDOW* chat_pad = windows_->chat_pad()) {
         chat_widget_->mount(chat_pad, windows_->get_rect("chat"));
     }
+    if (WINDOW* tier2_win = windows_->get_window("tier2")) {
+        tier2_widget_->mount(tier2_win, windows_->get_rect("tier2"));
+    }
+    if (WINDOW* tier3_win = windows_->get_window("tier3")) {
+        tier3_widget_->mount(tier3_win, windows_->get_rect("tier3"));
+    }
     if (WINDOW* input_win = windows_->input_win()) {
         input_widget_->mount(input_win, windows_->get_rect("input"));
     }
 }
 
 bool ChatCLI::handle_scroll_key(int key) {
-    const int page = std::max(1, windows_->chat_height() - 1);
+    if (key == KEY_F(1)) {
+        focused_panel_ = "chat";
+        tier2_widget_->set_focused(false);
+        tier3_widget_->set_focused(false);
+        tier2_widget_->render();
+        tier3_widget_->render();
+        return true;
+    }
+    if (key == KEY_F(2)) {
+        focused_panel_ = "tier2";
+        tier2_widget_->set_focused(true);
+        tier3_widget_->set_focused(false);
+        tier2_widget_->render();
+        tier3_widget_->render();
+        return true;
+    }
+    if (key == KEY_F(3)) {
+        focused_panel_ = "tier3";
+        tier2_widget_->set_focused(false);
+        tier3_widget_->set_focused(true);
+        tier2_widget_->render();
+        tier3_widget_->render();
+        return true;
+    }
+
+    auto widget = focused_panel_ == "tier2" ? tier2_widget_
+                : focused_panel_ == "tier3" ? tier3_widget_ : chat_widget_;
+    const int page = std::max(1, (focused_panel_ == "chat" ? windows_->chat_height() :
+                                  windows_->get_rect(focused_panel_).height) - 2);
     switch (key) {
-        case KEY_PPAGE: chat_widget_->scroll_up(page);     return true;
-        case KEY_NPAGE: chat_widget_->scroll_down(page);   return true;
-        case KEY_UP:    chat_widget_->scroll_up(1);        return true;
-        case KEY_DOWN:  chat_widget_->scroll_down(1);      return true;
-        case KEY_HOME:  chat_widget_->scroll_to_top();     return true;
-        case KEY_END:   chat_widget_->scroll_to_bottom();  return true;
+        case KEY_PPAGE: widget->scroll_up(page);     return true;
+        case KEY_NPAGE: widget->scroll_down(page);   return true;
+        case KEY_UP:    widget->scroll_up(1);        return true;
+        case KEY_DOWN:  widget->scroll_down(1);      return true;
+        case KEY_HOME:  widget->scroll_to_top();     return true;
+        case KEY_END:   widget->scroll_to_bottom();  return true;
         default:        return false;
     }
 }
@@ -94,6 +135,8 @@ void ChatCLI::on_resize() {
     mount_widgets();
     stats_widget_->render();
     chat_widget_->render();
+    tier2_widget_->render();
+    tier3_widget_->render();
     input_widget_->render();
 }
 
@@ -172,6 +215,8 @@ void ChatCLI::on_streaming_update() {
     }
 
     chat_widget_->render();
+    tier2_widget_->render();
+    tier3_widget_->render();
 }
 
 void ChatCLI::on_log_update() {
@@ -198,7 +243,8 @@ void ChatCLI::handle_command(const std::string& cmd) {
         state_.error_message.clear();
         add_message("system",
             "Perintah: /quit (keluar), /clear (bersihkan riwayat), /help (bantuan)\n"
-            "Scroll: ↑↓ (1 baris), PgUp/PgDn (1 halaman), Home/End (atas/bawah)\n"
+            "Scroll chat utama: ↑↓, PgUp/PgDn, Home/End.\n"
+            "Panel kognitif: F1=chat, F2=Tier 2, F3=Tier 3; gunakan ↑↓, PgUp/PgDn, Home/End untuk scroll panel aktif.\n"
             "Saat generate: Ctrl-C / ESC untuk membatalkan, scroll & resize tetap aktif.");
         return;
     }
@@ -295,11 +341,13 @@ void ChatCLI::set_input_locked(bool locked, const std::string& reason) {
 
 void ChatCLI::run(const std::string& auto_prompt, std::function<void()> after_first_render) {
     const int stats_h = std::max(1, static_cast<int>(stats_widget_->slot_count()));
-    windows_->set_layout(presets::classic_chat(stats_h));
+    windows_->set_layout(presets::cognitive_chat(stats_h));
     mount_widgets();
 
     stats_widget_->render();
     chat_widget_->render();
+    tier2_widget_->render();
+    tier3_widget_->render();
     if (input_locked_) {
         input_widget_->set_disabled_text(input_lock_reason_);
         input_widget_->set_state(InputState::Disabled);
@@ -372,6 +420,27 @@ void ChatCLI::run(const std::string& auto_prompt, std::function<void()> after_fi
     gen_->wait_if_running();
 }
 
+void ChatCLI::add_cognitive_message(const std::string& tier, const std::string& role,
+                                    const std::string& content) {
+    auto widget = tier == "tier2" ? tier2_widget_ : tier == "tier3" ? tier3_widget_ : nullptr;
+    if (!widget || content.empty()) return;
+    widget->add_message(role, content);
+    widget->render();
+}
+
+void ChatCLI::set_cognitive_context(const std::string& tier, const std::string& system_prompt,
+                                    const std::string& memory, const std::string& input,
+                                    const std::string& output) {
+    auto widget = tier == "tier2" ? tier2_widget_ : tier == "tier3" ? tier3_widget_ : nullptr;
+    if (!widget) return;
+    widget->clear();
+    if (!system_prompt.empty()) widget->add_message("system_prompt", system_prompt);
+    widget->add_message("memory", memory.empty() ? "(tidak ada blok memori eksplisit)" : memory);
+    widget->add_message("input", input.empty() ? "(kosong)" : input);
+    widget->add_message("output", output.empty() ? "(menunggu hasil inferensi)" : output);
+    widget->render();
+}
+
 void ChatCLI::add_pending_context(const std::string& role, const std::string& content) {
     if (!content.empty()) {
         state_.pending_context_blocks.push_back({role, content});
@@ -382,6 +451,8 @@ void ChatCLI::add_message(const std::string& role, const std::string& content) {
     state_.messages.push_back({role, content});
     chat_widget_->add_message(role, content);
     chat_widget_->render();
+    tier2_widget_->render();
+    tier3_widget_->render();
 }
 
 void ChatCLI::set_last_stats(const InferenceStats& stats) {
@@ -395,6 +466,8 @@ void ChatCLI::show_error(const std::string& message) {
     state_.error_message = message;
     chat_widget_->add_message("error", message, color::ERROR, A_BOLD);
     chat_widget_->render();
+    tier2_widget_->render();
+    tier3_widget_->render();
 }
 
 void ChatCLI::add_system_log(const std::string& log_line) {

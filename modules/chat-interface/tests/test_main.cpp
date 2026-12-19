@@ -66,6 +66,20 @@ void test_layout_tree_and_classic_preset() {
     hbox->layout({0, 0, 10, 40});
     require(hbox->find("l")->rect().width == 10, "hbox ratio 25%");
     require(hbox->find("r")->rect().width == 30, "hbox flex sisa");
+
+    auto cognitive = presets::cognitive_chat();
+    cognitive->layout({0, 0, 24, 100});
+    const auto* tier1 = cognitive->find("chat");
+    const auto* tier2 = cognitive->find("tier2");
+    const auto* tier3 = cognitive->find("tier3");
+    const auto* input_cognitive = cognitive->find("input");
+    require(tier1 && tier2 && tier3 && input_cognitive, "tiga panel kognitif dan input ditemukan");
+    require(tier1->rect().x == 0 && tier1->rect().width == 50, "Tier 1 memakai 50% lebar area chat");
+    require(tier2->rect().x == 50 && tier2->rect().y == 0 && tier2->rect().width == 50 && tier2->rect().height == 10,
+            "Tier 2 occupies upper half of right panel");
+    require(tier3->rect().x == 50 && tier3->rect().y == 10 && tier3->rect().width == 50 && tier3->rect().height == 10,
+            "Tier 3 occupies lower half of right panel");
+    require(input->rect().y == 23 && input->rect().height == 1, "input tetap di bagian bawah");
 }
 
 void test_stats_formatter_alignment() {

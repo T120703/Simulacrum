@@ -1,0 +1,53 @@
+{
+  "version": 5,
+  "phase_0_preprocess": {
+    "clause_split": { "enabled": false },
+    "multi_question": { "enabled": false }
+  },
+  "phase_1_classify": {
+    "defaults": { "threshold": 0.38, "top_k": 3 },
+    "calibration": {
+      "centering": true,
+      "background_examples": [
+        "obrolan santai tanpa perlu alat atau file",
+        "terima kasih banyak atas bantuannya",
+        "jawab langsung pertanyaan percakapan biasa"
+      ]
+    },
+    "intents": [
+      { "key": "tool.fs_read", "role": "tool", "examples": ["baca isi file", "lihat isi berkas config atau kode", "periksa baris di dalam file", "read file contents"], "negative_examples": ["tulis atau ubah file baru", "daftar folder direktori"] },
+      { "key": "tool.fs_list", "role": "tool", "examples": ["lihat daftar file di folder", "cek isi direktori workspace", "list files in directory"] },
+      { "key": "tool.fs_grep", "role": "tool", "examples": ["cari teks atau simbol di repo", "grep fungsi atau variabel di kode", "search pattern across workspace files"] },
+      { "key": "tool.fs_write", "role": "tool", "threshold": 0.45, "examples": ["tulis file baru ke workspace", "simpan perubahan ke berkas", "edit atau buat file kode"] },
+      { "key": "tool.memory_recall", "role": "tool", "examples": ["cari di memori jangka panjang", "ingat kembali keputusan atau fakta sebelumnya", "recall memory about topic"] },
+      { "key": "tool.memory_note", "role": "tool", "threshold": 0.45, "examples": ["catat observasi penting ke memori", "simpan catatan fakta baru ke memory", "save observation note to memory"] },
+      { "key": "route.reasoning", "role": "route", "examples": ["butuh analisis dan penalaran mendalam", "bandingkan dan simpulkan dengan memori proyek", "pikirkan secara mendalam sebelum menjawab"] },
+      { "key": "route.plan", "role": "route", "examples": ["buat rencana kerja multi-langkah", "pecah tugas kompleks menjadi beberapa sub-tugas", "susun rencana investigasi dan verifikasi"] }
+    ]
+  },
+  "phase_3_triggers": {
+    "gates": [
+      { "target": "tool.fs_read", "match": "all", "conditions": [{ "source": "state", "key": "has_workspace", "op": "ne", "value": "false" }] },
+      { "target": "tool.fs_list", "match": "all", "conditions": [{ "source": "state", "key": "has_workspace", "op": "ne", "value": "false" }] },
+      { "target": "tool.fs_grep", "match": "all", "conditions": [{ "source": "state", "key": "has_workspace", "op": "ne", "value": "false" }] },
+      { "target": "tool.fs_write", "match": "all", "conditions": [{ "source": "state", "key": "has_workspace", "op": "ne", "value": "false" }] },
+      { "target": "tool.memory_recall", "match": "all", "conditions": [{ "source": "state", "key": "memory_enabled", "op": "ne", "value": "false" }] },
+      { "target": "tool.memory_note", "match": "all", "conditions": [{ "source": "state", "key": "memory_enabled", "op": "ne", "value": "false" }] },
+      { "target": "route.reasoning", "match": "all", "conditions": [{ "source": "state", "key": "origin_tier", "op": "ne", "value": "tier2" }] },
+      { "target": "route.plan", "match": "all", "conditions": [{ "source": "state", "key": "origin_tier", "op": "ne", "value": "tier2" }] }
+    ]
+  },
+  "phase_4_enrich": {
+    "emit_diagnostics": true,
+    "by_intent": {
+      "tool.fs_read": { "dispatch.tier": "3", "tool.name": "fs_read", "tool.arg_mode": "path_range", "return.default": "tier1" },
+      "tool.fs_list": { "dispatch.tier": "3", "tool.name": "fs_list", "tool.arg_mode": "dir_path", "return.default": "tier1" },
+      "tool.fs_grep": { "dispatch.tier": "3", "tool.name": "fs_grep", "tool.arg_mode": "pattern", "return.default": "tier1" },
+      "tool.fs_write": { "dispatch.tier": "3", "tool.name": "fs_write", "tool.arg_mode": "write_file", "return.default": "tier1" },
+      "tool.memory_recall": { "dispatch.tier": "3", "tool.name": "memory_recall", "tool.arg_mode": "query", "return.default": "tier1" },
+      "tool.memory_note": { "dispatch.tier": "3", "tool.name": "memory_note", "tool.arg_mode": "topic_note", "return.default": "tier1" },
+      "route.reasoning": { "dispatch.tier": "2", "reasoning.mode": "analyze", "return.default": "tier1" },
+      "route.plan": { "dispatch.tier": "2", "reasoning.mode": "plan", "return.default": "tier1" }
+    }
+  }
+}

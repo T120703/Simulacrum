@@ -20,3 +20,7 @@ vits-piper-id_ID-news_tts-medium/
 /data/lam/memory/**/*.sqlite*
 /data/lam/memory/search_index/
 /data/lam/memory/intent_tool_proto.bin
+
+# Archived SQLite databases and journals are local runtime data.
+/legacy/data/lam/memory/**/*.sqlite*
+/legacy/data/lam/memory/intent_tool_proto.bin

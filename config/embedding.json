@@ -3,7 +3,7 @@
     "path": "/media/edelweiss/nvme/Documents/llm/embeddinggemma-2-Q8_0/embeddinggemma-2-Q8_0.gguf",
     "n_ctx": 2048,
     "n_batch": 512,
-    "n_threads": "auto"
+    "n_threads": "2"
   },
   "embedding": {
     "pooling": "auto",

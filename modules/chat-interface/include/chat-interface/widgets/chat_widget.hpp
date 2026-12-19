@@ -46,7 +46,10 @@ public:
     }
 
     void refresh() override {
-        if (win_ && rect_.valid()) {
+        if (!win_ || !rect_.valid()) return;
+        if (name_ == "tier2" || name_ == "tier3") {
+            wrefresh(win_);
+        } else {
             prefresh(win_, scroll_pos_, 0,
                      rect_.y, rect_.x,
                      rect_.y + rect_.height - 1,
@@ -56,6 +59,7 @@ public:
 
     void set_show_thinking(bool show) { show_thinking_ = show; }
     bool show_thinking() const { return show_thinking_; }
+    void set_focused(bool focused) { focused_ = focused; }
 
     void add_message(const std::string& role,
                      const std::string& content,
@@ -189,6 +193,10 @@ public:
 private:
     void render_chat() {
         if (!win_ || !rect_.valid()) return;
+        if (name_ == "tier2" || name_ == "tier3") {
+            render_context_panel();
+            return;
+        }
         werase(win_);
         wmove(win_, 0, 0);
 
@@ -215,6 +223,52 @@ private:
         refresh();
     }
 
+    void render_context_panel() {
+        if (rect_.width < 3 || rect_.height < 3) return;
+        werase(win_);
+        box(win_, 0, 0);
+        const std::string title = name_ == "tier2"
+            ? (focused_ ? " Tier 2 * " : " Tier 2 ")
+            : (focused_ ? " Tier 3 * " : " Tier 3 ");
+        mvwaddstr(win_, 0, 2, title.c_str());
+
+        const int body_width = std::max(1, rect_.width - 2);
+        struct Row { std::string text; int color; int attr; };
+        std::vector<Row> rows;
+        for (const auto& msg : messages_) {
+            std::string label;
+            int pair = color::SYSTEM;
+            int attr = A_DIM;
+            if (msg.role == "system_prompt") { label = "[SYSTEM PROMPT] "; attr = A_BOLD; }
+            else if (msg.role == "memory") { label = "[MEMORY] "; }
+            else if (msg.role == "input") { label = "[INPUT] "; pair = color::USER; attr = A_BOLD; }
+            else if (msg.role == "output") { label = "[OUTPUT] "; pair = color::ASSISTANT; attr = A_BOLD; }
+            else { label = "[" + msg.role + "] "; }
+
+            const int label_width = text::utf8_display_width(label);
+            const auto wrapped = text::wrap_text(msg.content, std::max(1, body_width - label_width));
+            if (wrapped.empty()) rows.push_back({label, pair, attr});
+            else {
+                rows.push_back({label + wrapped.front(), pair, attr});
+                for (size_t i = 1; i < wrapped.size(); ++i)
+                    rows.push_back({std::string(static_cast<size_t>(label_width), ' ') + wrapped[i], pair, attr});
+            }
+        }
+
+        content_lines_ = static_cast<int>(rows.size());
+        const int viewport = rect_.height - 2;
+        const int max_s = std::max(0, content_lines_ - viewport);
+        if (auto_scroll_) scroll_pos_ = max_s;
+        else scroll_pos_ = std::min(scroll_pos_, max_s);
+        for (int i = 0; i < viewport && scroll_pos_ + i < content_lines_; ++i) {
+            const auto& row = rows[static_cast<size_t>(scroll_pos_ + i)];
+            if (has_colors()) wattron(win_, COLOR_PAIR(row.color) | row.attr);
+            mvwaddnstr(win_, i + 1, 1, row.text.c_str(), body_width);
+            if (has_colors()) wattroff(win_, COLOR_PAIR(row.color) | row.attr);
+        }
+        wrefresh(win_);
+    }
+
     void render_message(const ChatWidgetMessage& msg, int width, int& line_y, int max_y) {
         std::string prefix;
         int default_color = color::SYSTEM;
@@ -238,7 +292,23 @@ private:
             prefix        = "[think] ";
             default_color = color::SYSTEM;
             default_attr  = A_DIM;
-        } else if (msg.role == "rag" || msg.role == "memory" || msg.role == "tool") {
+        } else if (msg.role == "system_prompt") {
+            prefix = "[SYSTEM PROMPT] ";
+            default_color = color::SYSTEM;
+            default_attr = A_BOLD;
+        } else if (msg.role == "memory") {
+            prefix = "[MEMORY] ";
+            default_color = color::SYSTEM;
+            default_attr = A_DIM;
+        } else if (msg.role == "input") {
+            prefix = "[INPUT] ";
+            default_color = color::USER;
+            default_attr = A_BOLD;
+        } else if (msg.role == "output") {
+            prefix = "[OUTPUT] ";
+            default_color = color::ASSISTANT;
+            default_attr = A_BOLD;
+        } else if (msg.role == "rag" || msg.role == "tool") {
             prefix        = "[" + msg.role + "] ";
             default_color = color::SYSTEM;
             default_attr  = A_DIM;
@@ -310,7 +380,9 @@ private:
 
     int max_scroll() const {
         if (!rect_.valid()) return 0;
-        const int max_s = content_lines_ - rect_.height;
+        const int viewport = (name_ == "tier2" || name_ == "tier3")
+            ? std::max(1, rect_.height - 2) : rect_.height;
+        const int max_s = content_lines_ - viewport;
         return max_s > 0 ? max_s : 0;
     }
 
@@ -321,6 +393,7 @@ private:
     bool                           auto_scroll_      = true;
     bool                           streaming_active_ = false;
     bool                           show_thinking_    = false;
+    bool                           focused_          = false;
     std::chrono::steady_clock::time_point streaming_start_;
 };
 

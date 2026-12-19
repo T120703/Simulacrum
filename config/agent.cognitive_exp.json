@@ -1,0 +1,71 @@
+{
+  "agent": {
+    "paths": {
+      "runtime": "config/runtime.cognitive_exp.json",
+      "llm_chat": "config/llm.json",
+      "llm_writer": "config/llm.json",
+      "embedding": "config/embedding.machina.json",
+      "intent": "config/intents.lam.v5.json",
+      "tool_intent": "config/intents.tool.v5.json",
+      "memory": "config/memory.json",
+      "memory_activation": "config/memory_activation.json"
+    },
+    "chat_session_id": "lam-chat",
+    "writer_session_id": "lam-writer",
+    "strip_thinking": true,
+    "strict_memory_grounding": true,
+    "persona": {
+      "enabled": false,
+      "startup_greeting": false
+    },
+    "tiers": {
+      "chat": {
+        "llm_config": "config/llm.json",
+        "session_id": "lam-chat",
+        "thinking_mode": "disabled",
+        "max_tokens": 512,
+        "pin_in_memory": true,
+        "eviction_priority": 0
+      },
+      "reasoning": {
+        "llm_config": "config/llm.json",
+        "session_id": "lam-reasoning",
+        "thinking_mode": "disabled",
+        "max_tokens": 768,
+        "pin_in_memory": false,
+        "eviction_priority": 1
+      },
+      "worker": {
+        "llm_config": "config/llm.json",
+        "session_id": "lam-worker",
+        "thinking_mode": "disabled",
+        "max_tokens": 256,
+        "pin_in_memory": false,
+        "eviction_priority": 2
+      }
+    },
+    "cognitive": {
+      "enabled": true,
+      "three_tier_enabled": true,
+      "worker_session_id": "lam-worker",
+      "workspace_root": ".",
+      "use_gbnf_grammar": true,
+      "allow_workspace_write_auto": false,
+      "default_max_steps": 8,
+      "default_reply_max_defer_ms": 25000,
+      "allow_deferred_reply": true,
+      "allow_silence": true
+    },
+    "debug": {
+      "enabled": true,
+      "log_file": "logs/agent_cognitive_exp.log",
+      "split_long_logs": true,
+      "artifact_dir": "logs/artifacts/cognitive_exp",
+      "graph_db": "logs/trace_graph.cognitive_exp.sqlite",
+      "log_full_prompt": true,
+      "log_llm_reasoning": true,
+      "log_consolidation_raw": true,
+      "ring_buffer_size": 100
+    }
+  }
+}

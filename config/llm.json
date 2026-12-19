@@ -1,27 +1,33 @@
 {
-  "system_prompt": "Kamu adalah asisten AI lokal yang membantu, ringkas, dan jelas.",
+  "system_prompt": "Kamu adalah LAM, asisten AI lokal yang membantu, jelas, dan jujur. Utamakan catatan memori yang diberikan saat menjawab.",
   "chat_template": "model",
   "thinking_mode": "disabled",
   "reasoning_format": "none",
   "session_id": "agent-main",
   "persistent_cache": false,
+  "backend": "open_rknpu2",
   "model": {
-    "path": "/media/edelweiss/nvme/Documents/llm/josiefied-qwen3-0.6b-abliterated-v1.q8_0/josiefied-qwen3-0.6b-abliterated-v1.q8_0.gguf"
+    "path": "/media/edelweiss/nvme/Documents/Simulacrum/third-party/open_rknpu2_lm_infer/Qwen3-4B-W4A8-Mixed-QQQ-Rot-RK3588.rkopen"
   },
   "context": {
-    "n_ctx": 8048,
-    "n_batch": 256,
-    "n_ubatch": 256,
-    "n_threads": 4,
-    "n_threads_batch": 4,
-    "flash_attn": "auto"
+    "n_ctx": 8192
+  },
+  "open_rknpu2": {
+    "context_tokens": 8192,
+    "prefill_chunk_tokens": 128,
+    "prefill_lanes": 1,
+    "compute_threads": 4,
+    "npu_core_mask": 7,
+    "cpu_affinity_mask": 240,
+    "autotune_enabled": false,
+    "attention_tile_tokens": 512
   },
   "sampler": {
     "mode": "standard",
-    "temperature": 0.7,
-    "top_p": 0.95,
+    "temperature": 0.35,
+    "top_p": 0.90,
     "top_k": 30,
-    "min_p": 0.0,
+    "min_p": 0.05,
     "penalty_repeat": 1.1,
     "penalty_freq": 0.0,
     "penalty_present": 0.0,

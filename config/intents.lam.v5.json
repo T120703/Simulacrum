@@ -84,7 +84,7 @@
     "by_intent": {
       "task.delegate": {"cognitive.spawn_goal": "true"},
       "task.plan": {"cognitive.spawn_goal": "true", "cognitive.needs_plan": "true"},
-      "chat.chitchat":        { "memory.suppress": "true" },
+
       "mem.remember":         { "memory.remember": "true" },
       "mem.expand.episode":   { "memory.expand.episode": "true" },
       "mem.expand.document":  { "memory.expand.document": "true" },

@@ -1,6 +1,11 @@
 {
   "memory": {
     "storage_dir": "data/lam/memory",
+    "sector_namespaces": {
+      "general": "intentio",
+      "conversation": "intentio",
+      "tools": "intentio"
+    },
     "template_paths": [],
     "fingerprint_policy": "reject",
     "search_index": {

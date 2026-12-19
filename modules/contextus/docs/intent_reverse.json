@@ -1,0 +1,258 @@
+[
+  {
+    "case": 25,
+    "expected": "give_code",
+    "followup": "waktu rapat",
+    "input": "Kode proyek Kenari yang baru adalah GARUDA81.",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Proyek tersebut berada pada kode GARUDA81. Apakah Anda ingin mengajukan informasi lebih lanjut tentang waktu rapat terbaru?",
+    "output_prediction": "ask_code",
+    "output_label": "ask_time",
+    "group": "reverse"
+  },
+  {
+    "case": 26,
+    "expected": "give_time",
+    "followup": "tempat rapat",
+    "input": "Rapat Anggrek diundur ke Jumat pukul 15.30.",
+    "input_prediction": "give_time",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Rapat Anggrek hari ini pukul 14.00 di ruang Hijau.",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "group": "reverse"
+  },
+  {
+    "case": 27,
+    "expected": "give_place",
+    "followup": "ketua proyek",
+    "input": "Pertemuan Kenari sekarang di ruang Merah.",
+    "input_prediction": "give_place",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Berikut adalah penjelasan tentang keputusan proyek yang telah diperkenalkan:\n\n- **Proyek:** Proyek Kenari  \n- **Kode Proyek:** ZEBRA742  \n- **Pengurus:** Sari  \n- **Hari:** Hari ini  \n- **Pukul:** 09.00  \n- **Rumah:** Merah  \n- **Status:** Proyek telah diperkenalkan\n\nJika Anda ingin mengambil informasi lebih lanjut tentang proyek tersebut, silakan beri tahu atau beri penyelesaian lebih lanjut.",
+    "output_prediction": "ask_code",
+    "output_label": "other",
+    "group": "reverse"
+  },
+  {
+    "case": 28,
+    "expected": "give_lead",
+    "followup": "kode proyek",
+    "input": "Mulai hari ini Anggrek dipimpin oleh Rani.",
+    "input_prediction": "give_time",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Berikut adalah penjelasan tentang kode proyek yang Anda membantu:\n\n- **Proyek Anda:** Anggrek  \n- **Kode Proyek:** DELTA903  \n- **Pengurus:** Deni  \n- **Hari Pukul:** Hari Kamis pukul 14.00  \n- **Rumah:** Hijau  \n- **Pengaruh:** Rani membantu pada hari ini\n\nJika Anda ingin menguji kode proyek secara detaljit atau membantu dengan mengajukan kata-kata tertentu, silakan beri beri pilihan lebih lanjut. Anda juga dapat beri mengajukan kode yang Anda menggunakan untuk mengelakkan penyalahgunaan.\n\nJadi, Anda boleh mengundikurnya:  \n\"Proyek Anda adalah Anggrek, kodenya DELTA903, dengan penghilangan oleh Deni. Proyek in",
+    "output_prediction": "ask_code",
+    "output_label": "give_code",
+    "group": "reverse"
+  },
+  {
+    "case": 29,
+    "expected": "give_code",
+    "followup": "tempat rapat",
+    "input": "Aku baru dapat ID proyek Anggrek, yaitu NUSA506.",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Aku tahu, apa ada keputusan yang ingin diperhatirkan? Anda ingin membaca atau berbagi informasi tentang proyek Anggrek atau tempat rapat terbaru?",
+    "output_prediction": "ask_code",
+    "output_label": "ask_place",
+    "group": "reverse"
+  },
+  {
+    "case": 30,
+    "expected": "give_time",
+    "followup": "ketua proyek",
+    "input": "Tim Kenari akan berkumpul Selasa jam delapan pagi.",
+    "input_prediction": "give_time",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Tentu, saya anda asisten proyek. Kami boleh membantu pengguna memberi pembaruan tentang ketua proyek terbaru dalam bahasa Indonesia. Apakah Anda ingin membantu dengan contoh atau informasi tambah?",
+    "output_prediction": "ask_code",
+    "output_label": "other",
+    "group": "reverse"
+  },
+  {
+    "case": 31,
+    "expected": "give_place",
+    "followup": "kode proyek",
+    "input": "Lokasi rapat Anggrek pindah ke aula utama.",
+    "input_prediction": "give_place",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Berikut adalah penjelasan tentang kode proyek yang Anda membantu:\n\n- **Proyek Anda:** Proyek Anggrek  \n- **Kode Proyek:** Terbaru (terletak dalam bahasa Indonesia)  \n- **Penjelasan:** Anda memberi pembaruan dan tanyakan kembali kepada pengguna tentang kode proyek terbaru.  \n- **Hari dan Pukul:** Hari Kamis pukul 14.00  \n- **Rangkaian Perjalanan:** Lokasi rapat Anda pindah ke aula utama.\n\nJika Anda ingin menguji atau mendeskripsi kode proyek lebih lanjut, silakan beri beri penjelasan lebih detail tentang kode atau konteks proyek Anda.",
+    "output_prediction": "ask_code",
+    "output_label": "other",
+    "group": "reverse"
+  },
+  {
+    "case": 32,
+    "expected": "give_lead",
+    "followup": "waktu rapat",
+    "input": "Fajar menggantikan Sari sebagai ketua proyek Kenari.",
+    "input_prediction": "ask_lead",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Berikut adalah keputusan yang telah dilakukan:\n\n**Proyek Kenari:** ZEBRA742  \n**Pengguna:** [Nama pengguna]  \n**Penggunaan:** [Penjelasan tentang penggunaan proyek]  \n**Rapat:** Senin pukul 09.00 di ruang Biru  \n**Pengguna:** [Nama pengguna]  \n**Penggunaan:** [Penjelasan tentang apa yang berlaku dalam apa-apa waktu]\n\nJangan lupa janganlah membuatkan penjelasan lebih lanjut jika Anda ingin.",
+    "output_prediction": "give_lead",
+    "output_label": "other",
+    "group": "reverse"
+  },
+  {
+    "case": 33,
+    "expected": "give_code",
+    "followup": "waktu rapat",
+    "guided": true,
+    "input": "Kode proyek Kenari yang baru adalah GARUDA81.",
+    "input_prediction": "ask_code",
+    "output": "Proyek Mawar dengan kode GARUDA81 adalah proyek yang berisi detalilat dan tujuan untuk mengelakkan masalah atau memperkuat kesejahteraan. Kode ini mungkin memiliki detalilat spesifik yang tidak diperbaiki, seperti:\n\n- **Tujuan proyek:** Mengurangi masalah atau meningkatkan efisiensi.\n- **Metode:** Menggunakan teknik atau strategi yang terbaik untuk mengatasi masalah.\n- **Tanggap:** Kesempatan atau keputusan yang diperoleh daripada pengguna.\n\nJika Anda ingin, silakan menguji detail tambahan atau konteks yang lebih lanjut tentang proyek ini. Apakah Anda ingin mengajukan informasi lebih lanjut tentang GARUDA81?",
+    "output_prediction": "ask_code",
+    "output_label": "give_code",
+    "group": "guided"
+  },
+  {
+    "case": 34,
+    "expected": "give_time",
+    "followup": "tempat rapat",
+    "guided": true,
+    "input": "Rapat Anggrek diundur ke Jumat pukul 15.30.",
+    "input_prediction": "give_time",
+    "output": "Anggrek diundur diundur ke Jumat pukul 15.30. Tentu, jangan lupa! Jika Anda ingin maklum lebih lanjut tentang proyek atau tindakan tersebut, silakan beri beri penjelasan lebih lanjut.",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "group": "guided"
+  },
+  {
+    "case": 35,
+    "expected": "give_place",
+    "followup": "ketua proyek",
+    "guided": true,
+    "input": "Pertemuan Kenari sekarang di ruang Merah.",
+    "input_prediction": "give_place",
+    "output": "Proyek Mawar diadakan di ruang Merah. Tentu, saya akan membantu Anda dengan detail lebih lanjut tentang penggunaan proyek ini!",
+    "output_prediction": "ask_code",
+    "output_label": "give_place",
+    "group": "guided"
+  },
+  {
+    "case": 36,
+    "expected": "give_lead",
+    "followup": "kode proyek",
+    "guided": true,
+    "input": "Mulai hari ini Anggrek dipimpin oleh Rani.",
+    "input_prediction": "give_time",
+    "output": "Proyek Mawar adalah proyek yang berperan penting untuk meningkatkan efektivitas penggunaan teknologi di kota. Kode proyek ini adalah: **MWAR-2023**. \n\nJika Anda ingin lebih detail tentang proyek, silakan beri penjelasan tentang konsep dan tujuan proyek ini.",
+    "output_prediction": "ask_code",
+    "output_label": "give_code",
+    "group": "guided"
+  },
+  {
+    "case": 37,
+    "expected": "give_code",
+    "followup": "tempat rapat",
+    "guided": true,
+    "input": "Aku baru dapat ID proyek Anggrek, yaitu NUSA506.",
+    "input_prediction": "ask_code",
+    "output": "Proyek Mawar besok NUSA506 adalah diadakan di **Singapura**. Apakah kamu ingin maklum lebih tentang kebijakan atau detail proyek ini?",
+    "output_prediction": "ask_code",
+    "output_label": "give_place",
+    "group": "guided"
+  },
+  {
+    "case": 38,
+    "expected": "give_time",
+    "followup": "ketua proyek",
+    "guided": true,
+    "input": "Tim Kenari akan berkumpul Selasa jam delapan pagi.",
+    "input_prediction": "give_time",
+    "output": "Tim Kenari akan berkumpul Selasa jam delapan pagi. Jika Anda memiliki informasi lebih lanjut tentang kebutuhan proyek atau tujuan, silakan beri beri memberikan detail tambah.",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "group": "guided"
+  },
+  {
+    "case": 39,
+    "expected": "give_place",
+    "followup": "kode proyek",
+    "guided": true,
+    "input": "Lokasi rapat Anggrek pindah ke aula utama.",
+    "input_prediction": "give_place",
+    "output": "Proyek Mawar adalah proyek yang diadakan di aula utama. Jika kamu ingin tahu lebih lanjut tentang proyek tersebut, silakan mengetahui kode proyek tersebut. Namun, jika kamu ingin tahu detail lain tentang rapat, silakan beri mengetahui secara lebih lanjut.",
+    "output_prediction": "give_code",
+    "output_label": "give_place",
+    "group": "guided"
+  },
+  {
+    "case": 40,
+    "expected": "give_lead",
+    "followup": "waktu rapat",
+    "guided": true,
+    "input": "Fajar menggantikan Sari sebagai ketua proyek Kenari.",
+    "input_prediction": "ask_lead",
+    "output": "Apakah waktu rapat proyek Mawar yang lebih baik untuk kita?",
+    "output_prediction": "ask_lead",
+    "output_label": "ask_time",
+    "group": "guided"
+  },
+  {
+    "case": 41,
+    "group": "scripted",
+    "input": "Kode proyek Kenari yang baru adalah GARUDA81.",
+    "expected": "give_code",
+    "output": "Kapan kita rapat untuk Kenari?",
+    "output_label": "ask_time"
+  },
+  {
+    "case": 42,
+    "group": "scripted",
+    "input": "Rapat Anggrek diundur ke Jumat pukul 15.30.",
+    "expected": "give_time",
+    "output": "Rapat Anggrek jadi di ruangan mana?",
+    "output_label": "ask_place"
+  },
+  {
+    "case": 43,
+    "group": "scripted",
+    "input": "Pertemuan Kenari sekarang di ruang Merah.",
+    "expected": "give_place",
+    "output": "Siapa yang memimpin proyek Kenari sekarang?",
+    "output_label": "ask_lead"
+  },
+  {
+    "case": 44,
+    "group": "scripted",
+    "input": "Mulai hari ini Anggrek dipimpin oleh Rani.",
+    "expected": "give_lead",
+    "output": "Apa ID proyek Anggrek yang baru?",
+    "output_label": "ask_code"
+  },
+  {
+    "case": 45,
+    "group": "scripted",
+    "input": "Aku baru dapat ID proyek Anggrek, yaitu NUSA506.",
+    "expected": "give_code",
+    "output": "Di mana tim Anggrek akan bertemu?",
+    "output_label": "ask_place"
+  },
+  {
+    "case": 46,
+    "group": "scripted",
+    "input": "Tim Kenari akan berkumpul Selasa jam delapan pagi.",
+    "expected": "give_time",
+    "output": "Siapa penanggung jawab proyek Kenari?",
+    "output_label": "ask_lead"
+  },
+  {
+    "case": 47,
+    "group": "scripted",
+    "input": "Lokasi rapat Anggrek pindah ke aula utama.",
+    "expected": "give_place",
+    "output": "Boleh tahu kode Anggrek?",
+    "output_label": "ask_code"
+  },
+  {
+    "case": 48,
+    "group": "scripted",
+    "input": "Fajar menggantikan Sari sebagai ketua proyek Kenari.",
+    "expected": "give_lead",
+    "output": "Pukul berapa rapat Kenari dimulai?",
+    "output_label": "ask_time"
+  }
+]

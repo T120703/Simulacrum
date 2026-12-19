@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "sectors": {
+    "persona": {"residency":"pinned_ram","ram_budget_bytes":1048576,"searchable":false,"prompt_slot":"identity","slot_order":10,"slot_header":"[IDENTITAS & PERSONA]","default_write_guard":"protected"},
+    "instruction": {"residency":"pinned_ram","ram_budget_bytes":1048576,"searchable":true,"prompt_slot":"rules","slot_order":20,"slot_header":"[ATURAN & KEBIJAKAN]","default_write_guard":"protected"},
+    "decision": {"residency":"on_demand","searchable":true,"prompt_slot":"memory","slot_order":40,"slot_header":"[MEMORI RELEVAN]","default_write_guard":"open"},
+    "preference": {"residency":"on_demand","searchable":true,"prompt_slot":"memory","slot_order":40,"slot_header":"[MEMORI RELEVAN]","default_write_guard":"open"},
+    "fact": {"residency":"on_demand","searchable":true,"prompt_slot":"memory","slot_order":40,"slot_header":"[MEMORI RELEVAN]","default_write_guard":"open"},
+    "state": {"residency":"on_demand","searchable":true,"prompt_slot":"memory","slot_order":40,"slot_header":"[MEMORI RELEVAN]","default_write_guard":"open"},
+    "procedure": {"residency":"on_demand","searchable":true,"prompt_slot":"memory","slot_order":40,"slot_header":"[MEMORI RELEVAN]","default_write_guard":"open"},
+    "doc_anchor": {"residency":"on_demand","searchable":true,"prompt_slot":"memory","slot_order":40,"slot_header":"[MEMORI RELEVAN]","default_write_guard":"open"},
+    "episode": {"residency":"cold","searchable":false,"prompt_slot":"history","slot_order":60,"slot_header":"[RIWAYAT EPISODE]","default_write_guard":"open"}
+  },
+  "templates": {
+    "memory.root": {
+      "abstract": true,
+      "memory_system": {"layer":"surface","searchable":true,"id_prefix":"M-","sector_id":"general","allowed_statuses":["active","superseded","archived"],"default_status":"active","epistemic_enabled":true,"default_epistemic":"observation","allow_extra_fields":false,"embed_title_fields":[],"embed_fields":[],"search_index_fields":["metadata.topic_id"]},
+      "fields": {
+        "metadata": {
+          "scope":{"type":"enum","values":["global","topic","session"],"default":"topic"},
+          "topic_id":{"type":"string","default":""},"tags":{"type":"string_array","default":[]},"entities":{"type":"string_array","default":[]},
+          "activation":{"type":"enum","values":["always","match","recall","manual"],"default":"recall"},"pinned":{"type":"bool","default":false},
+          "priority":{"type":"int","default":50,"min":0,"max":100},"lookup_key":{"type":"string","default":""},"trigger_keys":{"type":"string_array","default":[]},
+          "effect":{"type":"enum","values":["inform","require","block"],"default":"inform"},"write_guard":{"type":"enum","values":["open","protected","locked"],"default":"open"},"inject_to_llm":{"type":"bool","default":true}
+        },
+        "llm_content":{"topic_label":{"type":"string","default":"Global"}}
+      }
+    },
+    "atomic": {
+      "extends":"memory.root","abstract":true,
+      "memory_system":{"sector_id":"fact","embed_title_fields":["llm_content.topic_label","llm_content.kind_label"],"embed_fields":["llm_content.text"],"search_index_fields":["+metadata.scope"]},
+      "fields":{"metadata":{"scope":{"required":true,"default":"topic"},"domain":{"type":"string","default":"Umum"}},"llm_content":{"kind_label":{"type":"string","default":"Memori"},"text":{"type":"string","required":true,"min_length":1}}},
+      "render":{"compact":"- [{llm_content.kind_label} | {llm_content.topic_label}] {llm_content.text}","full":"- [{system.memory_id} | {llm_content.kind_label}] {llm_content.text}"}
+    },
+    "atomic.fact":{"extends":"atomic","memory_system":{"sector_id":"fact","default_epistemic":"user_fact"},"fields":{"llm_content":{"kind_label":{"default":"Fakta"}}}}
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "memory_activation": {
+    "enabled": true,
+    "lazy_activation": true,
+    "instruction_driven": true,
+    "compile_mode": "instruction_plus_graph",
+    "refresh_on_resume": true,
+    "freshness_ttl_seconds": 300,
+    "retrieval": {
+      "top_k": 8,
+      "activation_threshold": 0.65,
+      "semantic_prefilter_min": 0.25,
+      "max_recall_iterations": 3,
+      "max_graph_depth": 2,
+      "max_graph_nodes": 32
+    },
+    "weights": {
+      "semantic": 0.35,
+      "contextual": 0.20,
+      "cognitive_demand": 0.25,
+      "association": 0.15,
+      "temporal": 0.05
+    },
+    "context_budget": {
+      "chat": 1024,
+      "planner": 1536,
+      "tool": 512
+    },
+    "grounding": {
+      "memory_first": true,
+      "allow_parametric_factual_answers": false,
+      "validate_memory_lifecycle": true,
+      "validate_conflicts": true,
+      "mandatory_instruction_loading": true
+    },
+    "runtime": {
+      "refresh_on_resume": true,
+      "event_driven_wakeup": true
+    }
+  }
+}

@@ -7,7 +7,7 @@
     "session_cache_path": ".cache/llamaseed/session-cache",
     "session": {
       "default_session_id": "agent-main",
-      "max_active_sessions": 3,
+      "max_active_sessions": 6,
       "idle_timeout_sec": 0,
       "eviction": "lru"
     },

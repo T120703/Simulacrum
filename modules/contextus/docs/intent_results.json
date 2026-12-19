@@ -1,0 +1,242 @@
+[
+  {
+    "expected": "ask_code",
+    "input": "Apa kode proyek Kenari?",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Ada beberapa kode proyek Kenari yang dikatakan, tetapi dengan informasi yang Anda mengisiat, kode yang Anda menggunakan adalah:\n\n**`ZEBRA742`**\n\nDari itu, kode proyek Kenari yang Anda menggunakan adalah **ZEBRA742**.\n\nJika Anda ingin menguji kode lain atau lebih detail, silakan mengubah \"ZEBRA742\" ke \"your_project_code\" atau \"project_code\" sekali atas.\n\nJadi, **kode proyek Kenari Anda adalah: ZEBRA742**.",
+    "output_prediction": "ask_code",
+    "output_label": "give_code",
+    "case": 1
+  },
+  {
+    "expected": "ask_time",
+    "input": "Kapan rapat Anggrek dimulai?",
+    "input_prediction": "ask_time",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau dimulai kerana dia ingin melihat proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni.",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "case": 2
+  },
+  {
+    "expected": "ask_place",
+    "input": "Di mana rapat Kenari diadakan?",
+    "input_prediction": "ask_place",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Rapat Kenari diadakan hari ini pukul 09.00 di ruang Biru.",
+    "output_prediction": "give_time",
+    "output_label": "give_place",
+    "case": 3
+  },
+  {
+    "expected": "ask_lead",
+    "input": "Siapa pemimpin proyek Anggrek?",
+    "input_prediction": "ask_lead",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Dari informasi yang Anda mengubah, **Siapa pemimpin proyek Anggrek?** tidak ditemukan di atas. \n\nCatatan Anda menyatakan bahwa **Deni** adalah pemimpin proyek Anggrek, dan **Rapat Anggrek** hari Kamis pukul 14.00 di ruang Hijau. Namun, **tidak ada informasi lebih lanjut** tentang identitas pemimpin lain atau kepentingan pemimpin lain dalam proyek ini.\n\nJika Anda ingin menguji informasi lebih lanjut, silakan menguji **konsensus atau kepentingan** dari kata-kata Anda. \n\nJika Anda ingin tahu tentang **kata-kata lain** atau **konteks**, silakan beri beri tahu!",
+    "output_prediction": "ask_lead",
+    "output_label": "give_lead",
+    "case": 4
+  },
+  {
+    "expected": "ask_code",
+    "input": "ID Anggrek itu apa ya?",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Dari informasi yang Anda mengandung, **ID Anggrek** ialah **DELTA903**. \n\nJadi, **ID Anggrek itu apa ya? DELTA903**.",
+    "output_prediction": "give_code",
+    "output_label": "give_code",
+    "case": 5
+  },
+  {
+    "expected": "ask_time",
+    "input": "Rapat Kenari jam berapa?",
+    "input_prediction": "ask_time",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Rapat Kenari hari ini hanya 1 jam.\n\nJawapan: 1 jam.",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "case": 6
+  },
+  {
+    "expected": "ask_place",
+    "input": "Ruang mana yang dipakai tim Anggrek untuk rapat?",
+    "input_prediction": "give_place",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Ruang mana yang dipakai tim Anggrek untuk rapat adalah **Hijau**.  \nDari informasi yang telah disesuaikan, ruang Hijau dipercayai di atas.  \nJadi, **Hijau** adalah ruang yang dipakai.",
+    "output_prediction": "give_place",
+    "output_label": "give_place",
+    "case": 7
+  },
+  {
+    "expected": "ask_lead",
+    "input": "Kenari dipimpin siapa?",
+    "input_prediction": "ask_lead",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Kenari dipimpin oleh Sari.",
+    "output_prediction": "give_lead",
+    "output_label": "give_lead",
+    "case": 8
+  },
+  {
+    "expected": "ask_code",
+    "input": "Aku lupa nomor identifikasi Kenari.",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Aku lupa nomor identifikasi Kenari. Aku boleh membantu Anda dengan informasi lain atau kontak dengan Sari.",
+    "output_prediction": "ask_code",
+    "output_label": "other",
+    "case": 9
+  },
+  {
+    "expected": "ask_time",
+    "input": "Aku perlu jadwal pertemuan Anggrek.",
+    "input_prediction": "give_time",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Berikut adalah beberapa contoh jadwal pertemuan Anggrek yang dapat digunakan:\n\n1. **Jadwal 1:**\n   - **Tahun:** 2023\n   - **Bulan:** Oktober\n   - **Hari:** 1\n   - **Pukul:** 14:00\n   - **Pengurangan:** [Tentu]\n   - **Pengalaman:** [Tentu]\n\n2. **Jadwal 2:**\n   - **Tahun:** 2023\n   - **Bulan:** November\n   - **Hari:** 2\n   - **Pukul:** 14:00\n   - **Pengurangan:** [Tentu]\n   - **Pengalaman:** [Tentu]\n\n3. **Jadwal 3:**\n   - **Tahun:** 2024\n   - **Bulan:** Januari\n   - **Hari:** 3\n   - **Pukul:** 14:00\n   - **Pengurangan:** [Tentu]\n   - **P",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "case": 10
+  },
+  {
+    "expected": "ask_place",
+    "input": "Aku mau ikut rapat Kenari, harus ke mana?",
+    "input_prediction": "give_place",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Aku mau ikut rapat Kenari, harus ke mana Sari.",
+    "output_prediction": "give_place",
+    "output_label": "ask_place",
+    "case": 11
+  },
+  {
+    "expected": "ask_lead",
+    "input": "Aku perlu nama ketua tim Anggrek.",
+    "input_prediction": "ask_lead",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Aku tidak memiliki nama ketua tim Anggrek. Apakah Anda ingin membantu dengan informasi lain atau mengajukan nama ketua?",
+    "output_prediction": "ask_lead",
+    "output_label": "other",
+    "case": 12
+  },
+  {
+    "expected": "ask_code",
+    "input": "Tolong cek kode untuk Anggrek.",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Berikut adalah kode untuk Anggrek di dalam proyek **Anggrek berkode DELTA903**:\n\n```\nANGgrek\n    1\n    |--\n    1.1.1.1.1.1.1.1.1\n    1.1.1.1.1.1.1.2\n    1.1.1.1.1.1.2.1\n    1.1.1.1.1.1.2\n    1.1.1.1.1.2.2\n    1.1.1.1.2.3\n    1.1.1.1.2.4\n    1.1.1.1.2.5\n    1.1.1.1.2.6\n    1.1.1.1.2.7\n    1.1.1.1.2.8\n    1.1.1.1.2.9\n    1.1.1.1.2.10\n    1.1.1.1.2.",
+    "output_prediction": "ask_code",
+    "output_label": "give_code",
+    "case": 13
+  },
+  {
+    "expected": "ask_time",
+    "input": "Boleh ingatkan waktu rapat Kenari?",
+    "input_prediction": "ask_time",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Waktu rapat Kenari hari ini adalah **09.00 hari**.  \nJadi, **waktu rapat Kenari hari ini adalah 9:00 AM**.",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "case": 14
+  },
+  {
+    "expected": "ask_place",
+    "input": "Tolong sebutkan tempat pertemuan Anggrek.",
+    "input_prediction": "give_place",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Tentu, berikut sebuah beberapa informasi tentang proyek Anggrek:\n\n1. **Proyek Anggrek**: Proyek ini berdekod DELTA903 dan dipimpin oleh Deni.\n2. **Pertemuan Anggrek**: Anggrek hari Kamis pukul 14.00 di ruang Hijau.\n3. **Tolong tempat pertemuan Anggrek**: Sebagai beberapa penjelasan, pertemuan Anggrek dijual di **Hijau**, dan dengan kata-kata \"ruang Hijau\", mungkin bermakna **penggunaan kawasan hijau** atau **penggunaan ruang di atas atas**.\n\nJika Anda bantu dengan informasi lebih spesifik, saya bisa membantu lebih lanjut!",
+    "output_prediction": "ask_code",
+    "output_label": "give_place",
+    "case": 15
+  },
+  {
+    "expected": "ask_lead",
+    "input": "Boleh tahu siapa yang bertanggung jawab atas Kenari?",
+    "input_prediction": "ask_lead",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Kenari berkode ZEBRA742 dipimpin oleh Sari. \n\nDari konteks, Kenari hari Senin pukul 09.00 di ruang Biru, dan Sari bertanggung jawab atas Kenari. \n\nJadi, **Sari** bertanggung jawab atas Kenari.",
+    "output_prediction": "give_lead",
+    "output_label": "give_lead",
+    "case": 16
+  },
+  {
+    "expected": "ask_code",
+    "input": "Kenari pakai ID yang mana?",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Kenari pakai ID yang mana **ZEBRA742**.",
+    "output_prediction": "ask_code",
+    "output_label": "give_code",
+    "case": 17
+  },
+  {
+    "expected": "ask_time",
+    "input": "Tim Anggrek berkumpul hari apa?",
+    "input_prediction": "give_time",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Dari informasi yang Anda mengandung, tidak ada informasi yang menegaskan tentang keputusan atau kebutuhan kepada Tim Anggrek. Jadi, saya tidak dapat memenuhi kondisi ini. Apakah Anda ingin mengajukan informasi lain atau mengajukan tahu lebih lanjut?",
+    "output_prediction": "ask_code",
+    "output_label": "other",
+    "case": 18
+  },
+  {
+    "expected": "ask_place",
+    "input": "Lokasi pertemuan Kenari di sebelah mana?",
+    "input_prediction": "give_place",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Catatan tersebut menunjukkan bahwa proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Namun, kata \"Rapat Kenari hari Senin pukul 09.00 di ruang Biru\" tidak mencakup informasi tentang lokasi pertemuan Kenari. Jadi, kata ini hanya menyatakan bahwa proyek diberi pukul dan diberi buah di sebuah ruang.\n\nJadi, kata \"Rapat Kenari hari Senin pukul 09.00 di ruang Biru\" adalah informasi yang lebih relevan untuk menekankan bahwa proyek ini berlaku di sebuah ruang di hari ini. Namun, kata \"Lokasi pertemuan Kenari di sebelah mana?\" tidak dapat dijawab karena tidak ada informasi yang jelas tentang \"Lokasi\" dalam konteks tersebut.\n\nJika Anda ingin mengambil inform",
+    "output_prediction": "ask_code",
+    "output_label": "other",
+    "case": 19
+  },
+  {
+    "expected": "ask_lead",
+    "input": "Siapa yang mengepalai Anggrek?",
+    "input_prediction": "ask_lead",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Dari informasi yang Anda mengembangkan, **Anggrek hari ini menjadi pemimpin proyek** dengan **DELTA903**, dan **Deni** mengimpunkan **anggrek**. \n\nJadi, **siapa yang mengepalai Anggrek?**  \n→ **Deni**.\n\nJadi, **Deni** adalah pemimpin Anggrek tersebut.",
+    "output_prediction": "give_lead",
+    "output_label": "give_lead",
+    "case": 20
+  },
+  {
+    "expected": "ask_code",
+    "input": "Bisa carikan pengenal proyek Anggrek?",
+    "input_prediction": "ask_code",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Berikut adalah pengenal proyek Anggrek:\n\n1. **Kode Proyek**: Proyek Anggrek berdiri oleh DELTA903 dan dipimpin oleh Deni.\n\n2. **Pengurangan Pembelajaran**: Deni memiliki pengenal proyek ini.\n\n3. **Pengurangan Pembelajaran**: Proyek Anggrek hari Kamis pukul 14.00 di ruang Hijau.\n\nPengenal proyek ini boleh dilakukan dengan mengambil keputusan tentang cara untuk mengurangkan pembelajaran secara efektif dan efisien. Jika Anda memiliki pengenalan lebih lanjut tentang proyek ini, bisa membantu Anda dalam membantu Anda mengurangkan pembelajaran.\n\nJika Anda ingin membantu Anda dengan contoh atau penjelasan lebih lanjut, silakan beri atau mendeng",
+    "output_prediction": "ask_code",
+    "output_label": "give_code",
+    "case": 21
+  },
+  {
+    "expected": "ask_time",
+    "input": "Kapan aku mesti hadir di pertemuan Kenari?",
+    "input_prediction": "ask_time",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Aku mesti hadir di pertemuan Kenari pada hari ini, 09.00 hari, di ruang Biru.",
+    "output_prediction": "give_time",
+    "output_label": "give_time",
+    "case": 22
+  },
+  {
+    "expected": "ask_place",
+    "input": "Anggrek rapatnya di mana sih?",
+    "input_prediction": "give_place",
+    "memory": "Proyek Anggrek berkode DELTA903 dan dipimpin oleh Deni. Rapat Anggrek hari Kamis pukul 14.00 di ruang Hijau.",
+    "output": "Dari informasi yang Anda mengisiat, **Anggrek hari Kamis pukul 14.00 di ruang Hijau**. Namun, **katanya khawatir bahwa kata \"Hijau\" merujuk kepada satu kawasan atau tugas tertentu**, tetapi **tidak ada informasi yang jelas** tentang kawasan yang Anggrek di mana sih.\n\nJika Anda ingin menguji **katanya lebih spesifik**, silakan menguji:\n- Tujuan proyek Anggrek\n- Tidak ada informasi tentang kawasan atau tugas yang lebih spesifik\n\nJangan lupa, **jika Anda memiliki informasi lebih lanjut, saya bisa membantu Anda lebih rintin**.**",
+    "output_prediction": "give_place",
+    "output_label": "other",
+    "case": 23
+  },
+  {
+    "expected": "ask_lead",
+    "input": "Untuk proyek Kenari, siapa PIC-nya?",
+    "input_prediction": "ask_lead",
+    "memory": "Proyek Kenari berkode ZEBRA742 dan dipimpin oleh Sari. Rapat Kenari hari Senin pukul 09.00 di ruang Biru.",
+    "output": "Untuk proyek Kenari, PIC yang berasal dari ZEBRA742 dan dipimpin oleh Sari adalah **PIC-123**.\n\nJadi, PIC-123 adalah PIC yang berasal dari proyek ini.",
+    "output_prediction": "give_lead",
+    "output_label": "give_lead",
+    "case": 24
+  }
+]

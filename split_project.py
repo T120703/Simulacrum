@@ -45,11 +45,11 @@ IGNORE_DIRS = {
     ".git", ".kilo", ".svn", ".hg",
     "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache",
     "build", "dist", "out", "target",
-    "third-party", "third_party", "vendor", "legacy",
+    "third-party", "third_party", "vendor",
     ".venv", "venv", "env",
     ".idea", ".vscode", ".vs",
     "data", "logs", "model", "models",
-    ".cache", ".tmp", "tmp",
+    ".cache", ".tmp", "tmp", ".agents", ".codex",
     "packs", "output", "restored", "tts_cache",
     "vits-piper-id_ID-news_tts-medium",
 }
@@ -81,6 +81,7 @@ TEXT_EXTENSIONS = {
     ".cmake", ".gradle", ".sbt",
     ".dockerfile", ".dockerignore",
     ".gitignore", ".gitattributes", ".editorconfig", ".gitmodules",
+    ".gitkeep", ".clang-format", ".clang-tidy",
     # Docs & Text
     ".md", ".markdown", ".txt", ".rst", ".adoc",
     ".tex", ".bib", ".org",
@@ -94,8 +95,9 @@ TEXT_EXTENSIONS = {
 
 # Nama file khusus yang dianggap teks (tanpa ekstensi)
 TEXT_FILENAMES = {
-    "CMakeLists.txt", "Makefile", "Dockerfile",
-    "LICENSE", "README", "CHANGELOG", "AUTHORS",
+    "CMakeLists.txt", "Makefile", "Dockerfile", "GNUmakefile",
+    "LICENSE", "LICENSE.md", "README", "CHANGELOG", "AUTHORS",
+    "CODEOWNERS", "CONTRIBUTING", "NOTICE", "PATENTS",
 }
 
 # Batas ukuran file (skip jika lebih besar)
@@ -192,6 +194,8 @@ def detect_submodules(project_dir: Path) -> set[tuple[str, ...]]:
         for layer_dir in submodules_dir.iterdir():
             if not layer_dir.is_dir() or should_ignore_dir(layer_dir.name):
                 continue
+            if is_submodule(layer_dir):
+                submodules.add((mod_dir.name, layer_dir.name))
             for sub_dir in layer_dir.iterdir():
                 if (sub_dir.is_dir() and not should_ignore_dir(sub_dir.name)
                         and is_submodule(sub_dir)):
@@ -261,6 +265,11 @@ def scan_directory(project_dir: Path,
             continue
 
         rel_parts = file_path.relative_to(project_dir).parts
+
+        # Ignore git metadata even inside nested submodules.
+        if ".git" in rel_parts[:-1]:
+            report.skipped_ignored_dir += 1
+            continue
 
         # Cek apakah ada di direktori yang diabaikan
         if any(should_ignore_dir(p) for p in rel_parts[:-1]):
@@ -422,10 +431,10 @@ def describe_pack_contents(category: str,
             "",
             f"- **File root** (CMakeLists, LICENSE, .gitmodules, scripts): {root_files_count} file",
             f"- **config/** (JSON konfigurasi): {config_count} file",
-            f"- **apps/agent-app/** (orkestrator utama): {apps_count} file",
+            f"- **apps/** (aplikasi aktif): {apps_count} file",
             f"- **modules/**/docs/** (panduan penggunaan tiap modul/submodule): {docs_count} file",
             "",
-            "**Cara pakai AI:** Baca pack ini DULU untuk memahami cara agent-app memanggil modul.",
+            "**Cara pakai AI:** Baca pack ini DULU untuk memahami cara aplikasi aktif memanggil modul.",
             f"Buka pack `{mod_hint}` hanya jika perlu ubah implementasi internal.",
         ]
         return "\n".join(lines)
@@ -668,7 +677,7 @@ def render_index(entries: list[FileEntry],
     for pname in sorted(groups, key=lambda p: (p != PACK_ROOT_NAME, p)):
         g = groups[pname]
         if pname == PACK_ROOT_NAME:
-            scope = "root + config + apps/agent-app + modules/**/docs"
+            scope = "root + config + apps/** + modules/**/docs"
         else:
             cats_list = list(g["cats"])
             category_parts = Path(cats_list[0]).parts if cats_list else ()
@@ -714,7 +723,7 @@ def render_index(entries: list[FileEntry],
     lines.append("```")
     lines.append(f"1. SELALU muat pack_structure.md (peta ini) — ~{index_self_tokens:,} token")
     lines.append("2. Muat pack_root.md untuk memahami:")
-    lines.append("   - Cara agent-app mengorkestrasi seluruh modul")
+    lines.append("   - Integrasi aplikasi dan modul aktif")
     lines.append("   - Panduan penggunaan tiap modul (dari docs/)")
     lines.append("   - Konfigurasi JSON (config/*.json)")
     lines.append(f"3. Muat {mod_pack_example} HANYA JIKA:")
