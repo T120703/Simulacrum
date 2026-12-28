@@ -192,6 +192,11 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         auto& messages=chat.messages;
         if (messages.front().role=="system") messages.front().content+="\n"+rules;
         else messages.insert(messages.begin(),{"system",rules});
+        // Keep prior assistant turns consistent with the public JSON envelope
+        // so long multi-turn sessions do not drift back to unwrapped text.
+        for (auto& msg:messages)
+            if (msg.role=="assistant")
+                msg.content=Json{{"type","public"},{"text",msg.content}}.dump();
         size_t bytes=0;
         for (const auto& msg:messages) bytes+=msg.content.size()+16;
         while (bytes>budget_ && messages.size()>=4) {

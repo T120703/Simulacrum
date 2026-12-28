@@ -112,3 +112,19 @@ Skenario uji memakai curiosity 0,60 dan warmth 0,75. Data dibulatkan empat desim
 | Setelah restart dengan jeda 12 jam | 0,5646 | 0,6970 | 0,0001 |
 
 Simulasi terpisah dengan seed 606 menghasilkan 96 interval dalam 24 jam. Perbandingan pada setiap batas interval untuk evaluasi tiap 10, 60 dan 900 detik memberi selisih absolut maksimum 1,48388 × 10⁻¹⁴ pada build Release RK3588.
+
+## M7 — Objek motivasi dan Hybrid Drives
+
+[Objects](objects.hpp) dan [implementasinya](objects.cpp) menyimpan proyeksi objek motivasi tanpa menyalin isi catatan Memoria maupun teks usulan privat. Registry disimpan pada tabel `object_registry` dalam `behavior/drives.sqlite` yang sama dengan drive global M6.
+
+- Setiap catatan `explicit-user-note` yang layak diproyeksikan menjadi `Object` dengan ID stabil: `topic/<fnv1a64>` untuk catatan berawalan `[topik]` atau `note/<fnv1a64>` dari teks ternormalisasi (huruf kecil dan spasi tunggal). Duplikasi pada ID yang sama tidak membentuk baris baru. Bukti baru pada kunci `topic/` yang sama menggantikan generasi bukti sebelumnya dan membuka kembali objek tanpa duplikat.
+- Hubungan drive–objek memakai `affinity` (`curiosity=1`, `social=0,5`) dan `fulfilled` lokal per drive. Catatan yang terhubung ke episode percakapan lengkap mendapat `fulfilled["social"]=1`. Penyelesaian laporan `explore` terverifikasi menandai `fulfilled["curiosity"]=1`, menutup pertanyaan lokal, meningkatkan `habituation = reports / (reports + 1)`, dan mencatat `peer` bila dua objek digabungkan.
+- Skor lokal memakai `salience × (1 − habituation) × (curiosity × affinity_c × need_c + social × affinity_s × (1 − fulfilled_s))`, dengan `salience=1` bila objek memiliki pertanyaan terbuka atau usulan `desire` privat yang tervalidasi, dan `0,5` selainnya. `hybrid()` tetap menghormati `Drives::postpone()`, memilih `Rest` bila tidak ada objek layak, dan mempromosikan aktivitas menjadi `Explore` bila kandidat teratas memiliki pertanyaan atau `desire` aktif.
+- Saat sinkronisasi atau restart, referensi Memoria yang terhapus, berubah versi, atau berubah sidik jari ditandai `blocked`. Objek menjadi dorman setelah 24 jam dan tidak terbuka kembali akibat jam dinding mundur. Batas retensi 256 objek hanya menggusur objek dorman atau tertutup yang tidak sedang di-pin oleh agenda terbuka; sumber yang pernah tergusur dicatat pada namespace `applied` 3 agar tidak muncul kembali, sedangkan sumber baru yang tertahan saat seluruh 256 slot masih aktif tidak diklaim permanen sampai slot tersedia.
+
+Uji dari akar repositori.
+
+```sh
+cmake --build build --target consilium_expression agent-object-tests -j3
+ctest --test-dir build -R '^agent-objects$' --repeat until-fail:10 --output-on-failure
+```

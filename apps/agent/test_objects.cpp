@@ -12,7 +12,7 @@ using memoria::Json;
 namespace fs=std::filesystem;
 namespace v=consilium::voluntas;
 
-void check(bool ok,const char* reason) {
+void check(bool ok,const std::string& reason) {
     if (!ok) throw std::runtime_error(reason);
 }
 
@@ -83,16 +83,23 @@ void simulate() {
 
     std::vector<Object> many;
     for (int i=1;i<=256;++i) many.push_back(source(i,"catatan-"+std::to_string(i)));
+    clock.wall_ms=1000;
     Motivation cap(":memory:",p,[&]{return clock;});
     cap.refresh(many,{});
+    auto waiting=source(257,"menunggu");
+    waiting.created=1000;
+    many.push_back(waiting);
+    cap.refresh(many,{});
+    check(cap.objects().rows.size()==256 && !cap.objects().rows.count(waiting.id),"active cap");
     clock.wall_ms=1000+Objects::lifetime;
-    auto next=source(257,"baru");
+    auto next=source(258,"baru");
     next.created=clock.wall_ms;
     many.push_back(next);
     cap.refresh(many,{many.front().id});
     auto limited=cap.objects();
     check(limited.rows.size()==256 && limited.rows.count(many.front().id) &&
-          !limited.rows.count(many[1].id) && limited.rows.count(next.id),"retention and pin");
+          !limited.rows.count(many[1].id) && !limited.rows.count(many[2].id) &&
+          limited.rows.count(waiting.id) && limited.rows.count(next.id),"retention and pin");
     cap.refresh(many,{});
     check(!cap.objects().rows.count(many[1].id),"evicted source reappeared");
     std::cout<<"PASS rank, revalidation, dormancy and retention\n";
@@ -161,6 +168,61 @@ int main() try {
         note(c,"Tanah kebun");
     }
     run(root,false,false,true);
+    auto three=read(root);
     check(tasks(root).size()==3,"duplicate or missing activity");
-    std::cout<<"PASS independent objects, stable identity, combination, private desire and replay\n";
+    {
+        Conversation c(root.string());
+        std::atomic<int> extra{0};
+        ThinkingLoop loop(c,4096,[&](const auto&)->std::string { ++extra; return ""; },
+                          {{},{},[t=int64_t{0}]() mutable {auto was=t; t+=60000;return was;}});
+        std::this_thread::sleep_for(60ms);
+        check(extra==0,"replayed completed batch");
+    }
+    auto replayed=read(root);
+    check(tasks(root).size()==3 && replayed.rows.at(a).reports==three.rows.at(a).reports,"replay idempotency");
+
+    const auto edge=root/"edge";
+    check(fs::create_directory(edge),"edge directory");
+    const auto topic=source(1,"[irigasi] x").id;
+    {
+        Conversation c(edge.string());
+        note(c,"[irigasi] Bagaimana mengatur katup?");
+    }
+    {
+        Conversation c(edge.string());
+        std::atomic<int> step{0};
+        ThinkingLoop loop(c,4096,[&](const auto&)->std::string {
+            if (++step==1) return R"(<tool_call>{"name":"choose_focus","arguments":{"first":1,"second":0,"topic":"Katup air"}}</tool_call>)";
+            return R"(<tool_call>{"name":"report_result","arguments":{"association":"Katup dibuka sesuai sensor.","desire":"kirim {tool_call}"}}</tool_call>)";
+        },{{},{},[t=int64_t{0}]() mutable {auto was=t; t+=60000;return was;}});
+        for(int i=0;i<1500 && loop.status().find("completed 2/2")==std::string::npos;++i)
+            std::this_thread::sleep_for(2ms);
+        check(step==2 && loop.status().find("completed 2/2")!=std::string::npos,"unsafe desire run");
+    }
+    auto rejected=read(edge);
+    check(rejected.rows.at(topic).desire==0 && rejected.rows.at(topic).closed(),"unsafe desire accepted");
+    {
+        Conversation c(edge.string());
+        note(c,"[irigasi] Bagaimana membersihkan filter?");
+        std::atomic<int> step{0};
+        ThinkingLoop loop(c,4096,[&](const auto& req)->std::string {
+            if (++step==1) return R"(<tool_call>{"name":"choose_focus","arguments":{"first":1,"second":0,"topic":"Filter air"}}</tool_call>)";
+            for(int i=0;i<1500 && !req.abort_signal->load();++i) std::this_thread::sleep_for(2ms);
+            return "FRAGMEN";
+        },{{},{},[t=int64_t{0}]() mutable {auto was=t; t+=60000;return was;}});
+        for(int i=0;i<1500 && step<2;++i) std::this_thread::sleep_for(2ms);
+        check(step==2,"interrupt setup");
+    }
+    {
+        Conversation c(edge.string());
+        note(c,"[irigasi] Filter sudah diganti dengan model baru.");
+    }
+    {
+        Conversation c(edge.string());
+        ThinkingLoop loop(c,4096,[](const auto&)->std::string { return ""; },
+                          {{},{},[t=int64_t{0}]() mutable {auto was=t; t+=60000;return was;}});
+        check(loop.status().find("blocked 1/2 spontaneous stale_object")!=std::string::npos,
+              "stale object recovery: "+loop.status());
+    }
+    std::cout<<"PASS independent objects, stable identity, combination, private desire, validation and recovery\n";
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

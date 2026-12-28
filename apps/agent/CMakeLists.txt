@@ -77,3 +77,11 @@ target_include_directories(agent-object-tests PRIVATE
 target_link_libraries(agent-object-tests PRIVATE agent-conversation)
 add_test(NAME agent-objects COMMAND agent-object-tests)
 set_tests_properties(agent-objects PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-m8-tests test_m8.cpp)
+target_include_directories(agent-m8-tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/orchestration/consilium-coordinator/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")
+target_link_libraries(agent-m8-tests PRIVATE agent-conversation)
+add_test(NAME agent-m8 COMMAND agent-m8-tests)
+set_tests_properties(agent-m8 PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30)

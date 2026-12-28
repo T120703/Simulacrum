@@ -5,7 +5,7 @@ dan memerlukan akses ke perangkat DRM. Jalur model relatif terhadap direktori ke
 
 ```sh
 cmake -S . -B build -DMACHINA_ENABLE_OPEN_RKNPU2=ON
-cmake --build build --target simulacrum-agent agent-history-tests agent-conversation-tests agent-delivery-tests agent-thinking-tests agent-temporal-tests agent-routing-tests agent-spontaneous-tests agent-drive-tests consilium_drive_tests -j3
+cmake --build build --target simulacrum-agent agent-history-tests agent-conversation-tests agent-delivery-tests agent-thinking-tests agent-temporal-tests agent-routing-tests agent-spontaneous-tests agent-drive-tests agent-object-tests agent-m8-tests consilium_drive_tests -j3
 ctest --test-dir build -R '^agent-' --output-on-failure
 ./build/apps/agent/simulacrum-agent
 ```
@@ -221,3 +221,50 @@ Kedua tes memakai jam hening simulasi dan direktori data sementara. Mode live me
 Memoria, Voluntas, dan Behavior memakai transaksi terpisah. Jika proses mati tepat setelah flush Memoria sebelum transaksi Behavior, perubahan drive dari giliran itu dapat terlewat. Waktu sejak checkpoint terakhir hingga penghentian mendadak mengikuti aturan offline. Nilai maksimal saat ini adalah parameter simulasi awal, belum dikalibrasi dengan sesi penggunaan panjang.
 
 Verifikasi 28 Desember 2026 pada build Release RK3588. Sebanyak 22 tes terpilih lulus. Tes simulasi Behavior dan integrasi agen masing-masing lulus 10 kali berturut-turut. Tes agen memakai Persona, Memoria, Voluntas dan SQLite aktual dengan generator pengganti terkontrol. Tidak ada pengukuran inferensi NPU baru untuk M6.
+
+## M7
+
+[Conversation](conversation.cpp) menyinkronkan proyeksi objek motivasi dari catatan eksplisit Memoria ke [registry Behavior](../../modules/consilium/submodules/behavior/objects.cpp) saat startup, setelah penyimpanan catatan baru, dan sebelum pemilihan aktivitas spontan. Kandidat yang sedang dipakai agenda terbuka pada `lam-thinking` di-pin agar tidak tergusur batas retensi 256 objek.
+
+- [ThinkingLoop](thinking.cpp) memeringkat objek aktif memakai drive global dan kebutuhan lokal, memilih hingga empat kandidat teratas, lalu menentukan aktivitas lewat `hybrid()`. Saat tidak ada objek layak, agen beristirahat tanpa membuat tugas baru.
+- `choose_focus` dapat memilih satu objek atau menggabungkan dua objek kandidat. Penyelesaian topik A memperbarui pemenuhan lokal, `habituation`, dan referensi `activity` hanya pada objek terpilih tanpa menutup B.
+- Usulan `desire` dari `report_result` divalidasi Consilium (`private_desire`) agar tidak menyalin fokus/asosiasi atau memuat `{}`/`tool_call`. Bila valid, registry hanya menyimpan ID tugas Voluntas tanpa menyalin teks usulan; siklus berikutnya memuat kembali teks tersebut dari Voluntas sebagai konteks privat non-fakta bila referensi dan versinya masih sama.
+- `object_batch` dihitung dari pasangan `(memory_id, version)` objek aktif agar pemulihan atau usulan baru tidak memicu loop spontan tanpa bukti baru. Saat restart, `ThinkingLoop::recover()` memutar ulang `complete()` secara idempoten untuk tugas yang selesai, dan memblokir tugas terbuka dengan alasan `stale_object` bila objeknya sudah digantikan bukti baru, terhapus, berubah versi, atau dorman.
+
+```sh
+ctest --test-dir build -R '^agent-objects$' --repeat until-fail:10 --output-on-failure
+```
+
+Verifikasi 28 Desember 2026 pada build Release RK3588. Seluruh 23 tes terpilih lulus dan `agent-objects` lulus 10 kali berturut-turut. Pengujian mencakup pemeringkatan multi-drive, pemenuhan lokal independen A/B, pengaktifan ulang bukti baru tanpa duplikat, kombinasi dua objek dan `peer`, validasi serta penolakan usulan `desire`, dormansi 24 jam, jam mundur, batas retensi 256 dengan pin, idempotensi replay, dan pemblokiran `stale_object` lintas restart memakai Persona, Memoria, Voluntas dan SQLite aktual dengan generator pengganti terkontrol. Tidak ada pengukuran inferensi NPU baru untuk M7; validasi perangkat nyata penuh dilakukan pada M8.
+
+## M8 — Validasi akhir pada RK3588
+
+[test_m8.cpp](test_m8.cpp) menjalankan lima skenario terintegrasi dengan penyimpanan terisolasi dalam dua mode terpisah: simulasi deterministik (CTest `agent-m8`) dan perangkat nyata RK3588 (`--live` dengan Qwen3-4B W4A8).
+
+```sh
+ctest --test-dir build -R '^agent-m8$' --repeat until-fail:10 --output-on-failure
+./build/apps/agent/agent-m8-tests --live
+```
+
+### Temuan sesi panjang pada RK3588
+
+Pada uji live sesi panjang pertama, Qwen3-4B meniru riwayat tiga giliran `assistant` sebelumnya yang berbentuk teks polos dan mengeluarkan teks polos tanpa amplop JSON pada giliran keempat (`halo`). [Routing](routing.cpp) diperbaiki agar salinan pesan `assistant` sebelumnya pada prompt Speaker dibungkus dengan amplop `{"type":"public","text":"..."}` yang konsisten tanpa mengubah isi riwayat, Memoria, maupun validasi ketat [envelope.hpp](envelope.hpp). Setelah perbaikan ini, 8/8 giliran sesi panjang lulus pada RK3588.
+
+### Verifikasi 28 Desember 2026
+
+- **Simulasi deterministik** — 24/24 tes terpilih lulus, `agent-routing` lulus 5/5, dan `agent-m8` lulus 10/10 berturut-turut (total 8,21 detik). Mode deterministik memilih tepat satu objek (`refs=1`), memverifikasi pemblokiran `changed_evidence` saat bukti berubah, pemulihan langkah kedua saat bukti tetap, pemenuhan lokal A, penurunan `curiosity` global, kelangsungan B sebagai kandidat teratas, idempotensi replay, 10 giliran sesi panjang, dan 0 panggilan inferensi selama diam.
+- **Inferensi perangkat nyata RK3588** — Build Release, `Qwen3-4B-W4A8-Mixed-QQQ-Rot-RK3588.rkopen` melalui [llm.machina.json](../../config/llm.machina.json), konteks 8192, `thinking_mode=disabled`, seed 42, 4 thread, NPU mask 7. Total durasi 5 menit 59 detik. Pada M8.2, Qwen3 menggabungkan kedua objek proyek (`refs=2`) membentuk fokus *"Bagaimana mengatur jadwal penyiraman anggrek otomatis dan kapasitas panel surya untuk sensor kebun?"*; sapaan dan bantuan kompleks berjalan dengan pembatalan kooperatif Thinking; cabang bukti berubah memblokir tugas dengan `changed_evidence`; cabang bukti relevan menyelesaikan langkah kedua, menurunkan `curiosity` global, dan catatan lanjutan pada `[daya]` membuka kembali B tanpa menduplikasi atau membuka kembali A. Seluruh 8 giliran sesi panjang lulus tanpa kebocoran konteks, pengulangan efek, atau komunikasi proaktif tanpa izin.
+
+| Metrik | Acuan M0 (`run2-dual`, 8 tok, prompt pendek) | M8 RK3588 Live (agen penuh + riwayat + alat) |
+|---|---:|---:|
+| Cold load / preload | 84,78 s | 85,06 s |
+| Peak RSS awal / sesudah load | 3143,3 MiB (4 req) | 3089,4 MiB (preload) |
+| Peak RSS keseluruhan proses | 3377,1 MiB | 3738,8 MiB (S1–S4) → 3741,7 MiB (sesudah S5, +2,9 MiB) |
+| Median first-token Speaker warm | 1071,6 ms | 2671,6 ms (11 sampel; total median 7055,1 ms) |
+| Abort Thinking hingga kembali | 152,5 ms | 124,3 ms |
+| First-token Speaker sesudah abort | 2993,7 ms | 4643,3 ms (total 7732,4 ms) |
+| Median total langkah Thinking | — | 12645,9 ms |
+| Pertumbuhan agenda Voluntas | — | 7 baris (S4) → 16 baris (S5), 0 terbuka, 49,15 KiB; `object_registry` 2 baris (794 byte) |
+| Penggunaan NPU / CPU saat diam (5,00 s) | — | 0 panggilan inferensi Machina, CPU proses 0,62 ms; sysfs `rknpu_ondemand` tetap melaporkan `100@1000000000Hz` |
+
+- **Catatan terbuka** — Latensi warm dan peak RSS M8 lebih tinggi daripada M0 karena konteks agen penuh (system prompt, arahan ekspresi, riwayat multi-giliran, catatan memori, skema alat, serta SQLite Memoria/Voluntas/Behavior) tanpa KV persisten pada `open_rknpu2`; ambang produk akhir tetap menjadi keputusan arsitek sebagaimana dicatat pada M0. 18 target uji sub-modul Consilium lain tidak dikompilasi di `build/` dan tidak ikut dijalankan. Bantuan asinkron serta fungsi pengubah keadaan dari M4 tetap nonaktif sesuai batas v0.9.

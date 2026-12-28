@@ -69,6 +69,15 @@ void Objects::sync(std::vector<Object> sources,int64_t now,const std::set<std::s
     for (const auto& src:sources) {
         auto old=rows.find(src.id);
         if (old!=rows.end() && old->second.memory==src.memory) continue;
+        auto victim=rows.end();
+        if (old==rows.end() && rows.size()>=limit) {
+            for (auto it=rows.begin();it!=rows.end();++it) {
+                const auto& o=it->second;
+                if (pinned.count(o.id) || !(o.dormant(wall) || o.closed())) continue;
+                if (victim==rows.end() || o.created<victim->second.created) victim=it;
+            }
+            if (victim==rows.end() || src.created<victim->second.created) continue;
+        }
         if (!unseen(src.memory)) continue;
         if (old!=rows.end()) {
             auto& prior=old->second;
@@ -78,16 +87,7 @@ void Objects::sync(std::vector<Object> sources,int64_t now,const std::set<std::s
             prior=src;
             continue;
         }
-        if (rows.size()>=limit) {
-            auto victim=rows.end();
-            for (auto it=rows.begin();it!=rows.end();++it) {
-                const auto& o=it->second;
-                if (pinned.count(o.id) || !(o.dormant(wall) || o.closed())) continue;
-                if (victim==rows.end() || o.created<victim->second.created) victim=it;
-            }
-            if (victim==rows.end() || src.created<victim->second.created) continue;
-            rows.erase(victim);
-        }
+        if (victim!=rows.end()) rows.erase(victim);
         rows.emplace(src.id,src);
     }
 }

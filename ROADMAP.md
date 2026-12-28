@@ -1,6 +1,6 @@
 # Roadmap implementasi Simulacrum Agent hingga desain v0.9
 
-**Status per 28 Desember 2026** — M0–M6 selesai dengan bantuan sinkron pada M4. Tahap berikutnya M7. Nomor v0.1–v0.9 merujuk pada desain yang dibahas, bukan versi perangkat lunak yang sudah dirilis.
+**Status per 28 Desember 2026** — M0–M8 selesai (v0.9 tervalidasi pada RK3588 dengan bantuan sinkron pada M4). Nomor v0.1–v0.9 merujuk pada desain yang dibahas, bukan versi perangkat lunak yang sudah dirilis.
 
 **Target akhir** — Satu agen memiliki Speaker semiotonom dan Thinking yang dapat bekerja saat pengguna diam. Consilium mengatur agenda, interupsi, dan kelanjutan topik lintas restart. Behavior menghubungkan kebutuhan global dengan objek motivasi berbasis pengalaman. Thinking memilih dan mengembangkan fokus dalam batas aktivitas yang diberikan.
 
@@ -96,7 +96,9 @@ Verifikasi [M3](apps/agent/README.md#m3) mencakup restart normal, SIGKILL, perub
 
 **Lulus jika** nilai tetap terbatas, hasil konsisten pada berbagai frekuensi evaluasi, stimulus duplikat tidak menumpuk, dan recall kosong tidak dianggap memenuhi kebutuhan.
 
-### [ ] M7 — Objek motivasi dan Hybrid Drives (v0.9)
+### [x] M7 — Objek motivasi dan Hybrid Drives (v0.9)
+
+[Integrasi M7](apps/agent/README.md#m7) dan [registry objek Behavior](modules/consilium/submodules/behavior/README.md#m7--objek-motivasi-dan-hybrid-drives) — 23 tes terpilih lulus dan `agent-objects` lulus 10 kali berturut-turut pada build Release RK3588 dengan generator terkontrol. Mencakup pemeringkatan multi-drive, pemenuhan lokal independen, pengaktifan ulang bukti baru tanpa duplikat, kombinasi dua objek, validasi usulan `desire` privat, dormansi 24 jam, jam mundur, batas retensi 256 dengan pin, idempotensi replay, dan pemblokiran `stale_object` lintas restart. Tidak ada inferensi NPU baru pada M7.
 
 - Bentuk kandidat dari pengalaman baru, asosiasi beberapa memori, atau usulan Thinking. Validasi bukti, gabungkan duplikasi, dan pertahankan ID stabil.
 - Simpan hubungan drive–objek beserta affinity dan pemenuhan lokal. Kelola salience, habituation, pertanyaan terbuka dan referensi aktivitas tanpa menyalin isi Memoria.
@@ -105,7 +107,9 @@ Verifikasi [M3](apps/agent/README.md#m3) mencakup restart normal, SIGKILL, perub
 
 **Lulus jika** satu drive dapat mengarah ke beberapa objek dan satu objek dapat memenuhi beberapa drive. Penyelesaian topik A tidak menutup B. Bukti baru dapat mengaktifkan kembali A tanpa membuat duplikat. Drive tanpa objek tetap dapat memicu eksplorasi atau istirahat.
 
-### [ ] M8 — Validasi akhir pada RK3588
+### [x] M8 — Validasi akhir pada RK3588
+
+[Laporan validasi M8](apps/agent/README.md#m8--validasi-akhir-pada-rk3588) — 24/24 tes terpilih lulus, `agent-m8` deterministik lulus 10/10, dan uji perangkat nyata `agent-m8-tests --live` lulus penuh pada RK3588 (Qwen3-4B W4A8, seed 42). Seluruh 5 skenario lulus termasuk sesi panjang 8 giliran (sesudah perbaikan konsistensi amplop riwayat `assistant` di [routing.cpp](apps/agent/routing.cpp)), abort Thinking 124,3 ms (lebih cepat dari M0 152,5 ms), 0 panggilan inferensi dan 0,62 ms CPU saat diam 5 detik, pertumbuhan agenda linear tanpa baris terbuka (16 baris, 49,15 KiB), serta RSS stabil (+2,9 MiB sepanjang S5, puncak 3741,7 MiB vs 3377,1 MiB pada M0 karena konteks agen penuh dan SQLite). Tidak ada kebocoran konteks, pengulangan efek, atau komunikasi proaktif tanpa izin.
 
 Uji satu skenario lengkap dengan penyimpanan terisolasi.
 
