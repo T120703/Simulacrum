@@ -219,3 +219,7 @@ if(CONSILIUM_BUILD_TESTS AND _consilium_has_coordinator AND _consilium_has_machi
 endif()
 
 message(STATUS "[consilium] Configured (standalone=${CONSILIUM_STANDALONE}, intentio=${CONSILIUM_ENABLE_INTENTIO}, voluntas=${CONSILIUM_ENABLE_VOLUNTAS}, coordinator=${_consilium_has_coordinator}, memoria_adapter=${_consilium_has_memoria_adapter}, machina_adapter=${_consilium_has_machina_adapter})")
+
+if(TARGET Simulacrum::MemoriaCore AND EXISTS "${CONSILIUM_ROOT_DIR}/modules/persona/CMakeLists.txt" AND NOT CONSILIUM_STANDALONE)
+    add_subdirectory(submodules/behavior)
+endif()

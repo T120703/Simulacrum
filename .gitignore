@@ -16,6 +16,7 @@ vits-piper-id_ID-news_tts-medium/
 /third-party/open_rknpu2_lm_infer/
 
 # Generated runtime logs and memory files
+/data/lam/agent-m1/
 /logs/
 /data/lam/memory/**/*.sqlite*
 /data/lam/memory/search_index/

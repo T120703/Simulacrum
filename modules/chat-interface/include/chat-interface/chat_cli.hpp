@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace simulacrum::ui {
 
@@ -37,6 +38,10 @@ public:
     void set_input_locked(bool locked, const std::string& reason = "");
     bool is_input_locked() const { return input_locked_; }
 
+    // Called once on the UI thread after rendering, including cancellation/errors.
+    // Text excludes UI status markers. True means the final response was rendered.
+    using DeliveryHandler = std::function<void(const std::string&, bool)>;
+    void set_delivery_handler(DeliveryHandler handler) { delivery_handler_ = std::move(handler); }
     void set_strip_thinking(bool v);
     void set_idle_tick_handler(IdleTickHandler handler, int interval_ms = 250);
     void set_context_size(int size) { context_size_ = size; }
@@ -66,6 +71,8 @@ public:
     void clear_messages();
 
 private:
+    DeliveryHandler delivery_handler_;
+    std::string rendered_text_;
     ChatState      state_;
     IdleTickHandler idle_tick_handler_;
     CommandHandler cmd_handler_;

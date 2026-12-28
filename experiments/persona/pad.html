@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Persona · Laboratorium PAD-V</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a101a;color:#eaf2fa;font:15px system-ui;font-variant-numeric:tabular-nums}
+main{max-width:1190px;margin:auto;padding:24px}header,.row,label{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+h1{font-size:24px;letter-spacing:-.7px;margin:5px 0}h2{font-size:16px;margin:0 0 14px}small,.hint{color:#a1b4c9;font-size:13px}
+.tag{font:12px monospace;letter-spacing:2px;color:#74e5cb}button,select{background:#1c2a3e;border:1px solid #314159;border-radius:9px;color:inherit;padding:9px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:#74e5cb}.primary{background:#74e5cb;color:#092320;font-weight:650}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 335px;gap:16px;margin-top:20px}
+section,aside{border:1px solid #253246;border-radius:18px;background:#111b2b;padding:19px;min-width:0}
+section{background:radial-gradient(ellipse at 50% 33%,#192f44,#101a29 65%)}
+canvas{display:block;width:100%}#space{height:clamp(330px,48vh,510px);touch-action:none;cursor:grab}#plot{height:108px}
+hr{border:0;border-top:1px solid #2a384c;margin:18px 0}
+input{accent-color:#73decc}input[type=range]{width:100%;margin:6px 0 12px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cards div{background:#0c1522;border-radius:10px;padding:12px}
+b{font-weight:600}output,code{font:14px monospace}code{display:block;margin-top:6px}
+#fire{width:100%;margin:6px 0}#levels{line-height:1.7}label{font-size:14px}#watch{color:#ffd282;font-size:21px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}main{padding:10px}section,aside{padding:12px}code{font-size:12px}.cards div{padding:8px}}
+</style>
+<main>
+<header><div><div class="tag">SIMULACRUM / PERSONA</div><h1>Ruang emosi PAD-V</h1></div>
+<div class="row"><output id="clock"></output><button id="play" class="primary">▶ Mulai</button><button id="step">+1 dtk</button>
+<select id="speed" aria-label="Kecepatan"><option value="1">1×</option><option value="4">4×</option><option value="10">10×</option></select><button id="reset">Reset</button></div></header>
+<div class="grid"><section>
+<div class="row"><small>Seret untuk memutar bola</small><button id="camera">Sudut awal</button></div>
+<canvas id="space" aria-label="Bola PAD dan lintasan positif serta negatif"></canvas>
+<div class="cards"><div id="pos"></div><div id="neg"></div></div>
+<p class="hint">P · Pleasure &nbsp; A · Arousal &nbsp; D · Dominance &nbsp; r · Intensitas</p>
+<hr><div class="row"><b>Kewaspadaan <output id="watch"></output></b><small>Garis putus-putus · baseline</small></div>
+<canvas id="plot" aria-label="Riwayat kewaspadaan dari nol hingga satu"></canvas>
+<div class="row hint"><span id="period"></span><span id="peak"></span></div>
+</section>
+<aside><h2>Stimulus satu detik</h2>
+<div class="row"><select id="preset" aria-label="Kombinasi stimulus"><option>Campuran</option><option>Ancaman</option><option>Marah & takut</option><option>Sinyal aman</option><option>Gembira</option></select>
+<button id="repeat">Ulang tiap 4 dtk</button></div>
+<p class="hint">Atur kekuatan input. Angka kanan menunjukkan aktivasi saat ini.</p>
+<div id="inputs"></div><button class="primary" id="fire">Kirim stimulus · +1 dtk</button>
+<div class="hint" id="status" aria-live="polite"></div>
+<hr><h2>Gerak titik</h2><div id="motion"></div>
+<label>Tampilkan target PAD ○<input id="targets" type="checkbox" checked></label>
+<p class="hint">Redaman 1,00 untuk gerak tanpa ayunan. Turunkan untuk menambah ayunan.</p>
+<hr><h2>Parameter persona</h2><div id="params"></div>
+<label>Modulasi kewaspadaan (B)<input id="mod" type="checkbox" checked></label>
+<label>Habituasi<input id="hab" type="checkbox" checked></label>
+<p class="hint">Reset mengosongkan emosi dan riwayat dengan parameter saat ini.</p>
+</aside></div></main>
+<script>
+const $=id=>document.getElementById(id), fmt=n=>n.toFixed(2)
+const colors=['#64ebd1','#ff9384']
+const emotions=[
+ ['Gembira',[4,3,1],-.1,-.2,15],['Lega',[4,-2,1],.2,-.75,10],
+ ['Takut',[-3,3,-3],.5,.9,12],['Marah',[-3,3,3],.15,.35,9]]
+const presets=[[.8,0,.8,.35],[0,0,.65,0],[0,0,.8,.8],[0,.85,0,0],[.8,0,0,0]]
+function slider(parent,id,name,value,max=1,min=0){
+ $(parent).insertAdjacentHTML('beforeend','<label for="'+id+'">'+name+'<output id="o'+id+'"></output></label><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step=".01" value="'+value+'">')
+ $(id).oninput=()=>{$('o'+id).textContent=fmt(+$(id).value);draw()}
+}
+emotions.forEach(([name],i)=>slider('inputs','e'+i,name,0))
+slider('params','base','Baseline',.25)
+slider('params','gain','Sensitivitas',1,2)
+slider('params','recovery','Pemulihan / detik',.06,.3,.01)
+slider('motion','mass','Massa',1,3,.5)
+slider('motion','spring','Kekuatan pegas',36,100,4)
+slider('motion','damping','Rasio redaman',.85,2,.15)
+const val=id=>+$(id).value, clamp=n=>Math.min(1,Math.max(0,n))
+let t,v,levels,historyLog,seen,peak,running=false,repeat=false,lastStim
+function aggregate(start){
+ const vector=[0,0,0]
+ for(let i=start;i<start+2;i++){
+  const d=emotions[i][1]
+  d.forEach((x,k)=>vector[k]+=x*levels[i]/Math.hypot(...d))
+ }
+ const radius=Math.max(levels[start],levels[start+1])
+ return vector.map(x=>x*radius/(Math.hypot(...vector)||1))
+}
+function save(){
+ peak=Math.max(peak,v)
+ historyLog.push({v,points:[aggregate(0),aggregate(2)]})
+ if(historyLog.length>101)historyLog.shift()
+}
+function tick(send=false){
+ send=send||(repeat && t-lastStim>=4)
+ if(send)lastStim=t
+ let q=0
+ emotions.forEach(([,dir,alpha,beta,tau],i)=>{
+  levels[i]*=Math.exp(-1/tau)
+  const strength=send?val('e'+i):0
+  if(!strength)return
+  const old=seen[i], count=old && t-old.time<=10 && old.strength===strength?old.count+1:0
+  seen[i]={time:t,strength,count}
+  const h=$('hab').checked ? .2+.8*Math.exp(-.55*count):1
+  const factor=$('mod').checked?Math.min(1.5,Math.max(.5,1+alpha*(v-val('base')))):1
+  const a=clamp(strength*factor*h*val('gain'))
+  levels[i]+=(1-levels[i])*a
+  q+=beta*a
+ })
+ const up=.8*clamp(q),down=.9*clamp(-q),k=val('recovery')
+ const rate=up+down+k,target=(up+k*val('base'))/rate
+ v=target+(v-target)*Math.exp(-rate)
+ t++;save();draw()
+}
+// Posisi tampilan mengikuti target agregat. Gerak tidak memicu stimulus baru.
+const hz=120
+let bodies,frameId,previousTime,phase,fraction
+function advance(body,target,sign,stiffness,drag){
+ const {p,u}=body
+ // Euler semi-implisit dengan langkah tetap 1/120 detik simulasi.
+ for(let k=0;k<3;k++){
+  u[k]+=(stiffness*(target[k]-p[k])-drag*u[k])/hz
+  p[k]+=u[k]/hz
+ }
+ // Hilangkan hanya komponen kecepatan yang menembus batas.
+ if(sign*p[0]<0){p[0]=0;u[0]=0}
+ const radius=Math.hypot(...p)
+ if(radius>1){
+  for(let k=0;k<3;k++)p[k]/=radius
+  const outward=Math.max(0,p.reduce((sum,x,k)=>sum+x*u[k],0))
+  for(let k=0;k<3;k++)u[k]-=outward*p[k]
+ }
+ if(++body.samples%6===0){
+  body.trail.push(p.slice())
+  if(body.trail.length>160)body.trail.shift()
+ }
+}
+function animate(now){
+ fraction+=Math.min(.25,Math.max(0,now-previousTime)/1000)*val('speed')*hz
+ previousTime=now
+ const stiffness=val('spring')/val('mass')
+ const drag=2*val('damping')*Math.sqrt(stiffness)
+ while(fraction>=1){
+  fraction--
+  const targets=historyLog.at(-1).points
+  bodies.forEach((body,i)=>advance(body,targets[i],i?-1:1,stiffness,drag))
+  if(running && ++phase===hz){phase=0;tick()}
+ }
+ const settled=bodies.every(({p,u},i)=>p.every((x,k)=>
+  Math.abs(x-historyLog.at(-1).points[i][k])<.0001 && Math.abs(u[k])<.0001))
+ if(!running && settled){
+  bodies.forEach(({p,u},i)=>{p.splice(0,3,...historyLog.at(-1).points[i]);u.fill(0)})
+  frameId=null
+ }else frameId=requestAnimationFrame(animate)
+ drawMotion()
+}
+function startMotion(){
+ if(frameId!=null)return
+ previousTime=performance.now()
+ frameId=requestAnimationFrame(animate)
+}
+function play(on){
+ running=on
+ if(on)startMotion()
+ else {cancelAnimationFrame(frameId);frameId=null}
+ $('play').textContent=on?'Ⅱ Jeda':'▶ Mulai'
+}
+function manual(send){
+ phase=fraction=0
+ tick(send)
+ startMotion()
+}
+function reset(){
+ play(false);repeat=false;lastStim=-Infinity;t=0;v=val('base');peak=v
+ phase=fraction=0
+ bodies=[0,1].map(()=>({p:[0,0,0],u:[0,0,0],trail:[[0,0,0]],samples:0}))
+ seen=[];levels=[0,0,0,0];historyLog=[];save();draw()
+}
+$('play').onclick=()=>play(!running)
+$('targets').onchange=drawMotion
+$('step').onclick=()=>{play(false);manual(false)}
+$('fire').onclick=()=>manual(true)
+$('reset').onclick=reset
+$('repeat').onclick=()=>{
+ repeat=!repeat
+ if(repeat){manual(true);play(true)}else draw()
+}
+$('preset').onchange=()=>{
+ presets[$('preset').selectedIndex].forEach((x,i)=>$('e'+i).value=x)
+ draw()
+}
+let yaw=.58,pitch=.39
+const space=$('space')
+$('camera').onclick=()=>{yaw=.58;pitch=.39;draw()}
+space.onpointerdown=e=>space.setPointerCapture(e.pointerId)
+space.onpointermove=e=>{
+ if(!space.hasPointerCapture(e.pointerId))return
+ yaw+=e.movementX*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+e.movementY*.01));draw()
+}
+function surface(canvas){
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=devicePixelRatio
+ if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
+ const c=canvas.getContext('2d')
+ c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);c.font='13px system-ui';c.textAlign='center'
+ return [c,w,h]
+}
+function path(c,points,color,width=1){
+ c.beginPath()
+ for(const [x,y] of points)c.lineTo(x,y)
+ c.strokeStyle=color;c.lineWidth=width;c.stroke()
+}
+function sphere(points){
+ const [c,w,h]=surface(space),r=Math.min(w,h)*.395
+ const {sin,cos,PI}=Math
+ function project([x,y,z]){
+  const depth=z*cos(yaw)-x*sin(yaw)
+  return [w/2+r*(x*cos(yaw)+z*sin(yaw)),h/2-r*(y*cos(pitch)-depth*sin(pitch)),depth*cos(pitch)+y*sin(pitch)]
+ }
+ const circle=f=>Array.from({length:97},(_,i)=>project(f(i*PI/48)))
+ const glow=c.createRadialGradient(w/2,h/2,0,w/2,h/2,r)
+ glow.addColorStop(0,'#223e5555');glow.addColorStop(1,'#508ba533')
+ c.beginPath();c.arc(w/2,h/2,r,0,2*PI);c.fillStyle=glow;c.fill()
+ c.strokeStyle='#6994aa';c.stroke()
+ for(let i=-5;i<=5;i++){
+  const a=i*PI/12
+  path(c,circle(b=>[cos(a)*cos(b),sin(a),cos(a)*sin(b)]),i?'#87bed52a':'#94cee070')
+  path(c,circle(b=>[sin(a)*cos(b),sin(b),cos(a)*cos(b)]),i?'#87bed52a':'#94cee070')
+ }
+ for(let i=0;i<3;i++){
+  const axis=s=>project([0,1,2].map(k=>k===i?s:0))
+  path(c,[axis(-1),axis(1)],'#abcfe28c')
+  for(const s of [-1,1]){
+   const [x,y]=axis(1.15*s)
+   c.fillStyle='#c9ddea';c.fillText((s>0?'+':'−')+'PAD'[i],x,y+4)
+  }
+ }
+ const origin=project([0,0,0])
+ c.fillStyle='#fff';c.fillRect(origin[0]-2,origin[1]-2,4,4)
+ const dots=points.map(project)
+ for(const i of [0,1].sort((a,b)=>dots[a][2]-dots[b][2])){
+  const [x,y,z]=dots[i],color=colors[i]
+  c.setLineDash([3,4])
+  path(c,bodies[i].trail.map(project),color+'aa',2)
+  c.setLineDash([])
+  if($('targets').checked){
+   const [tx,ty]=project(historyLog.at(-1).points[i])
+   c.beginPath();c.arc(tx,ty,15,0,2*PI);c.strokeStyle=color;c.lineWidth=1;c.stroke()
+  }
+  if(Math.hypot(...points[i])<.001)continue
+  path(c,[origin,dots[i]],color,2)
+  c.beginPath();c.arc(x,y,9+3*z,0,2*PI)
+  c.shadowBlur=15;c.shadowColor=color;c.fillStyle=color;c.fill();c.shadowBlur=0
+  c.fillStyle='#071a28';c.fillText(i?'−':'+',x,y+4)
+ }
+}
+function drawMotion(){
+ const points=bodies.map(body=>body.p)
+ sphere(points)
+ points.forEach((p,i)=>{
+  $(i?'neg':'pos').innerHTML='<b style="color:'+colors[i]+'">'+(i?'− Negatif':'+ Positif')+'</b> · r '+fmt(Math.hypot(...p))+'<code>'+p.map(fmt).join('  ')+'</code>'
+ })
+}
+function draw(){
+ drawMotion()
+ $('clock').textContent=t+' dtk'
+ $('watch').textContent=fmt(v)
+ $('repeat').textContent=repeat?'Hentikan ulang':'Ulang tiap 4 dtk'
+ $('status').textContent=Number.isFinite(lastStim)?'Stimulus terakhir pada detik '+lastStim:'Belum ada stimulus'
+ for(const id of ['base','gain','recovery','mass','spring','damping'])$('o'+id).textContent=fmt(val(id))
+ levels.forEach((l,i)=>$('oe'+i).textContent=fmt(val('e'+i))+' → '+fmt(l))
+ const [c,w,h]=surface($('plot'))
+ const start=t-historyLog.length+1
+ const xy=(x,y)=>[26+(w-34)*x/100,12+(h-24)*(1-y)]
+ for(const n of [0,.5,1]){
+  path(c,[xy(0,n),xy(100,n)],'#35485e')
+  c.fillStyle='#afc3d6';c.fillText(n,10,xy(0,n)[1]+4)
+ }
+ c.setLineDash([4,4]);path(c,[xy(0,val('base')),xy(100,val('base'))],'#bacadb')
+ c.setLineDash([]);path(c,historyLog.map((s,i)=>xy(i,s.v)),'#ffd282',2)
+ c.beginPath();c.arc(...xy(t-start,v),4,0,7);c.fillStyle='#ffd282';c.fill()
+ $('period').textContent=start+' – '+(start+100)+' detik'
+ $('peak').textContent='Puncak '+fmt(peak)
+}
+window.onresize=draw
+reset();$('preset').onchange();manual(true)
+</script></html>

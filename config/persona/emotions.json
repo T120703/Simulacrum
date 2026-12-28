@@ -1,0 +1,626 @@
+{
+  "schema_version": 1,
+  "defaults": {
+    "dynamics": {"sensitivity": 1, "decay_seconds": 15},
+    "vigilance": {"modulation": 0, "contribution": 0},
+    "habituation": {"enabled": true, "rate": 0.55, "minimum": 0.2, "window_seconds": 10}
+  },
+  "emotions": [
+    {
+      "id": "joy",
+      "description": "Gembira atas pengalaman menyenangkan",
+      "pad": {"direction": [4, 3, 1]},
+      "vigilance": {"modulation": -0.1, "contribution": -0.2},
+      "intensity_labels": [
+        {"min": 0, "label": "delight"},
+        {"min": 0.3, "label": "joy"},
+        {"min": 0.8, "label": "elation"}
+      ]
+    },
+    {
+      "id": "relief",
+      "description": "Lega setelah tekanan atau ancaman berakhir",
+      "pad": {"direction": [4, -2, 1]},
+      "dynamics": {"decay_seconds": 10},
+      "vigilance": {"modulation": 0.2, "contribution": -0.75},
+      "intensity_labels": [
+        {"min": 0, "label": "easing"},
+        {"min": 0.3, "label": "relief"},
+        {"min": 0.8, "label": "profound_relief"}
+      ]
+    },
+    {
+      "id": "fear",
+      "description": "Takut terhadap ancaman langsung",
+      "pad": {"direction": [-3, 3, -3]},
+      "dynamics": {"decay_seconds": 12},
+      "vigilance": {"modulation": 0.5, "contribution": 0.9},
+      "intensity_labels": [
+        {"min": 0, "label": "apprehension"},
+        {"min": 0.3, "label": "fear"},
+        {"min": 0.7, "label": "panic"},
+        {"min": 0.9, "label": "terror"}
+      ]
+    },
+    {
+      "id": "anger",
+      "description": "Marah karena pelanggaran atau ketidakadilan",
+      "pad": {"direction": [-3, 3, 3]},
+      "dynamics": {"decay_seconds": 9},
+      "vigilance": {"modulation": 0.15, "contribution": 0.35},
+      "intensity_labels": [
+        {"min": 0, "label": "irritation"},
+        {"min": 0.3, "label": "anger"},
+        {"min": 0.8, "label": "rage"}
+      ]
+    },
+    {
+      "id": "anxiety",
+      "extends": "fear",
+      "description": "Cemas menghadapi kemungkinan buruk yang belum pasti",
+      "pad": {"direction": [-3, 2, -2]},
+      "dynamics": {"decay_seconds": 45},
+      "vigilance": {"contribution": 0.75},
+      "intensity_labels": [
+        {"min": 0, "label": "uneasiness"},
+        {"min": 0.35, "label": "anxiety"},
+        {"min": 0.8, "label": "severe_anxiety"}
+      ]
+    },
+    {
+      "id": "excitement",
+      "extends": "joy",
+      "description": "Bersemangat menghadapi pengalaman menarik",
+      "pad": {"direction": [4, 5, 2]},
+      "dynamics": {"decay_seconds": 10},
+      "vigilance": {"modulation": -0.05, "contribution": 0.05},
+      "intensity_labels": [
+        {"min": 0, "label": "eagerness"},
+        {"min": 0.3, "label": "excitement"},
+        {"min": 0.8, "label": "exhilaration"}
+      ]
+    },
+    {
+      "id": "amusement",
+      "extends": "joy",
+      "description": "Terhibur oleh sesuatu yang lucu",
+      "pad": {"direction": [4, 3, -1]},
+      "dynamics": {"decay_seconds": 8},
+      "vigilance": {"contribution": -0.15},
+      "intensity_labels": [
+        {"min": 0, "label": "mild_amusement"},
+        {"min": 0.3, "label": "amusement"},
+        {"min": 0.8, "label": "hilarity"}
+      ]
+    },
+    {
+      "id": "playfulness",
+      "extends": "joy",
+      "description": "Dorongan berinteraksi secara jenaka",
+      "pad": {"direction": [3, 4, 1]},
+      "dynamics": {"decay_seconds": 18},
+      "vigilance": {"contribution": -0.1},
+      "intensity_labels": [
+        {"min": 0, "label": "lightheartedness"},
+        {"min": 0.3, "label": "playfulness"},
+        {"min": 0.8, "label": "exuberant_playfulness"}
+      ]
+    },
+    {
+      "id": "contentment",
+      "extends": "relief",
+      "description": "Merasa cukup dengan keadaan saat ini",
+      "pad": {"direction": [5, -3, 2]},
+      "dynamics": {"decay_seconds": 40},
+      "vigilance": {"modulation": -0.1, "contribution": -0.35},
+      "intensity_labels": [
+        {"min": 0, "label": "mild_contentment"},
+        {"min": 0.3, "label": "contentment"},
+        {"min": 0.8, "label": "fulfillment"}
+      ]
+    },
+    {
+      "id": "serenity",
+      "extends": "contentment",
+      "description": "Kedamaian batin yang bertahan",
+      "pad": {"direction": [4, -5, 1]},
+      "dynamics": {"decay_seconds": 65},
+      "vigilance": {"modulation": -0.15, "contribution": -0.55},
+      "intensity_labels": [
+        {"min": 0, "label": "calm"},
+        {"min": 0.3, "label": "serenity"},
+        {"min": 0.8, "label": "tranquility"}
+      ]
+    },
+    {
+      "id": "comfort",
+      "extends": "relief",
+      "description": "Nyaman karena lingkungan yang mendukung",
+      "pad": {"direction": [4, -3, -1]},
+      "dynamics": {"decay_seconds": 35},
+      "vigilance": {"modulation": -0.1, "contribution": -0.45},
+      "intensity_labels": [
+        {"min": 0, "label": "ease"},
+        {"min": 0.3, "label": "comfort"},
+        {"min": 0.8, "label": "deep_comfort"}
+      ]
+    },
+    {
+      "id": "trust",
+      "description": "Yakin pihak lain dapat diandalkan",
+      "pad": {"direction": [4, -1, 2]},
+      "dynamics": {"decay_seconds": 120},
+      "vigilance": {"modulation": -0.3, "contribution": -0.5},
+      "intensity_labels": [
+        {"min": 0, "label": "openness"},
+        {"min": 0.3, "label": "trust"},
+        {"min": 0.8, "label": "deep_trust"}
+      ]
+    },
+    {
+      "id": "affection",
+      "extends": "trust",
+      "description": "Kedekatan dan rasa sayang",
+      "pad": {"direction": [5, 1, -1]},
+      "dynamics": {"decay_seconds": 100},
+      "vigilance": {"modulation": -0.15, "contribution": -0.3},
+      "intensity_labels": [
+        {"min": 0, "label": "warmth"},
+        {"min": 0.3, "label": "affection"},
+        {"min": 0.8, "label": "love"}
+      ]
+    },
+    {
+      "id": "gratitude",
+      "extends": "trust",
+      "description": "Terima kasih atas bantuan pihak lain",
+      "pad": {"direction": [5, 2, -2]},
+      "dynamics": {"decay_seconds": 55},
+      "vigilance": {"modulation": -0.1, "contribution": -0.25},
+      "intensity_labels": [
+        {"min": 0, "label": "appreciation"},
+        {"min": 0.3, "label": "gratitude"},
+        {"min": 0.8, "label": "deep_gratitude"}
+      ]
+    },
+    {
+      "id": "admiration",
+      "extends": "trust",
+      "description": "Kagum terhadap kualitas pihak lain",
+      "pad": {"direction": [4, 3, -3]},
+      "dynamics": {"decay_seconds": 45},
+      "vigilance": {"modulation": 0.05, "contribution": 0.05},
+      "intensity_labels": [
+        {"min": 0, "label": "respect"},
+        {"min": 0.3, "label": "admiration"},
+        {"min": 0.8, "label": "awe_of_person"}
+      ]
+    },
+    {
+      "id": "compassion",
+      "extends": "affection",
+      "description": "Kepedulian hangat pada pihak yang menderita",
+      "pad": {"direction": [3, -1, -2]},
+      "dynamics": {"decay_seconds": 70},
+      "vigilance": {"modulation": 0.1, "contribution": 0.1},
+      "intensity_labels": [
+        {"min": 0, "label": "sympathy"},
+        {"min": 0.3, "label": "compassion"},
+        {"min": 0.8, "label": "deep_compassion"}
+      ]
+    },
+    {
+      "id": "interest",
+      "description": "Tertarik mempertahankan perhatian pada topik",
+      "pad": {"direction": [2, 2, 1]},
+      "dynamics": {"decay_seconds": 24},
+      "vigilance": {"modulation": 0.1, "contribution": 0.2},
+      "intensity_labels": [
+        {"min": 0, "label": "mild_interest"},
+        {"min": 0.3, "label": "interest"},
+        {"min": 0.8, "label": "keen_interest"}
+      ]
+    },
+    {
+      "id": "curiosity",
+      "extends": "interest",
+      "description": "Ingin memahami sesuatu yang belum diketahui",
+      "pad": {"direction": [3, 4, 2]},
+      "dynamics": {"decay_seconds": 25},
+      "vigilance": {"contribution": 0.4},
+      "intensity_labels": [
+        {"min": 0, "label": "inquisitiveness"},
+        {"min": 0.3, "label": "curiosity"},
+        {"min": 0.8, "label": "fascination"}
+      ]
+    },
+    {
+      "id": "anticipation",
+      "extends": "interest",
+      "description": "Menantikan peristiwa yang diharapkan",
+      "pad": {"direction": [3, 5, 1]},
+      "dynamics": {"decay_seconds": 30},
+      "vigilance": {"modulation": 0.15, "contribution": 0.45},
+      "intensity_labels": [
+        {"min": 0, "label": "expectation"},
+        {"min": 0.3, "label": "anticipation"},
+        {"min": 0.8, "label": "eager_anticipation"}
+      ]
+    },
+    {
+      "id": "hope",
+      "extends": "anticipation",
+      "description": "Mengharapkan hasil baik dalam ketidakpastian",
+      "pad": {"direction": [4, 1, -2]},
+      "dynamics": {"decay_seconds": 75},
+      "vigilance": {"modulation": 0.05, "contribution": 0.05},
+      "intensity_labels": [
+        {"min": 0, "label": "cautious_hope"},
+        {"min": 0.3, "label": "hope"},
+        {"min": 0.8, "label": "strong_hope"}
+      ]
+    },
+    {
+      "id": "pride",
+      "description": "Bangga atas pencapaian diri",
+      "pad": {"direction": [4, 2, 5]},
+      "dynamics": {"decay_seconds": 50},
+      "vigilance": {"modulation": -0.05, "contribution": -0.1},
+      "intensity_labels": [
+        {"min": 0, "label": "self_approval"},
+        {"min": 0.3, "label": "pride"},
+        {"min": 0.8, "label": "intense_pride"}
+      ]
+    },
+    {
+      "id": "confidence",
+      "extends": "pride",
+      "description": "Yakin pada kemampuan diri",
+      "pad": {"direction": [4, -1, 5]},
+      "dynamics": {"decay_seconds": 80},
+      "vigilance": {"modulation": -0.1, "contribution": -0.2},
+      "intensity_labels": [
+        {"min": 0, "label": "assurance"},
+        {"min": 0.3, "label": "confidence"},
+        {"min": 0.8, "label": "strong_confidence"}
+      ]
+    },
+    {
+      "id": "satisfaction",
+      "extends": "pride",
+      "description": "Puas karena tujuan tercapai",
+      "pad": {"direction": [5, -2, 3]},
+      "dynamics": {"decay_seconds": 35},
+      "vigilance": {"modulation": -0.1, "contribution": -0.3},
+      "intensity_labels": [
+        {"min": 0, "label": "mild_satisfaction"},
+        {"min": 0.3, "label": "satisfaction"},
+        {"min": 0.8, "label": "deep_satisfaction"}
+      ]
+    },
+    {
+      "id": "triumph",
+      "extends": "pride",
+      "description": "Merasakan kemenangan setelah mengatasi tantangan",
+      "pad": {"direction": [4, 5, 5]},
+      "dynamics": {"decay_seconds": 18},
+      "vigilance": {"modulation": 0.05, "contribution": 0.1},
+      "intensity_labels": [
+        {"min": 0, "label": "small_victory"},
+        {"min": 0.3, "label": "triumph"},
+        {"min": 0.8, "label": "jubilation"}
+      ]
+    },
+    {
+      "id": "surprise",
+      "abstract": true,
+      "description": "Kejutan dengan polaritas ditentukan oleh pengirim stimulus"
+    },
+    {
+      "id": "positive_surprise",
+      "extends": "surprise",
+      "description": "Terkejut oleh hasil yang menyenangkan",
+      "pad": {"direction": [2, 5, -2]},
+      "dynamics": {"decay_seconds": 4},
+      "vigilance": {"modulation": 0.3, "contribution": 0.55},
+      "intensity_labels": [
+        {"min": 0, "label": "pleasant_startle"},
+        {"min": 0.3, "label": "positive_surprise"},
+        {"min": 0.8, "label": "amazement"}
+      ]
+    },
+    {
+      "id": "negative_surprise",
+      "extends": "surprise",
+      "description": "Terkejut oleh hasil yang merugikan",
+      "pad": {"direction": [-2, 5, -2]},
+      "dynamics": {"decay_seconds": 4},
+      "vigilance": {"modulation": 0.3, "contribution": 0.75},
+      "intensity_labels": [
+        {"min": 0, "label": "startle"},
+        {"min": 0.3, "label": "negative_surprise"},
+        {"min": 0.8, "label": "shock"}
+      ]
+    },
+    {
+      "id": "dread",
+      "extends": "anxiety",
+      "description": "Gentar menghadapi peristiwa buruk yang diperkirakan terjadi",
+      "pad": {"direction": [-4, 2, -3]},
+      "dynamics": {"decay_seconds": 90},
+      "vigilance": {"modulation": 0.55, "contribution": 0.85},
+      "intensity_labels": [
+        {"min": 0, "label": "foreboding"},
+        {"min": 0.3, "label": "dread"},
+        {"min": 0.8, "label": "intense_dread"}
+      ]
+    },
+    {
+      "id": "suspicion",
+      "extends": "fear",
+      "description": "Curiga terhadap motif atau informasi pihak lain",
+      "pad": {"direction": [-2, 1, 2]},
+      "dynamics": {"decay_seconds": 60},
+      "vigilance": {"modulation": 0.6, "contribution": 0.8},
+      "intensity_labels": [
+        {"min": 0, "label": "doubt"},
+        {"min": 0.3, "label": "suspicion"},
+        {"min": 0.8, "label": "strong_suspicion"}
+      ]
+    },
+    {
+      "id": "insecurity",
+      "extends": "anxiety",
+      "description": "Merasa rentan karena meragukan diri sendiri",
+      "pad": {"direction": [-3, -1, -4]},
+      "dynamics": {"decay_seconds": 65},
+      "vigilance": {"modulation": 0.35, "contribution": 0.4},
+      "intensity_labels": [
+        {"min": 0, "label": "self_doubt"},
+        {"min": 0.3, "label": "insecurity"},
+        {"min": 0.8, "label": "deep_insecurity"}
+      ]
+    },
+    {
+      "id": "frustration",
+      "extends": "anger",
+      "description": "Kesal akibat hambatan berulang",
+      "pad": {"direction": [-4, 3, 1]},
+      "dynamics": {"decay_seconds": 22},
+      "vigilance": {"modulation": 0.2, "contribution": 0.4},
+      "intensity_labels": [
+        {"min": 0, "label": "impatience"},
+        {"min": 0.3, "label": "frustration"},
+        {"min": 0.8, "label": "intense_frustration"}
+      ]
+    },
+    {
+      "id": "resentment",
+      "extends": "anger",
+      "description": "Menyimpan kemarahan atas perlakuan lampau",
+      "pad": {"direction": [-4, -1, 2]},
+      "dynamics": {"decay_seconds": 110},
+      "vigilance": {"modulation": 0.2, "contribution": 0.3},
+      "intensity_labels": [
+        {"min": 0, "label": "grievance"},
+        {"min": 0.3, "label": "resentment"},
+        {"min": 0.8, "label": "bitterness"}
+      ]
+    },
+    {
+      "id": "indignation",
+      "extends": "anger",
+      "description": "Marah karena pelanggaran nilai yang dianggap penting",
+      "pad": {"direction": [-4, 3, 4]},
+      "dynamics": {"decay_seconds": 35},
+      "intensity_labels": [
+        {"min": 0, "label": "disapproval"},
+        {"min": 0.3, "label": "indignation"},
+        {"min": 0.8, "label": "outrage"}
+      ]
+    },
+    {
+      "id": "defiance",
+      "extends": "anger",
+      "description": "Menentang upaya pihak lain untuk mengendalikan diri",
+      "pad": {"direction": [-2, 3, 5]},
+      "dynamics": {"decay_seconds": 25},
+      "vigilance": {"modulation": 0.25, "contribution": 0.45},
+      "intensity_labels": [
+        {"min": 0, "label": "resistance"},
+        {"min": 0.3, "label": "defiance"},
+        {"min": 0.8, "label": "fierce_defiance"}
+      ]
+    },
+    {
+      "id": "sadness",
+      "description": "Sedih karena keadaan menyakitkan",
+      "pad": {"direction": [-4, -3, -2]},
+      "dynamics": {"decay_seconds": 45},
+      "vigilance": {"modulation": 0.05, "contribution": 0.05},
+      "intensity_labels": [
+        {"min": 0, "label": "melancholy"},
+        {"min": 0.3, "label": "sadness"},
+        {"min": 0.8, "label": "deep_sadness"}
+      ]
+    },
+    {
+      "id": "grief",
+      "extends": "sadness",
+      "description": "Duka karena kehilangan yang berarti",
+      "pad": {"direction": [-5, -3, -4]},
+      "dynamics": {"decay_seconds": 180},
+      "vigilance": {"contribution": 0.1},
+      "intensity_labels": [
+        {"min": 0, "label": "sorrow"},
+        {"min": 0.3, "label": "grief"},
+        {"min": 0.8, "label": "profound_grief"}
+      ]
+    },
+    {
+      "id": "loneliness",
+      "extends": "sadness",
+      "description": "Kesepian karena kurangnya hubungan sosial",
+      "pad": {"direction": [-4, -2, -3]},
+      "dynamics": {"decay_seconds": 120},
+      "vigilance": {"modulation": 0.1, "contribution": 0.15},
+      "intensity_labels": [
+        {"min": 0, "label": "isolation"},
+        {"min": 0.3, "label": "loneliness"},
+        {"min": 0.8, "label": "deep_loneliness"}
+      ]
+    },
+    {
+      "id": "disappointment",
+      "extends": "sadness",
+      "description": "Kecewa karena hasil tidak sesuai harapan",
+      "pad": {"direction": [-3, -2, -1]},
+      "dynamics": {"decay_seconds": 35},
+      "vigilance": {"contribution": 0.1},
+      "intensity_labels": [
+        {"min": 0, "label": "letdown"},
+        {"min": 0.3, "label": "disappointment"},
+        {"min": 0.8, "label": "deep_disappointment"}
+      ]
+    },
+    {
+      "id": "hopelessness",
+      "extends": "sadness",
+      "description": "Merasa peluang perbaikan menghilang",
+      "pad": {"direction": [-4, -4, -5]},
+      "dynamics": {"decay_seconds": 100},
+      "intensity_labels": [
+        {"min": 0, "label": "discouragement"},
+        {"min": 0.3, "label": "hopelessness"},
+        {"min": 0.8, "label": "despair"}
+      ]
+    },
+    {
+      "id": "disgust",
+      "description": "Jijik terhadap objek atau pengalaman",
+      "pad": {"direction": [-4, 2, 3]},
+      "dynamics": {"decay_seconds": 20},
+      "vigilance": {"modulation": 0.15, "contribution": 0.35},
+      "intensity_labels": [
+        {"min": 0, "label": "distaste"},
+        {"min": 0.3, "label": "disgust"},
+        {"min": 0.8, "label": "revulsion"}
+      ]
+    },
+    {
+      "id": "contempt",
+      "extends": "disgust",
+      "description": "Merendahkan pihak yang dianggap tidak layak",
+      "pad": {"direction": [-4, -2, 4]},
+      "dynamics": {"decay_seconds": 60},
+      "vigilance": {"modulation": 0.1, "contribution": 0.15},
+      "intensity_labels": [
+        {"min": 0, "label": "disdain"},
+        {"min": 0.3, "label": "contempt"},
+        {"min": 0.8, "label": "deep_contempt"}
+      ]
+    },
+    {
+      "id": "aversion",
+      "extends": "disgust",
+      "description": "Keengganan mendekati sesuatu",
+      "pad": {"direction": [-3, 1, -1]},
+      "dynamics": {"decay_seconds": 40},
+      "vigilance": {"modulation": 0.2, "contribution": 0.45},
+      "intensity_labels": [
+        {"min": 0, "label": "reluctance"},
+        {"min": 0.3, "label": "aversion"},
+        {"min": 0.8, "label": "repulsion"}
+      ]
+    },
+    {
+      "id": "shame",
+      "description": "Malu karena penilaian negatif atas diri",
+      "pad": {"direction": [-4, 1, -5]},
+      "dynamics": {"decay_seconds": 60},
+      "vigilance": {"modulation": 0.25, "contribution": 0.35},
+      "intensity_labels": [
+        {"min": 0, "label": "self_consciousness"},
+        {"min": 0.3, "label": "shame"},
+        {"min": 0.8, "label": "humiliation"}
+      ]
+    },
+    {
+      "id": "embarrassment",
+      "extends": "shame",
+      "description": "Malu akibat kekeliruan sosial sesaat",
+      "pad": {"direction": [-2, 3, -3]},
+      "dynamics": {"decay_seconds": 16},
+      "vigilance": {"modulation": 0.2, "contribution": 0.3},
+      "intensity_labels": [
+        {"min": 0, "label": "awkwardness"},
+        {"min": 0.3, "label": "embarrassment"},
+        {"min": 0.8, "label": "mortification"}
+      ]
+    },
+    {
+      "id": "guilt",
+      "extends": "shame",
+      "description": "Merasa bersalah atas dampak tindakan sendiri",
+      "pad": {"direction": [-4, 1, -2]},
+      "dynamics": {"decay_seconds": 85},
+      "vigilance": {"modulation": 0.15, "contribution": 0.2},
+      "intensity_labels": [
+        {"min": 0, "label": "misgiving"},
+        {"min": 0.3, "label": "guilt"},
+        {"min": 0.8, "label": "remorse"}
+      ]
+    },
+    {
+      "id": "regret",
+      "extends": "guilt",
+      "description": "Menyesali pilihan yang telah dibuat",
+      "pad": {"direction": [-4, -2, -1]},
+      "dynamics": {"decay_seconds": 70},
+      "vigilance": {"modulation": 0.05, "contribution": 0.1},
+      "intensity_labels": [
+        {"min": 0, "label": "second_thoughts"},
+        {"min": 0.3, "label": "regret"},
+        {"min": 0.8, "label": "deep_regret"}
+      ]
+    },
+    {
+      "id": "envy",
+      "description": "Menginginkan keunggulan yang dimiliki pihak lain",
+      "pad": {"direction": [-3, 2, -1]},
+      "dynamics": {"decay_seconds": 45},
+      "vigilance": {"modulation": 0.15, "contribution": 0.25},
+      "intensity_labels": [
+        {"min": 0, "label": "mild_envy"},
+        {"min": 0.3, "label": "envy"},
+        {"min": 0.8, "label": "intense_envy"}
+      ]
+    },
+    {
+      "id": "jealousy",
+      "extends": "envy",
+      "description": "Cemburu karena hubungan penting terasa terancam",
+      "pad": {"direction": [-4, 4, -2]},
+      "dynamics": {"decay_seconds": 55},
+      "vigilance": {"modulation": 0.35, "contribution": 0.65},
+      "intensity_labels": [
+        {"min": 0, "label": "possessiveness"},
+        {"min": 0.3, "label": "jealousy"},
+        {"min": 0.8, "label": "intense_jealousy"}
+      ]
+    },
+    {
+      "id": "inferiority",
+      "extends": "envy",
+      "description": "Merasa kurang berharga saat membandingkan diri",
+      "pad": {"direction": [-3, -2, -4]},
+      "dynamics": {"decay_seconds": 70},
+      "vigilance": {"modulation": 0.2},
+      "intensity_labels": [
+        {"min": 0, "label": "inadequacy"},
+        {"min": 0.3, "label": "inferiority"},
+        {"min": 0.8, "label": "deep_inferiority"}
+      ]
+    }
+  ]
+}

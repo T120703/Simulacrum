@@ -1,0 +1,79 @@
+{
+  "default": 0.046,
+  "hard": {
+    "ask_code": {
+      "id": 670,
+      "text": "Saya tidak tahu ID proyek Jati.",
+      "score": 0.8319281935691833
+    },
+    "give_code": {
+      "id": 670,
+      "text": "Saya tidak tahu ID proyek Jati.",
+      "score": 0.8050721287727356
+    },
+    "ask_time": {
+      "id": 655,
+      "text": "Belum ada informasi tentang jadwal Jati.",
+      "score": 0.7677285075187683
+    },
+    "give_time": {
+      "id": 655,
+      "text": "Belum ada informasi tentang jadwal Jati.",
+      "score": 0.7779929637908936
+    },
+    "ask_place": {
+      "id": 640,
+      "text": "Lokasi Jati belum diketahui.",
+      "score": 0.7646639347076416
+    },
+    "give_place": {
+      "id": 620,
+      "text": "Lokasi Indah belum diketahui.",
+      "score": 0.7786473631858826
+    },
+    "ask_lead": {
+      "id": 610,
+      "text": "Saya tidak tahu ID proyek Gaharu.",
+      "score": 0.7663109302520752
+    },
+    "give_lead": {
+      "id": 60,
+      "text": "Tentu, saya anda asisten proyek. Kami boleh membantu pengguna memberi pembaruan tentang ketua proyek terbaru dalam bahasa Indonesia. Apakah Anda ingin membantu dengan contoh atau informasi tambah?",
+      "score": 0.7629142999649048
+    }
+  },
+  "topics": {
+    "code": {
+      "positive": 145,
+      "negative": 79,
+      "supported": true,
+      "threshold": 0.005,
+      "default_f1": 0.6892307692307692,
+      "fitted_f1": 0.7624309392265194
+    },
+    "time": {
+      "positive": 200,
+      "negative": 28,
+      "supported": true,
+      "threshold": 0.005,
+      "default_f1": 0.8630490956072352,
+      "fitted_f1": 0.936768149882904
+    },
+    "place": {
+      "positive": 204,
+      "negative": 16,
+      "supported": true,
+      "threshold": 0.002,
+      "default_f1": 0.8739946380697051,
+      "fitted_f1": 0.9666666666666667
+    },
+    "lead": {
+      "positive": 146,
+      "negative": 27,
+      "supported": true,
+      "threshold": 0.0,
+      "default_f1": 0.7091633466135459,
+      "fitted_f1": 0.8712871287128713
+    }
+  }
+}

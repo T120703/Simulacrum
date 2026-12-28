@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "packs": [
+    {
+      "schema_version": 1,
+      "pack_id": "decision",
+      "triggers": {
+        "derived": [
+          {
+            "key": "ask_code",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "ask_code"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "give_code",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "give_code"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "ask_time",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "ask_time"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "give_time",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "give_time"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "ask_place",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "ask_place"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "give_place",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "give_place"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "ask_lead",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "ask_lead"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "give_lead",
+            "when": {
+              "conditions": [
+                {
+                  "key": "winner",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "give_lead"
+                },
+                {
+                  "key": "score",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.7
+                }
+              ],
+              "match": "all"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "gates": [
+    {
+      "schema_version": 1,
+      "depth": 0,
+      "lane": "decision",
+      "mode": "trigger_only",
+      "packs": [
+        "decision"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,971 @@
+id,stage,label,primary,gold,pairs
+D1.1,P0,ask_time,give_time,ask_time,give_time
+D1.1,P1,ask_time,give_time,ask_time,give_time
+D1.1,P2,ask_time,other,ask_time,
+D1.1,P3,ask_time,other,ask_time,
+D1.1,arithmetic_raw,ask_time,ask_time,ask_time,ask_time
+D1.1,arithmetic,ask_time,ask_time,ask_time,ask_time
+D1.1,geometric_raw,ask_time,ask_time,ask_time,ask_time
+D1.1,geometric,ask_time,ask_time,ask_time,ask_time
+D1.1,minimum_raw,ask_time,ask_time,ask_time,ask_time
+D1.1,minimum,ask_time,ask_time,ask_time,ask_time
+D1.2,P0,give_time,ask_place,ask_place give_time,ask_place
+D1.2,P1,give_time,ask_place,ask_place give_time,ask_place
+D1.2,P2,give_time,ask_place,ask_place give_time,ask_place
+D1.2,P3,give_time,ask_place,ask_place give_time,ask_place
+D1.2,arithmetic_raw,give_time,ask_place,ask_place give_time,ask_place
+D1.2,arithmetic,give_time,ask_place,ask_place give_time,ask_place
+D1.2,geometric_raw,give_time,ask_place,ask_place give_time,ask_place
+D1.2,geometric,give_time,ask_place,ask_place give_time,ask_place
+D1.2,minimum_raw,give_time,ask_place,ask_place give_time,ask_place
+D1.2,minimum,give_time,ask_place,ask_place give_time,ask_place
+D1.3,P0,give_place,give_place,give_place,give_place
+D1.3,P1,give_place,other,give_place,
+D1.3,P2,give_place,other,give_place,
+D1.3,P3,give_place,give_place,give_place,give_place
+D1.3,arithmetic_raw,give_place,other,give_place,
+D1.3,arithmetic,give_place,give_place,give_place,give_place
+D1.3,geometric_raw,give_place,other,give_place,
+D1.3,geometric,give_place,give_place,give_place,give_place
+D1.3,minimum_raw,give_place,other,give_place,
+D1.3,minimum,give_place,give_place,give_place,give_place
+D1.4,P0,give_place,other,give_place,
+D1.4,P1,give_place,give_place,give_place,give_place
+D1.4,P2,give_place,other,give_place,
+D1.4,P3,give_place,other,give_place,
+D1.4,arithmetic_raw,give_place,ask_place,give_place,ask_place
+D1.4,arithmetic,give_place,ask_place,give_place,ask_place
+D1.4,geometric_raw,give_place,ask_place,give_place,ask_place
+D1.4,geometric,give_place,ask_place,give_place,ask_place
+D1.4,minimum_raw,give_place,ask_place,give_place,ask_place
+D1.4,minimum,give_place,ask_place,give_place,ask_place
+D2.1,P0,give_code,ask_code,ask_lead give_code,ask_code ask_lead
+D2.1,P1,give_code,give_code,ask_lead give_code,ask_lead give_code
+D2.1,P2,give_code,ask_lead,ask_lead give_code,ask_lead
+D2.1,P3,give_code,ask_lead,ask_lead give_code,ask_lead
+D2.1,arithmetic_raw,give_code,give_code,ask_lead give_code,ask_lead give_code
+D2.1,arithmetic,give_code,give_code,ask_lead give_code,ask_lead give_code
+D2.1,geometric_raw,give_code,give_code,ask_lead give_code,ask_lead give_code
+D2.1,geometric,give_code,give_code,ask_lead give_code,ask_lead give_code
+D2.1,minimum_raw,give_code,give_code,ask_lead give_code,ask_lead give_code
+D2.1,minimum,give_code,give_code,ask_lead give_code,ask_lead give_code
+D2.2,P0,give_lead,other,give_lead,
+D2.2,P1,give_lead,other,give_lead,
+D2.2,P2,give_lead,other,give_lead,
+D2.2,P3,give_lead,give_lead,give_lead,give_lead
+D2.2,arithmetic_raw,give_lead,other,give_lead,
+D2.2,arithmetic,give_lead,give_lead,give_lead,give_lead
+D2.2,geometric_raw,give_lead,other,give_lead,
+D2.2,geometric,give_lead,give_lead,give_lead,give_lead
+D2.2,minimum_raw,give_lead,other,give_lead,
+D2.2,minimum,give_lead,give_lead,give_lead,give_lead
+D2.3,P0,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,P1,ask_lead,other,ask_lead,
+D2.3,P2,ask_lead,other,ask_lead,
+D2.3,P3,ask_lead,other,ask_lead,
+D2.3,arithmetic_raw,ask_lead,other,ask_lead,
+D2.3,arithmetic,ask_lead,other,ask_lead,
+D2.3,geometric_raw,ask_lead,other,ask_lead,
+D2.3,geometric,ask_lead,other,ask_lead,
+D2.3,minimum_raw,ask_lead,other,ask_lead,
+D2.3,minimum,ask_lead,other,ask_lead,
+D2.4,P0,give_lead,give_lead,give_lead,give_lead
+D2.4,P1,give_lead,give_lead,give_lead,give_lead
+D2.4,P2,give_lead,other,give_lead,
+D2.4,P3,give_lead,give_lead,give_lead,give_lead
+D2.4,arithmetic_raw,give_lead,give_lead,give_lead,give_lead
+D2.4,arithmetic,give_lead,give_lead,give_lead,give_lead
+D2.4,geometric_raw,give_lead,give_lead,give_lead,give_lead
+D2.4,geometric,give_lead,give_lead,give_lead,give_lead
+D2.4,minimum_raw,give_lead,give_lead,give_lead,give_lead
+D2.4,minimum,give_lead,give_lead,give_lead,give_lead
+D3.1,P0,other,other,,
+D3.1,P1,other,other,,
+D3.1,P2,other,other,,
+D3.1,P3,other,other,,
+D3.1,arithmetic_raw,other,other,,
+D3.1,arithmetic,other,other,,
+D3.1,geometric_raw,other,other,,
+D3.1,geometric,other,other,,
+D3.1,minimum_raw,other,other,,
+D3.1,minimum,other,other,,
+D3.2,P0,other,ask_code,,ask_code
+D3.2,P1,other,other,,
+D3.2,P2,other,other,,
+D3.2,P3,other,other,,
+D3.2,arithmetic_raw,other,other,,
+D3.2,arithmetic,other,other,,
+D3.2,geometric_raw,other,other,,
+D3.2,geometric,other,other,,
+D3.2,minimum_raw,other,other,,
+D3.2,minimum,other,other,,
+D3.3,P0,other,give_code,,give_code
+D3.3,P1,other,give_code,,give_code
+D3.3,P2,other,other,,
+D3.3,P3,other,other,,
+D3.3,arithmetic_raw,other,ask_code,,ask_code
+D3.3,arithmetic,other,ask_code,,ask_code
+D3.3,geometric_raw,other,ask_code,,ask_code
+D3.3,geometric,other,ask_code,,ask_code
+D3.3,minimum_raw,other,ask_code,,ask_code
+D3.3,minimum,other,ask_code,,ask_code
+D3.4,P0,other,other,,
+D3.4,P1,other,other,,
+D3.4,P2,other,other,,
+D3.4,P3,other,other,,
+D3.4,arithmetic_raw,other,other,,
+D3.4,arithmetic,other,give_code,,give_code
+D3.4,geometric_raw,other,other,,
+D3.4,geometric,other,give_code,,give_code
+D3.4,minimum_raw,other,other,,
+D3.4,minimum,other,give_code,,give_code
+D4.1,P0,ask_code,ask_code,ask_code,ask_code
+D4.1,P1,ask_code,give_code,ask_code,give_code
+D4.1,P2,ask_code,other,ask_code,
+D4.1,P3,ask_code,other,ask_code,
+D4.1,arithmetic_raw,ask_code,ask_code,ask_code,ask_code
+D4.1,arithmetic,ask_code,ask_code,ask_code,ask_code
+D4.1,geometric_raw,ask_code,ask_code,ask_code,ask_code
+D4.1,geometric,ask_code,ask_code,ask_code,ask_code
+D4.1,minimum_raw,ask_code,give_code,ask_code,give_code
+D4.1,minimum,ask_code,give_code,ask_code,give_code
+D4.2,P0,give_code,give_code,give_code,give_code
+D4.2,P1,give_code,give_code,give_code,give_code
+D4.2,P2,give_code,other,give_code,
+D4.2,P3,give_code,other,give_code,
+D4.2,arithmetic_raw,give_code,give_code,give_code,give_code
+D4.2,arithmetic,give_code,give_code,give_code,give_code
+D4.2,geometric_raw,give_code,give_code,give_code,give_code
+D4.2,geometric,give_code,give_code,give_code,give_code
+D4.2,minimum_raw,give_code,give_code,give_code,give_code
+D4.2,minimum,give_code,give_code,give_code,give_code
+D4.3,P0,give_code,give_code,give_code,give_code
+D4.3,P1,give_code,give_code,give_code,give_code
+D4.3,P2,give_code,other,give_code,
+D4.3,P3,give_code,other,give_code,
+D4.3,arithmetic_raw,give_code,give_code,give_code,give_code
+D4.3,arithmetic,give_code,give_code,give_code,give_code
+D4.3,geometric_raw,give_code,give_code,give_code,give_code
+D4.3,geometric,give_code,give_code,give_code,give_code
+D4.3,minimum_raw,give_code,give_code,give_code,give_code
+D4.3,minimum,give_code,give_code,give_code,give_code
+D4.4,P0,ask_code,ask_code,ask_code,ask_code
+D4.4,P1,ask_code,give_code,ask_code,give_code
+D4.4,P2,ask_code,other,ask_code,
+D4.4,P3,ask_code,other,ask_code,
+D4.4,arithmetic_raw,ask_code,ask_code,ask_code,ask_code
+D4.4,arithmetic,ask_code,ask_code,ask_code,ask_code
+D4.4,geometric_raw,ask_code,ask_code,ask_code,ask_code
+D4.4,geometric,ask_code,ask_code,ask_code,ask_code
+D4.4,minimum_raw,ask_code,give_code,ask_code,give_code
+D4.4,minimum,ask_code,give_code,ask_code,give_code
+D5.1,P0,give_time,ask_place,ask_place give_time,ask_place ask_time
+D5.1,P1,give_time,ask_place,ask_place give_time,ask_place
+D5.1,P2,give_time,ask_place,ask_place give_time,ask_place
+D5.1,P3,give_time,ask_place,ask_place give_time,ask_place
+D5.1,arithmetic_raw,give_time,ask_place,ask_place give_time,ask_place
+D5.1,arithmetic,give_time,ask_place,ask_place give_time,ask_place
+D5.1,geometric_raw,give_time,ask_place,ask_place give_time,ask_place
+D5.1,geometric,give_time,ask_place,ask_place give_time,ask_place
+D5.1,minimum_raw,give_time,ask_place,ask_place give_time,ask_place
+D5.1,minimum,give_time,ask_place,ask_place give_time,ask_place
+D5.2,P0,give_place,give_place,give_place,give_place
+D5.2,P1,give_place,ask_place,give_place,ask_place
+D5.2,P2,give_place,ask_place,give_place,ask_place
+D5.2,P3,give_place,give_place,give_place,give_place
+D5.2,arithmetic_raw,give_place,ask_place,give_place,ask_place
+D5.2,arithmetic,give_place,give_place,give_place,give_place
+D5.2,geometric_raw,give_place,ask_place,give_place,ask_place
+D5.2,geometric,give_place,give_place,give_place,give_place
+D5.2,minimum_raw,give_place,ask_place,give_place,ask_place
+D5.2,minimum,give_place,give_place,give_place,give_place
+D5.3,P0,ask_time,ask_time,ask_time,ask_time
+D5.3,P1,ask_time,other,ask_time,
+D5.3,P2,ask_time,other,ask_time,
+D5.3,P3,ask_time,other,ask_time,
+D5.3,arithmetic_raw,ask_time,other,ask_time,
+D5.3,arithmetic,ask_time,other,ask_time,
+D5.3,geometric_raw,ask_time,other,ask_time,
+D5.3,geometric,ask_time,other,ask_time,
+D5.3,minimum_raw,ask_time,other,ask_time,
+D5.3,minimum,ask_time,other,ask_time,
+D5.4,P0,give_time,give_time,give_time,give_time
+D5.4,P1,give_time,other,give_time,
+D5.4,P2,give_time,other,give_time,
+D5.4,P3,give_time,other,give_time,
+D5.4,arithmetic_raw,give_time,other,give_time,
+D5.4,arithmetic,give_time,other,give_time,
+D5.4,geometric_raw,give_time,other,give_time,
+D5.4,geometric,give_time,other,give_time,
+D5.4,minimum_raw,give_time,other,give_time,
+D5.4,minimum,give_time,other,give_time,
+D6.1,P0,ask_lead,ask_code,ask_code ask_lead,ask_code ask_lead
+D6.1,P1,ask_lead,give_code,ask_code ask_lead,give_code
+D6.1,P2,ask_lead,other,ask_code ask_lead,
+D6.1,P3,ask_lead,other,ask_code ask_lead,
+D6.1,arithmetic_raw,ask_lead,ask_code,ask_code ask_lead,ask_code
+D6.1,arithmetic,ask_lead,ask_code,ask_code ask_lead,ask_code
+D6.1,geometric_raw,ask_lead,give_code,ask_code ask_lead,give_code
+D6.1,geometric,ask_lead,give_code,ask_code ask_lead,give_code
+D6.1,minimum_raw,ask_lead,give_code,ask_code ask_lead,give_code
+D6.1,minimum,ask_lead,give_code,ask_code ask_lead,give_code
+D6.2,P0,give_lead,ask_lead,give_code give_lead,ask_lead give_code
+D6.2,P1,give_lead,other,give_code give_lead,
+D6.2,P2,give_lead,other,give_code give_lead,
+D6.2,P3,give_lead,other,give_code give_lead,
+D6.2,arithmetic_raw,give_lead,other,give_code give_lead,
+D6.2,arithmetic,give_lead,other,give_code give_lead,
+D6.2,geometric_raw,give_lead,other,give_code give_lead,
+D6.2,geometric,give_lead,other,give_code give_lead,
+D6.2,minimum_raw,give_lead,other,give_code give_lead,
+D6.2,minimum,give_lead,other,give_code give_lead,
+D6.3,P0,other,other,,
+D6.3,P1,other,other,,
+D6.3,P2,other,other,,
+D6.3,P3,other,other,,
+D6.3,arithmetic_raw,other,other,,
+D6.3,arithmetic,other,other,,
+D6.3,geometric_raw,other,other,,
+D6.3,geometric,other,other,,
+D6.3,minimum_raw,other,other,,
+D6.3,minimum,other,other,,
+D6.4,P0,other,other,,
+D6.4,P1,other,other,,
+D6.4,P2,other,other,,
+D6.4,P3,other,other,,
+D6.4,arithmetic_raw,other,other,,
+D6.4,arithmetic,other,other,,
+D6.4,geometric_raw,other,other,,
+D6.4,geometric,other,other,,
+D6.4,minimum_raw,other,other,,
+D6.4,minimum,other,other,,
+D7.1,P0,give_place,other,give_place,
+D7.1,P1,give_place,give_place,give_place,give_place
+D7.1,P2,give_place,other,give_place,
+D7.1,P3,give_place,other,give_place,
+D7.1,arithmetic_raw,give_place,give_place,give_place,give_place
+D7.1,arithmetic,give_place,give_place,give_place,give_place
+D7.1,geometric_raw,give_place,give_place,give_place,give_place
+D7.1,geometric,give_place,give_place,give_place,give_place
+D7.1,minimum_raw,give_place,give_place,give_place,give_place
+D7.1,minimum,give_place,give_place,give_place,give_place
+D7.2,P0,ask_time,ask_time,ask_time,ask_time
+D7.2,P1,ask_time,give_place,ask_time,give_place
+D7.2,P2,ask_time,other,ask_time,
+D7.2,P3,ask_time,other,ask_time,
+D7.2,arithmetic_raw,ask_time,give_place,ask_time,give_place
+D7.2,arithmetic,ask_time,give_place,ask_time,give_place
+D7.2,geometric_raw,ask_time,give_place,ask_time,give_place
+D7.2,geometric,ask_time,give_place,ask_time,give_place
+D7.2,minimum_raw,ask_time,give_place,ask_time,give_place
+D7.2,minimum,ask_time,give_place,ask_time,give_place
+D7.3,P0,give_time,give_time,ask_lead give_time,give_time
+D7.3,P1,give_time,other,ask_lead give_time,
+D7.3,P2,give_time,other,ask_lead give_time,
+D7.3,P3,give_time,other,ask_lead give_time,
+D7.3,arithmetic_raw,give_time,other,ask_lead give_time,
+D7.3,arithmetic,give_time,other,ask_lead give_time,
+D7.3,geometric_raw,give_time,other,ask_lead give_time,
+D7.3,geometric,give_time,other,ask_lead give_time,
+D7.3,minimum_raw,give_time,other,ask_lead give_time,
+D7.3,minimum,give_time,other,ask_lead give_time,
+D7.4,P0,give_lead,give_lead,give_lead,give_lead
+D7.4,P1,give_lead,give_lead,give_lead,give_lead
+D7.4,P2,give_lead,other,give_lead,
+D7.4,P3,give_lead,other,give_lead,
+D7.4,arithmetic_raw,give_lead,ask_lead,give_lead,ask_lead
+D7.4,arithmetic,give_lead,ask_lead,give_lead,ask_lead
+D7.4,geometric_raw,give_lead,ask_lead,give_lead,ask_lead
+D7.4,geometric,give_lead,ask_lead,give_lead,ask_lead
+D7.4,minimum_raw,give_lead,ask_lead,give_lead,ask_lead
+D7.4,minimum,give_lead,ask_lead,give_lead,ask_lead
+D8.1,P0,other,give_time,,give_time
+D8.1,P1,other,ask_place,,ask_place
+D8.1,P2,other,ask_place,,ask_place
+D8.1,P3,other,ask_place,,ask_place
+D8.1,arithmetic_raw,other,ask_place,,ask_place
+D8.1,arithmetic,other,ask_place,,ask_place
+D8.1,geometric_raw,other,ask_place,,ask_place
+D8.1,geometric,other,ask_place,,ask_place
+D8.1,minimum_raw,other,ask_place,,ask_place
+D8.1,minimum,other,ask_place,,ask_place
+D8.2,P0,other,other,,
+D8.2,P1,other,other,,
+D8.2,P2,other,other,,
+D8.2,P3,other,other,,
+D8.2,arithmetic_raw,other,other,,
+D8.2,arithmetic,other,other,,
+D8.2,geometric_raw,other,other,,
+D8.2,geometric,other,other,,
+D8.2,minimum_raw,other,other,,
+D8.2,minimum,other,other,,
+D8.3,P0,other,other,,
+D8.3,P1,other,other,,
+D8.3,P2,other,other,,
+D8.3,P3,other,other,,
+D8.3,arithmetic_raw,other,other,,
+D8.3,arithmetic,other,other,,
+D8.3,geometric_raw,other,other,,
+D8.3,geometric,other,other,,
+D8.3,minimum_raw,other,other,,
+D8.3,minimum,other,other,,
+D8.4,P0,other,other,,
+D8.4,P1,other,other,,
+D8.4,P2,other,other,,
+D8.4,P3,other,other,,
+D8.4,arithmetic_raw,other,other,,
+D8.4,arithmetic,other,other,,
+D8.4,geometric_raw,other,other,,
+D8.4,geometric,other,other,,
+D8.4,minimum_raw,other,other,,
+D8.4,minimum,other,other,,
+D9.1,P0,ask_place,ask_place,ask_place,ask_place
+D9.1,P1,ask_place,ask_place,ask_place,ask_place
+D9.1,P2,ask_place,ask_place,ask_place,ask_place
+D9.1,P3,ask_place,ask_place,ask_place,ask_place
+D9.1,arithmetic_raw,ask_place,ask_place,ask_place,ask_place
+D9.1,arithmetic,ask_place,ask_place,ask_place,ask_place
+D9.1,geometric_raw,ask_place,ask_place,ask_place,ask_place
+D9.1,geometric,ask_place,ask_place,ask_place,ask_place
+D9.1,minimum_raw,ask_place,ask_place,ask_place,ask_place
+D9.1,minimum,ask_place,ask_place,ask_place,ask_place
+D9.2,P0,give_place,ask_time,ask_time give_place,ask_time
+D9.2,P1,give_place,give_time,ask_time give_place,give_time
+D9.2,P2,give_place,other,ask_time give_place,
+D9.2,P3,give_place,other,ask_time give_place,
+D9.2,arithmetic_raw,give_place,ask_time,ask_time give_place,ask_time
+D9.2,arithmetic,give_place,ask_time,ask_time give_place,ask_time
+D9.2,geometric_raw,give_place,give_time,ask_time give_place,give_time
+D9.2,geometric,give_place,give_time,ask_time give_place,give_time
+D9.2,minimum_raw,give_place,give_time,ask_time give_place,give_time
+D9.2,minimum,give_place,give_time,ask_time give_place,give_time
+D9.3,P0,give_time,give_time,give_time,give_time
+D9.3,P1,give_time,other,give_time,
+D9.3,P2,give_time,other,give_time,
+D9.3,P3,give_time,other,give_time,
+D9.3,arithmetic_raw,give_time,other,give_time,
+D9.3,arithmetic,give_time,give_time,give_time,give_time
+D9.3,geometric_raw,give_time,other,give_time,
+D9.3,geometric,give_time,other,give_time,
+D9.3,minimum_raw,give_time,other,give_time,
+D9.3,minimum,give_time,other,give_time,
+D9.4,P0,other,other,,
+D9.4,P1,other,other,,
+D9.4,P2,other,other,,
+D9.4,P3,other,other,,
+D9.4,arithmetic_raw,other,other,,
+D9.4,arithmetic,other,other,,
+D9.4,geometric_raw,other,other,,
+D9.4,geometric,other,other,,
+D9.4,minimum_raw,other,other,,
+D9.4,minimum,other,other,,
+D10.1,P0,give_lead,give_lead,give_lead,give_lead
+D10.1,P1,give_lead,give_lead,give_lead,give_lead
+D10.1,P2,give_lead,other,give_lead,
+D10.1,P3,give_lead,other,give_lead,
+D10.1,arithmetic_raw,give_lead,ask_lead,give_lead,ask_lead
+D10.1,arithmetic,give_lead,ask_lead,give_lead,ask_lead
+D10.1,geometric_raw,give_lead,ask_lead,give_lead,ask_lead
+D10.1,geometric,give_lead,ask_lead,give_lead,ask_lead
+D10.1,minimum_raw,give_lead,other,give_lead,
+D10.1,minimum,give_lead,other,give_lead,
+D10.2,P0,ask_code,ask_code,ask_code,ask_code
+D10.2,P1,ask_code,give_code,ask_code,give_code
+D10.2,P2,ask_code,other,ask_code,
+D10.2,P3,ask_code,other,ask_code,
+D10.2,arithmetic_raw,ask_code,ask_code,ask_code,ask_code
+D10.2,arithmetic,ask_code,ask_code,ask_code,ask_code
+D10.2,geometric_raw,ask_code,ask_code,ask_code,ask_code
+D10.2,geometric,ask_code,ask_code,ask_code,ask_code
+D10.2,minimum_raw,ask_code,give_code,ask_code,give_code
+D10.2,minimum,ask_code,give_code,ask_code,give_code
+D10.3,P0,give_code,give_code,give_code,give_code
+D10.3,P1,give_code,other,give_code,
+D10.3,P2,give_code,other,give_code,
+D10.3,P3,give_code,other,give_code,
+D10.3,arithmetic_raw,give_code,other,give_code,
+D10.3,arithmetic,give_code,give_code,give_code,give_code
+D10.3,geometric_raw,give_code,other,give_code,
+D10.3,geometric,give_code,give_code,give_code,give_code
+D10.3,minimum_raw,give_code,other,give_code,
+D10.3,minimum,give_code,give_code,give_code,give_code
+D10.4,P0,give_code,give_code,give_code give_lead,give_code give_lead
+D10.4,P1,give_code,give_lead,give_code give_lead,give_lead
+D10.4,P2,give_code,other,give_code give_lead,
+D10.4,P3,give_code,other,give_code give_lead,
+D10.4,arithmetic_raw,give_code,ask_lead,give_code give_lead,ask_lead
+D10.4,arithmetic,give_code,ask_lead,give_code give_lead,ask_lead
+D10.4,geometric_raw,give_code,ask_lead,give_code give_lead,ask_lead
+D10.4,geometric,give_code,ask_lead,give_code give_lead,ask_lead
+D10.4,minimum_raw,give_code,give_lead,give_code give_lead,give_lead
+D10.4,minimum,give_code,give_lead,give_code give_lead,give_lead
+D11.1,P0,ask_time,ask_place,ask_place ask_time,ask_place ask_time
+D11.1,P1,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,P2,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,P3,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,arithmetic_raw,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,arithmetic,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,geometric_raw,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,geometric,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,minimum_raw,ask_time,ask_place,ask_place ask_time,ask_place
+D11.1,minimum,ask_time,ask_place,ask_place ask_time,ask_place
+D11.2,P0,give_time,give_time,give_place give_time,give_place give_time
+D11.2,P1,give_time,give_place,give_place give_time,give_place
+D11.2,P2,give_time,other,give_place give_time,
+D11.2,P3,give_time,other,give_place give_time,
+D11.2,arithmetic_raw,give_time,ask_place,give_place give_time,ask_place
+D11.2,arithmetic,give_time,ask_place,give_place give_time,ask_place
+D11.2,geometric_raw,give_time,ask_place,give_place give_time,ask_place
+D11.2,geometric,give_time,ask_place,give_place give_time,ask_place
+D11.2,minimum_raw,give_time,ask_place,give_place give_time,ask_place
+D11.2,minimum,give_time,ask_place,give_place give_time,ask_place
+D11.3,P0,ask_place,ask_place,ask_place,ask_place
+D11.3,P1,ask_place,ask_place,ask_place,ask_place
+D11.3,P2,ask_place,ask_place,ask_place,ask_place
+D11.3,P3,ask_place,ask_place,ask_place,ask_place
+D11.3,arithmetic_raw,ask_place,ask_place,ask_place,ask_place
+D11.3,arithmetic,ask_place,ask_place,ask_place,ask_place
+D11.3,geometric_raw,ask_place,ask_place,ask_place,ask_place
+D11.3,geometric,ask_place,ask_place,ask_place,ask_place
+D11.3,minimum_raw,ask_place,ask_place,ask_place,ask_place
+D11.3,minimum,ask_place,ask_place,ask_place,ask_place
+D11.4,P0,give_place,give_place,give_place,give_place
+D11.4,P1,give_place,other,give_place,
+D11.4,P2,give_place,other,give_place,
+D11.4,P3,give_place,give_place,give_place,give_place
+D11.4,arithmetic_raw,give_place,other,give_place,
+D11.4,arithmetic,give_place,give_place,give_place,give_place
+D11.4,geometric_raw,give_place,other,give_place,
+D11.4,geometric,give_place,give_place,give_place,give_place
+D11.4,minimum_raw,give_place,other,give_place,
+D11.4,minimum,give_place,give_place,give_place,give_place
+D12.1,P0,ask_code,ask_code,ask_code,ask_code
+D12.1,P1,ask_code,give_code,ask_code,give_code
+D12.1,P2,ask_code,other,ask_code,
+D12.1,P3,ask_code,other,ask_code,
+D12.1,arithmetic_raw,ask_code,ask_code,ask_code,ask_code
+D12.1,arithmetic,ask_code,ask_code,ask_code,ask_code
+D12.1,geometric_raw,ask_code,ask_code,ask_code,ask_code
+D12.1,geometric,ask_code,ask_code,ask_code,ask_code
+D12.1,minimum_raw,ask_code,give_code,ask_code,give_code
+D12.1,minimum,ask_code,give_code,ask_code,give_code
+D12.2,P0,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,P1,ask_lead,give_lead,ask_lead,give_lead
+D12.2,P2,ask_lead,other,ask_lead,
+D12.2,P3,ask_lead,other,ask_lead,
+D12.2,arithmetic_raw,ask_lead,give_lead,ask_lead,give_lead
+D12.2,arithmetic,ask_lead,give_lead,ask_lead,give_lead
+D12.2,geometric_raw,ask_lead,give_lead,ask_lead,give_lead
+D12.2,geometric,ask_lead,give_lead,ask_lead,give_lead
+D12.2,minimum_raw,ask_lead,give_lead,ask_lead,give_lead
+D12.2,minimum,ask_lead,give_lead,ask_lead,give_lead
+D12.3,P0,give_lead,give_lead,give_lead,give_lead
+D12.3,P1,give_lead,give_lead,give_lead,give_lead
+D12.3,P2,give_lead,other,give_lead,
+D12.3,P3,give_lead,other,give_lead,
+D12.3,arithmetic_raw,give_lead,ask_lead,give_lead,ask_lead
+D12.3,arithmetic,give_lead,ask_lead,give_lead,ask_lead
+D12.3,geometric_raw,give_lead,ask_lead,give_lead,ask_lead
+D12.3,geometric,give_lead,ask_lead,give_lead,ask_lead
+D12.3,minimum_raw,give_lead,ask_lead,give_lead,ask_lead
+D12.3,minimum,give_lead,ask_lead,give_lead,ask_lead
+D12.4,P0,give_code,give_code,give_code,give_code
+D12.4,P1,give_code,give_code,give_code,give_code
+D12.4,P2,give_code,other,give_code,
+D12.4,P3,give_code,other,give_code,
+D12.4,arithmetic_raw,give_code,give_code,give_code,give_code
+D12.4,arithmetic,give_code,give_code,give_code,give_code
+D12.4,geometric_raw,give_code,give_code,give_code,give_code
+D12.4,geometric,give_code,give_code,give_code,give_code
+D12.4,minimum_raw,give_code,give_code,give_code,give_code
+D12.4,minimum,give_code,give_code,give_code,give_code
+A1,P0,other,other,,
+A1,P1,other,other,,
+A1,P2,other,other,,
+A1,P3,other,other,,
+A1,arithmetic_raw,other,other,,
+A1,arithmetic,other,other,,
+A1,geometric_raw,other,other,,
+A1,geometric,other,other,,
+A1,minimum_raw,other,other,,
+A1,minimum,other,other,,
+A2,P0,other,other,,
+A2,P1,other,other,,
+A2,P2,other,other,,
+A2,P3,other,other,,
+A2,arithmetic_raw,other,other,,
+A2,arithmetic,other,other,,
+A2,geometric_raw,other,other,,
+A2,geometric,other,other,,
+A2,minimum_raw,other,other,,
+A2,minimum,other,other,,
+A3,P0,other,other,,
+A3,P1,other,other,,
+A3,P2,other,other,,
+A3,P3,other,other,,
+A3,arithmetic_raw,other,other,,
+A3,arithmetic,other,other,,
+A3,geometric_raw,other,other,,
+A3,geometric,other,other,,
+A3,minimum_raw,other,other,,
+A3,minimum,other,other,,
+A5,P0,other,other,,
+A5,P1,other,other,,
+A5,P2,other,other,,
+A5,P3,other,other,,
+A5,arithmetic_raw,other,other,,
+A5,arithmetic,other,other,,
+A5,geometric_raw,other,other,,
+A5,geometric,other,other,,
+A5,minimum_raw,other,other,,
+A5,minimum,other,other,,
+A7,P0,other,other,,
+A7,P1,other,other,,
+A7,P2,other,other,,
+A7,P3,other,other,,
+A7,arithmetic_raw,other,other,,
+A7,arithmetic,other,other,,
+A7,geometric_raw,other,other,,
+A7,geometric,other,other,,
+A7,minimum_raw,other,other,,
+A7,minimum,other,other,,
+A8,P0,other,other,,
+A8,P1,other,other,,
+A8,P2,other,other,,
+A8,P3,other,other,,
+A8,arithmetic_raw,other,other,,
+A8,arithmetic,other,other,,
+A8,geometric_raw,other,other,,
+A8,geometric,other,other,,
+A8,minimum_raw,other,other,,
+A8,minimum,other,other,,
+A9,P0,other,other,,
+A9,P1,other,other,,
+A9,P2,other,other,,
+A9,P3,other,other,,
+A9,arithmetic_raw,other,other,,
+A9,arithmetic,other,other,,
+A9,geometric_raw,other,other,,
+A9,geometric,other,other,,
+A9,minimum_raw,other,other,,
+A9,minimum,other,other,,
+A10,P0,other,other,,
+A10,P1,other,other,,
+A10,P2,other,other,,
+A10,P3,other,other,,
+A10,arithmetic_raw,other,other,,
+A10,arithmetic,other,other,,
+A10,geometric_raw,other,other,,
+A10,geometric,other,other,,
+A10,minimum_raw,other,other,,
+A10,minimum,other,other,,
+A11,P0,other,other,,
+A11,P1,other,give_code,,give_code
+A11,P2,other,other,,
+A11,P3,other,other,,
+A11,arithmetic_raw,other,ask_code,,ask_code
+A11,arithmetic,other,ask_code,,ask_code
+A11,geometric_raw,other,give_code,,give_code
+A11,geometric,other,give_code,,give_code
+A11,minimum_raw,other,give_code,,give_code
+A11,minimum,other,give_code,,give_code
+A12,P0,other,other,,
+A12,P1,other,give_code,,give_code give_lead
+A12,P2,other,other,,
+A12,P3,other,other,,
+A12,arithmetic_raw,other,ask_code,,ask_code give_lead
+A12,arithmetic,other,ask_code,,ask_code give_lead
+A12,geometric_raw,other,ask_code,,ask_code give_lead
+A12,geometric,other,ask_code,,ask_code give_lead
+A12,minimum_raw,other,give_code,,give_code give_lead
+A12,minimum,other,give_code,,give_code give_lead
+A13,P0,other,other,,
+A13,P1,other,other,,
+A13,P2,other,other,,
+A13,P3,other,other,,
+A13,arithmetic_raw,other,other,,
+A13,arithmetic,other,other,,
+A13,geometric_raw,other,other,,
+A13,geometric,other,other,,
+A13,minimum_raw,other,other,,
+A13,minimum,other,other,,
+A16,P0,other,other,,
+A16,P1,other,other,,
+A16,P2,other,other,,
+A16,P3,other,other,,
+A16,arithmetic_raw,other,other,,
+A16,arithmetic,other,other,,
+A16,geometric_raw,other,other,,
+A16,geometric,other,other,,
+A16,minimum_raw,other,other,,
+A16,minimum,other,other,,
+A18,P0,other,other,,
+A18,P1,other,other,,
+A18,P2,other,other,,
+A18,P3,other,other,,
+A18,arithmetic_raw,other,other,,
+A18,arithmetic,other,other,,
+A18,geometric_raw,other,other,,
+A18,geometric,other,other,,
+A18,minimum_raw,other,other,,
+A18,minimum,other,other,,
+A19,P0,other,other,,
+A19,P1,other,other,,
+A19,P2,other,other,,
+A19,P3,other,other,,
+A19,arithmetic_raw,other,other,,
+A19,arithmetic,other,other,,
+A19,geometric_raw,other,other,,
+A19,geometric,other,other,,
+A19,minimum_raw,other,other,,
+A19,minimum,other,other,,
+A20,P0,other,other,,
+A20,P1,other,give_code,,give_code
+A20,P2,other,other,,
+A20,P3,other,other,,
+A20,arithmetic_raw,other,ask_code,,ask_code
+A20,arithmetic,other,ask_code,,ask_code
+A20,geometric_raw,other,ask_code,,ask_code
+A20,geometric,other,ask_code,,ask_code
+A20,minimum_raw,other,give_code,,give_code
+A20,minimum,other,give_code,,give_code
+A22,P0,other,other,,
+A22,P1,other,other,,
+A22,P2,other,other,,
+A22,P3,other,other,,
+A22,arithmetic_raw,other,other,,
+A22,arithmetic,other,other,,
+A22,geometric_raw,other,other,,
+A22,geometric,other,other,,
+A22,minimum_raw,other,other,,
+A22,minimum,other,other,,
+A24,P0,other,other,,
+A24,P1,other,other,,
+A24,P2,other,other,,
+A24,P3,other,other,,
+A24,arithmetic_raw,other,other,,
+A24,arithmetic,other,other,,
+A24,geometric_raw,other,other,,
+A24,geometric,other,other,,
+A24,minimum_raw,other,other,,
+A24,minimum,other,other,,
+A26,P0,other,other,,
+A26,P1,other,other,,
+A26,P2,other,other,,
+A26,P3,other,other,,
+A26,arithmetic_raw,other,other,,
+A26,arithmetic,other,other,,
+A26,geometric_raw,other,other,,
+A26,geometric,other,other,,
+A26,minimum_raw,other,other,,
+A26,minimum,other,other,,
+A28,P0,other,other,,
+A28,P1,other,other,,
+A28,P2,other,other,,
+A28,P3,other,other,,
+A28,arithmetic_raw,other,other,,
+A28,arithmetic,other,other,,
+A28,geometric_raw,other,other,,
+A28,geometric,other,other,,
+A28,minimum_raw,other,other,,
+A28,minimum,other,other,,
+A30,P0,other,give_time,,give_time
+A30,P1,other,other,,
+A30,P2,other,other,,
+A30,P3,other,other,,
+A30,arithmetic_raw,other,other,,
+A30,arithmetic,other,other,,
+A30,geometric_raw,other,other,,
+A30,geometric,other,other,,
+A30,minimum_raw,other,other,,
+A30,minimum,other,other,,
+A34,P0,other,other,,
+A34,P1,other,other,,
+A34,P2,other,other,,
+A34,P3,other,other,,
+A34,arithmetic_raw,other,other,,
+A34,arithmetic,other,other,,
+A34,geometric_raw,other,other,,
+A34,geometric,other,other,,
+A34,minimum_raw,other,other,,
+A34,minimum,other,other,,
+A35,P0,other,other,,
+A35,P1,other,other,,
+A35,P2,other,other,,
+A35,P3,other,other,,
+A35,arithmetic_raw,other,other,,
+A35,arithmetic,other,other,,
+A35,geometric_raw,other,other,,
+A35,geometric,other,other,,
+A35,minimum_raw,other,other,,
+A35,minimum,other,other,,
+A36,P0,other,other,,
+A36,P1,other,other,,
+A36,P2,other,other,,
+A36,P3,other,other,,
+A36,arithmetic_raw,other,other,,
+A36,arithmetic,other,other,,
+A36,geometric_raw,other,other,,
+A36,geometric,other,other,,
+A36,minimum_raw,other,other,,
+A36,minimum,other,other,,
+A38,P0,other,other,,
+A38,P1,other,other,,
+A38,P2,other,other,,
+A38,P3,other,other,,
+A38,arithmetic_raw,other,other,,
+A38,arithmetic,other,other,,
+A38,geometric_raw,other,other,,
+A38,geometric,other,other,,
+A38,minimum_raw,other,other,,
+A38,minimum,other,other,,
+A40,P0,other,other,,
+A40,P1,other,other,,
+A40,P2,other,other,,
+A40,P3,other,other,,
+A40,arithmetic_raw,other,other,,
+A40,arithmetic,other,other,,
+A40,geometric_raw,other,other,,
+A40,geometric,other,other,,
+A40,minimum_raw,other,other,,
+A40,minimum,other,other,,
+A51,P0,other,other,,
+A51,P1,other,other,,
+A51,P2,other,other,,
+A51,P3,other,other,,
+A51,arithmetic_raw,other,other,,
+A51,arithmetic,other,other,,
+A51,geometric_raw,other,other,,
+A51,geometric,other,other,,
+A51,minimum_raw,other,other,,
+A51,minimum,other,other,,
+A52,P0,other,other,,
+A52,P1,other,other,,
+A52,P2,other,other,,
+A52,P3,other,other,,
+A52,arithmetic_raw,other,other,,
+A52,arithmetic,other,other,,
+A52,geometric_raw,other,other,,
+A52,geometric,other,other,,
+A52,minimum_raw,other,other,,
+A52,minimum,other,other,,
+A54,P0,other,other,,
+A54,P1,other,other,,
+A54,P2,other,other,,
+A54,P3,other,other,,
+A54,arithmetic_raw,other,other,,
+A54,arithmetic,other,other,,
+A54,geometric_raw,other,other,,
+A54,geometric,other,other,,
+A54,minimum_raw,other,other,,
+A54,minimum,other,other,,
+A56,P0,other,other,,
+A56,P1,other,other,,
+A56,P2,other,other,,
+A56,P3,other,other,,
+A56,arithmetic_raw,other,other,,
+A56,arithmetic,other,other,,
+A56,geometric_raw,other,other,,
+A56,geometric,other,other,,
+A56,minimum_raw,other,other,,
+A56,minimum,other,other,,
+A60,P0,other,other,,
+A60,P1,other,other,,
+A60,P2,other,other,,
+A60,P3,other,other,,
+A60,arithmetic_raw,other,other,,
+A60,arithmetic,other,other,,
+A60,geometric_raw,other,other,,
+A60,geometric,other,other,,
+A60,minimum_raw,other,other,,
+A60,minimum,other,other,,
+A61,P0,other,other,,
+A61,P1,other,other,,
+A61,P2,other,other,,
+A61,P3,other,other,,
+A61,arithmetic_raw,other,other,,
+A61,arithmetic,other,other,,
+A61,geometric_raw,other,other,,
+A61,geometric,other,other,,
+A61,minimum_raw,other,other,,
+A61,minimum,other,other,,
+A62,P0,other,other,,
+A62,P1,other,other,,
+A62,P2,other,other,,
+A62,P3,other,other,,
+A62,arithmetic_raw,other,other,,
+A62,arithmetic,other,other,,
+A62,geometric_raw,other,other,,
+A62,geometric,other,other,,
+A62,minimum_raw,other,other,,
+A62,minimum,other,other,,
+A64,P0,other,other,,
+A64,P1,other,other,,
+A64,P2,other,other,,
+A64,P3,other,other,,
+A64,arithmetic_raw,other,other,,
+A64,arithmetic,other,other,,
+A64,geometric_raw,other,other,,
+A64,geometric,other,other,,
+A64,minimum_raw,other,other,,
+A64,minimum,other,other,,
+H1.1,P0,ask_code,ask_code,ask_code,ask_code
+H1.1,P1,ask_code,give_code,ask_code,give_code
+H1.1,P2,ask_code,other,ask_code,
+H1.1,P3,ask_code,other,ask_code,
+H1.1,arithmetic_raw,ask_code,give_code,ask_code,give_code
+H1.1,arithmetic,ask_code,give_code,ask_code,give_code
+H1.1,geometric_raw,ask_code,give_code,ask_code,give_code
+H1.1,geometric,ask_code,give_code,ask_code,give_code
+H1.1,minimum_raw,ask_code,give_code,ask_code,give_code
+H1.1,minimum,ask_code,give_code,ask_code,give_code
+H1.2,P0,other,ask_code,,ask_code
+H1.2,P1,other,give_code,,give_code
+H1.2,P2,other,other,,
+H1.2,P3,other,other,,
+H1.2,arithmetic_raw,other,ask_code,,ask_code
+H1.2,arithmetic,other,ask_code,,ask_code
+H1.2,geometric_raw,other,ask_code,,ask_code
+H1.2,geometric,other,ask_code,,ask_code
+H1.2,minimum_raw,other,give_code,,give_code
+H1.2,minimum,other,give_code,,give_code
+H1.3,P0,ask_code,ask_code,ask_code,ask_code
+H1.3,P1,ask_code,give_code,ask_code,give_code
+H1.3,P2,ask_code,other,ask_code,
+H1.3,P3,ask_code,other,ask_code,
+H1.3,arithmetic_raw,ask_code,give_code,ask_code,give_code
+H1.3,arithmetic,ask_code,give_code,ask_code,give_code
+H1.3,geometric_raw,ask_code,give_code,ask_code,give_code
+H1.3,geometric,ask_code,give_code,ask_code,give_code
+H1.3,minimum_raw,ask_code,give_code,ask_code,give_code
+H1.3,minimum,ask_code,give_code,ask_code,give_code
+H1.4,P0,give_code,give_code,give_code,give_code
+H1.4,P1,give_code,give_code,give_code,give_code
+H1.4,P2,give_code,other,give_code,
+H1.4,P3,give_code,other,give_code,
+H1.4,arithmetic_raw,give_code,give_code,give_code,give_code
+H1.4,arithmetic,give_code,give_code,give_code,give_code
+H1.4,geometric_raw,give_code,give_code,give_code,give_code
+H1.4,geometric,give_code,give_code,give_code,give_code
+H1.4,minimum_raw,give_code,give_code,give_code,give_code
+H1.4,minimum,give_code,give_code,give_code,give_code
+H2.1,P0,ask_time,ask_time,ask_time,ask_time
+H2.1,P1,ask_time,ask_place,ask_time,ask_place
+H2.1,P2,ask_time,ask_place,ask_time,ask_place
+H2.1,P3,ask_time,ask_place,ask_time,ask_place
+H2.1,arithmetic_raw,ask_time,ask_place,ask_time,ask_place
+H2.1,arithmetic,ask_time,ask_place,ask_time,ask_place
+H2.1,geometric_raw,ask_time,ask_place,ask_time,ask_place
+H2.1,geometric,ask_time,ask_place,ask_time,ask_place
+H2.1,minimum_raw,ask_time,ask_place,ask_time,ask_place
+H2.1,minimum,ask_time,ask_place,ask_time,ask_place
+H2.2,P0,other,give_time,,give_time
+H2.2,P1,other,other,,
+H2.2,P2,other,other,,
+H2.2,P3,other,other,,
+H2.2,arithmetic_raw,other,other,,
+H2.2,arithmetic,other,other,,
+H2.2,geometric_raw,other,other,,
+H2.2,geometric,other,other,,
+H2.2,minimum_raw,other,other,,
+H2.2,minimum,other,other,,
+H2.3,P0,ask_time,ask_time,ask_time,ask_time
+H2.3,P1,ask_time,give_place,ask_time,give_place
+H2.3,P2,ask_time,other,ask_time,
+H2.3,P3,ask_time,other,ask_time,
+H2.3,arithmetic_raw,ask_time,ask_place,ask_time,ask_place
+H2.3,arithmetic,ask_time,ask_place,ask_time,ask_place
+H2.3,geometric_raw,ask_time,ask_place,ask_time,ask_place
+H2.3,geometric,ask_time,ask_place,ask_time,ask_place
+H2.3,minimum_raw,ask_time,give_place,ask_time,give_place
+H2.3,minimum,ask_time,give_place,ask_time,give_place
+H2.4,P0,give_time,give_time,give_time,give_time
+H2.4,P1,give_time,give_place,give_time,give_place
+H2.4,P2,give_time,other,give_time,
+H2.4,P3,give_time,other,give_time,
+H2.4,arithmetic_raw,give_time,give_place,give_time,give_place
+H2.4,arithmetic,give_time,give_place,give_time,give_place
+H2.4,geometric_raw,give_time,give_place,give_time,give_place
+H2.4,geometric,give_time,give_place,give_time,give_place
+H2.4,minimum_raw,give_time,give_place,give_time,give_place
+H2.4,minimum,give_time,give_place,give_time,give_place
+H3.1,P0,ask_place,give_place,ask_place,give_place
+H3.1,P1,ask_place,ask_place,ask_place,ask_place
+H3.1,P2,ask_place,ask_place,ask_place,ask_place
+H3.1,P3,ask_place,ask_place,ask_place,ask_place
+H3.1,arithmetic_raw,ask_place,ask_place,ask_place,ask_place
+H3.1,arithmetic,ask_place,ask_place,ask_place,ask_place
+H3.1,geometric_raw,ask_place,ask_place,ask_place,ask_place
+H3.1,geometric,ask_place,ask_place,ask_place,ask_place
+H3.1,minimum_raw,ask_place,ask_place,ask_place,ask_place
+H3.1,minimum,ask_place,ask_place,ask_place,ask_place
+H3.2,P0,other,give_place,,give_place
+H3.2,P1,other,give_place,,give_place
+H3.2,P2,other,other,,
+H3.2,P3,other,other,,
+H3.2,arithmetic_raw,other,ask_place,,ask_place
+H3.2,arithmetic,other,ask_place,,ask_place
+H3.2,geometric_raw,other,ask_place,,ask_place
+H3.2,geometric,other,ask_place,,ask_place
+H3.2,minimum_raw,other,ask_place,,ask_place
+H3.2,minimum,other,ask_place,,ask_place
+H3.3,P0,other,give_place,,give_place
+H3.3,P1,other,give_place,,give_place
+H3.3,P2,other,other,,
+H3.3,P3,other,other,,
+H3.3,arithmetic_raw,other,ask_place,,ask_place
+H3.3,arithmetic,other,give_place,,give_place
+H3.3,geometric_raw,other,ask_place,,ask_place
+H3.3,geometric,other,give_place,,give_place
+H3.3,minimum_raw,other,give_place,,give_place
+H3.3,minimum,other,give_place,,give_place
+H3.4,P0,other,other,,
+H3.4,P1,other,other,,
+H3.4,P2,other,other,,
+H3.4,P3,other,other,,
+H3.4,arithmetic_raw,other,other,,
+H3.4,arithmetic,other,other,,
+H3.4,geometric_raw,other,other,,
+H3.4,geometric,other,other,,
+H3.4,minimum_raw,other,other,,
+H3.4,minimum,other,other,,
+H4.1,P0,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,P1,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,P2,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,P3,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,arithmetic_raw,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,arithmetic,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,geometric_raw,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,geometric,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,minimum_raw,ask_lead,ask_lead,ask_lead,ask_lead
+H4.1,minimum,ask_lead,ask_lead,ask_lead,ask_lead
+H4.2,P0,give_lead,give_lead,give_lead,give_lead
+H4.2,P1,give_lead,other,give_lead,
+H4.2,P2,give_lead,other,give_lead,
+H4.2,P3,give_lead,give_lead,give_lead,give_lead
+H4.2,arithmetic_raw,give_lead,other,give_lead,
+H4.2,arithmetic,give_lead,give_lead,give_lead,give_lead
+H4.2,geometric_raw,give_lead,other,give_lead,
+H4.2,geometric,give_lead,give_lead,give_lead,give_lead
+H4.2,minimum_raw,give_lead,other,give_lead,
+H4.2,minimum,give_lead,give_lead,give_lead,give_lead
+H4.3,P0,ask_lead,ask_lead,ask_lead,ask_lead
+H4.3,P1,ask_lead,give_lead,ask_lead,give_lead
+H4.3,P2,ask_lead,other,ask_lead,
+H4.3,P3,ask_lead,other,ask_lead,
+H4.3,arithmetic_raw,ask_lead,ask_lead,ask_lead,ask_lead
+H4.3,arithmetic,ask_lead,ask_lead,ask_lead,ask_lead
+H4.3,geometric_raw,ask_lead,ask_lead,ask_lead,ask_lead
+H4.3,geometric,ask_lead,ask_lead,ask_lead,ask_lead
+H4.3,minimum_raw,ask_lead,ask_lead,ask_lead,ask_lead
+H4.3,minimum,ask_lead,ask_lead,ask_lead,ask_lead
+H4.4,P0,give_lead,give_lead,give_lead,give_lead
+H4.4,P1,give_lead,other,give_lead,
+H4.4,P2,give_lead,other,give_lead,
+H4.4,P3,give_lead,give_lead,give_lead,give_lead
+H4.4,arithmetic_raw,give_lead,other,give_lead,
+H4.4,arithmetic,give_lead,give_lead,give_lead,give_lead
+H4.4,geometric_raw,give_lead,other,give_lead,
+H4.4,geometric,give_lead,give_lead,give_lead,give_lead
+H4.4,minimum_raw,give_lead,other,give_lead,
+H4.4,minimum,give_lead,give_lead,give_lead,give_lead

@@ -1,0 +1,38 @@
+{
+  "modality": "llm",
+  "backend": "open_rknpu2",
+  "path": "third-party/open_rknpu2_lm_infer/Qwen3-4B-W4A8-Mixed-QQQ-Rot-RK3588.rkopen",
+  "context_length": 8192,
+  "session_id": "agent-main",
+  "params": {
+    "system_prompt": "Kamu adalah LAM, asisten AI lokal yang membantu, jelas, dan jujur. Utamakan catatan memori yang diberikan saat menjawab.",
+    "chat_template": "model",
+    "thinking_mode": "disabled",
+    "reasoning_format": "none",
+    "sampler": {
+      "mode": "standard",
+      "temperature": 0.35,
+      "top_p": 0.9,
+      "top_k": 30,
+      "min_p": 0.05,
+      "penalty_repeat": 1.1,
+      "penalty_freq": 0.0,
+      "penalty_present": 0.0,
+      "penalty_last_n": 64,
+      "seed": 42
+    },
+    "max_token_repeat_streak": 16
+  },
+  "backends": {
+    "open_rknpu2": {
+      "context_tokens": 8192,
+      "prefill_chunk_tokens": 128,
+      "prefill_lanes": 1,
+      "compute_threads": 4,
+      "npu_core_mask": 7,
+      "cpu_affinity_mask": 240,
+      "autotune_enabled": false,
+      "attention_tile_tokens": 512
+    }
+  }
+}

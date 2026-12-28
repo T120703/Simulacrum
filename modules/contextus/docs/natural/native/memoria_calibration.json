@@ -1,0 +1,17 @@
+{
+  "parameters": {
+    "selective_both": {
+      "threshold": 0.73,
+      "margin": 0.01,
+      "candidate": 0.68
+    },
+    "dialogue_state": {
+      "threshold": 0.665,
+      "margin": 0.03
+    }
+  },
+  "combinations": {
+    "selective_both": 7956,
+    "dialogue_state": 884
+  }
+}

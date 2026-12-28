@@ -181,6 +181,13 @@ void ChatCLI::on_generation_done() {
 
     input_widget_->set_state(InputState::Idle);
     input_widget_->render();
+    if (delivery_handler_) {
+        const bool complete = state_.pending_error.empty() && !state_.cancel_requested.load()
+                              && !state_.pending_response.empty();
+        if (state_.pending_error.empty() && !state_.pending_response.empty())
+            rendered_text_ = state_.pending_response;
+        delivery_handler_(rendered_text_, complete);
+    }
 }
 
 void ChatCLI::on_streaming_update() {
@@ -197,6 +204,7 @@ void ChatCLI::on_streaming_update() {
     }
 
     if (chat_widget_->has_streaming()) {
+        if (delivery_handler_) rendered_text_ = content;
         chat_widget_->set_last_streaming_body(content, reasoning);
     }
 
@@ -280,6 +288,7 @@ void ChatCLI::process_input(const std::string& raw_input) {
     input_widget_->set_state(InputState::Generating);
     input_widget_->render();
 
+    rendered_text_.clear();
     gen_->start(input);
 
     while (state_.is_generating.load(std::memory_order_acquire)) {

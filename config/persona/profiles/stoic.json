@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "id": "stoic",
+  "extends": "default",
+  "traits": {"composure": 0.95, "patience": 0.9, "resilience": 0.85, "emotionality": 0.25},
+  "temperament": {"negative": {"sensitivity": 0.75}},
+  "vigilance": {"baseline": 0.35, "recovery_rate": 0.08}
+}

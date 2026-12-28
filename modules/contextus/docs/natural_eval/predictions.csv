@@ -1,0 +1,259 @@
+id,method,label,primary,gold,pairs
+1,implicit,ask_code,ask_code,ask_code,ask_code
+1,full_combined,ask_code,other,ask_code,
+1,open_set,ask_code,other,ask_code,
+1,selective_semantic,ask_code,ask_code,ask_code,ask_code
+1,selective_open,ask_code,other,ask_code,
+1,selective_both,ask_code,other,ask_code,
+2,implicit,ask_time,ask_time,ask_time,ask_time
+2,full_combined,ask_time,ask_time,ask_time,ask_time
+2,open_set,ask_time,ask_time,ask_time,ask_time
+2,selective_semantic,ask_time,ask_time,ask_time,ask_time
+2,selective_open,ask_time,ask_time,ask_time,ask_time
+2,selective_both,ask_time,ask_time,ask_time,ask_time
+3,implicit,ask_place,ask_place,ask_place,ask_place
+3,full_combined,ask_place,ask_place,ask_place,ask_place
+3,open_set,ask_place,ask_place,ask_place,ask_place
+3,selective_semantic,ask_place,ask_place,ask_place,ask_place
+3,selective_open,ask_place,ask_place,ask_place,ask_place
+3,selective_both,ask_place,ask_place,ask_place,ask_place
+4,implicit,ask_lead,ask_lead,ask_lead,ask_lead
+4,full_combined,ask_lead,ask_lead,ask_lead,ask_lead
+4,open_set,ask_lead,ask_lead,ask_lead,ask_lead
+4,selective_semantic,ask_lead,ask_lead,ask_lead,ask_lead
+4,selective_open,ask_lead,ask_lead,ask_lead,ask_lead
+4,selective_both,ask_lead,ask_lead,ask_lead,ask_lead
+5,implicit,give_code,ask_code,give_code,ask_code
+5,full_combined,give_code,other,give_code,
+5,open_set,give_code,other,give_code,
+5,selective_semantic,give_code,ask_code,give_code,ask_code
+5,selective_open,give_code,other,give_code,
+5,selective_both,give_code,other,give_code,
+6,implicit,give_time,give_time,give_time,give_time
+6,full_combined,give_time,give_time,give_time,give_time
+6,open_set,give_time,give_time,give_time,give_time
+6,selective_semantic,give_time,give_time,give_time,give_time
+6,selective_open,give_time,give_time,give_time,give_time
+6,selective_both,give_time,give_time,give_time,give_time
+7,implicit,give_place,give_place,give_place,give_place
+7,full_combined,give_place,give_place,give_place,give_place
+7,open_set,give_place,give_place,give_place,give_place
+7,selective_semantic,give_place,give_place,give_place,give_place
+7,selective_open,give_place,give_place,give_place,give_place
+7,selective_both,give_place,give_place,give_place,give_place
+8,implicit,give_lead,give_time,give_lead,give_time
+8,full_combined,give_lead,give_time,give_lead,give_time
+8,open_set,give_lead,give_time,give_lead,give_time
+8,selective_semantic,give_lead,give_time,give_lead,give_time
+8,selective_open,give_lead,give_time,give_lead,give_time
+8,selective_both,give_lead,give_time,give_lead,give_time
+9,implicit,ask_code,ask_code,ask_code,ask_code
+9,full_combined,ask_code,other,ask_code,
+9,open_set,ask_code,other,ask_code,
+9,selective_semantic,ask_code,ask_code,ask_code,ask_code
+9,selective_open,ask_code,other,ask_code,
+9,selective_both,ask_code,ask_code,ask_code,ask_code
+10,implicit,ask_time,ask_time,ask_time,ask_time
+10,full_combined,ask_time,ask_time,ask_time,ask_time
+10,open_set,ask_time,ask_time,ask_time,ask_time
+10,selective_semantic,ask_time,ask_time,ask_time,ask_time
+10,selective_open,ask_time,ask_time,ask_time,ask_time
+10,selective_both,ask_time,ask_time,ask_time,ask_time
+11,implicit,ask_place,ask_place,ask_place,ask_place
+11,full_combined,ask_place,other,ask_place,
+11,open_set,ask_place,other,ask_place,
+11,selective_semantic,ask_place,ask_place,ask_place,ask_place
+11,selective_open,ask_place,ask_place,ask_place,ask_place
+11,selective_both,ask_place,ask_place,ask_place,ask_place
+12,implicit,ask_lead,ask_lead,ask_lead,ask_lead
+12,full_combined,ask_lead,ask_lead,ask_lead,ask_lead
+12,open_set,ask_lead,ask_lead,ask_lead,ask_lead
+12,selective_semantic,ask_lead,ask_lead,ask_lead,ask_lead
+12,selective_open,ask_lead,ask_lead,ask_lead,ask_lead
+12,selective_both,ask_lead,ask_lead,ask_lead,ask_lead
+13,implicit,give_code,ask_code,give_code,ask_code
+13,full_combined,give_code,other,give_code,
+13,open_set,give_code,other,give_code,
+13,selective_semantic,give_code,ask_code,give_code,ask_code
+13,selective_open,give_code,other,give_code,
+13,selective_both,give_code,other,give_code,
+14,implicit,give_time,give_time,give_time,give_time
+14,full_combined,give_time,give_time,give_time,give_time
+14,open_set,give_time,give_time,give_time,give_time
+14,selective_semantic,give_time,give_time,give_time,give_time
+14,selective_open,give_time,give_time,give_time,give_time
+14,selective_both,give_time,give_time,give_time,give_time
+15,implicit,give_place,ask_place,give_place,ask_place
+15,full_combined,give_place,other,give_place,
+15,open_set,give_place,other,give_place,
+15,selective_semantic,give_place,ask_place,give_place,ask_place
+15,selective_open,give_place,other,give_place,
+15,selective_both,give_place,other,give_place,
+16,implicit,give_lead,give_lead,give_lead,give_lead
+16,full_combined,give_lead,give_lead,give_lead,give_lead
+16,open_set,give_lead,give_lead,give_lead,give_lead
+16,selective_semantic,give_lead,give_lead,give_lead,give_lead
+16,selective_open,give_lead,give_lead,give_lead,give_lead
+16,selective_both,give_lead,give_lead,give_lead,give_lead
+17,implicit,ask_time,ask_time,give_code ask_time,ask_time
+17,full_combined,ask_time,other,give_code ask_time,
+17,open_set,ask_time,other,give_code ask_time,
+17,selective_semantic,ask_time,ask_time,give_code ask_time,ask_time
+17,selective_open,ask_time,ask_time,give_code ask_time,ask_time
+17,selective_both,ask_time,ask_time,give_code ask_time,ask_time
+18,implicit,ask_lead,ask_place,give_place ask_lead,ask_place
+18,full_combined,ask_lead,ask_place,give_place ask_lead,ask_place
+18,open_set,ask_lead,ask_place,give_place ask_lead,ask_place
+18,selective_semantic,ask_lead,ask_place,give_place ask_lead,ask_place
+18,selective_open,ask_lead,ask_place,give_place ask_lead,ask_place
+18,selective_both,ask_lead,ask_place,give_place ask_lead,ask_place
+19,implicit,ask_code,give_time,give_time ask_code,give_time
+19,full_combined,ask_code,other,give_time ask_code,
+19,open_set,ask_code,other,give_time ask_code,
+19,selective_semantic,ask_code,ask_time,give_time ask_code,ask_code give_time
+19,selective_open,ask_code,give_time,give_time ask_code,give_time
+19,selective_both,ask_code,other,give_time ask_code,ask_code give_time
+20,implicit,ask_place,ask_place,give_lead ask_place,ask_place
+20,full_combined,ask_place,ask_place,give_lead ask_place,ask_place give_lead
+20,open_set,ask_place,ask_place,give_lead ask_place,ask_place
+20,selective_semantic,ask_place,ask_place,give_lead ask_place,ask_place
+20,selective_open,ask_place,ask_place,give_lead ask_place,ask_place
+20,selective_both,ask_place,ask_place,give_lead ask_place,ask_place
+21,implicit,ask_place,ask_code,give_code ask_place,ask_code
+21,full_combined,ask_place,other,give_code ask_place,
+21,open_set,ask_place,other,give_code ask_place,
+21,selective_semantic,ask_place,ask_place,give_code ask_place,ask_place
+21,selective_open,ask_place,other,give_code ask_place,
+21,selective_both,ask_place,ask_place,give_code ask_place,ask_place
+22,implicit,ask_lead,give_time,give_time ask_lead,give_time
+22,full_combined,ask_lead,give_time,give_time ask_lead,give_time
+22,open_set,ask_lead,give_time,give_time ask_lead,give_time
+22,selective_semantic,ask_lead,give_time,give_time ask_lead,give_time
+22,selective_open,ask_lead,give_time,give_time ask_lead,give_time
+22,selective_both,ask_lead,give_time,give_time ask_lead,give_time
+23,implicit,ask_time,ask_time,give_place ask_time,ask_time
+23,full_combined,ask_time,other,give_place ask_time,
+23,open_set,ask_time,other,give_place ask_time,
+23,selective_semantic,ask_time,ask_time,give_place ask_time,ask_time
+23,selective_open,ask_time,ask_time,give_place ask_time,ask_time
+23,selective_both,ask_time,ask_time,give_place ask_time,ask_time
+24,implicit,ask_code,ask_time,give_lead ask_code,ask_time
+24,full_combined,ask_code,other,give_lead ask_code,
+24,open_set,ask_code,other,give_lead ask_code,
+24,selective_semantic,ask_code,ask_time,give_lead ask_code,ask_time
+24,selective_open,ask_code,other,give_lead ask_code,
+24,selective_both,ask_code,other,give_lead ask_code,
+25,implicit,ask_time,ask_time,ask_time,ask_time
+25,full_combined,ask_time,ask_time,ask_time,ask_time
+25,open_set,ask_time,ask_time,ask_time,ask_time
+25,selective_semantic,ask_time,ask_time,ask_time,ask_time
+25,selective_open,ask_time,ask_time,ask_time,ask_time
+25,selective_both,ask_time,ask_time,ask_time,ask_time
+26,implicit,ask_place,ask_place,ask_place,ask_place
+26,full_combined,ask_place,ask_place,ask_place,ask_place
+26,open_set,ask_place,ask_place,ask_place,ask_place
+26,selective_semantic,ask_place,ask_place,ask_place,ask_place
+26,selective_open,ask_place,ask_place,ask_place,ask_place
+26,selective_both,ask_place,ask_place,ask_place,ask_place
+27,implicit,ask_lead,ask_lead,ask_lead,ask_lead
+27,full_combined,ask_lead,ask_lead,ask_lead,ask_lead
+27,open_set,ask_lead,ask_lead,ask_lead,ask_lead
+27,selective_semantic,ask_lead,ask_lead,ask_lead,ask_lead
+27,selective_open,ask_lead,ask_lead,ask_lead,ask_lead
+27,selective_both,ask_lead,ask_lead,ask_lead,ask_lead
+28,implicit,ask_code,ask_code,ask_code,ask_code
+28,full_combined,ask_code,other,ask_code,
+28,open_set,ask_code,other,ask_code,
+28,selective_semantic,ask_code,ask_code,ask_code,ask_code
+28,selective_open,ask_code,other,ask_code,
+28,selective_both,ask_code,ask_code,ask_code,ask_code
+29,implicit,ask_place,give_place,give_time ask_place,give_place
+29,full_combined,ask_place,ask_place,give_time ask_place,ask_place
+29,open_set,ask_place,give_place,give_time ask_place,give_place
+29,selective_semantic,ask_place,ask_place,give_time ask_place,ask_place
+29,selective_open,ask_place,give_place,give_time ask_place,give_place
+29,selective_both,ask_place,ask_place,give_time ask_place,ask_place
+30,implicit,ask_time,ask_time,give_lead ask_time,ask_time
+30,full_combined,ask_time,other,give_lead ask_time,
+30,open_set,ask_time,other,give_lead ask_time,
+30,selective_semantic,ask_time,ask_time,give_lead ask_time,ask_time
+30,selective_open,ask_time,ask_time,give_lead ask_time,ask_time
+30,selective_both,ask_time,ask_time,give_lead ask_time,ask_time
+31,implicit,ask_lead,ask_code,give_code ask_lead,ask_code
+31,full_combined,ask_lead,ask_code,give_code ask_lead,ask_code
+31,open_set,ask_lead,ask_code,give_code ask_lead,ask_code
+31,selective_semantic,ask_lead,ask_code,give_code ask_lead,ask_code
+31,selective_open,ask_lead,ask_code,give_code ask_lead,ask_code
+31,selective_both,ask_lead,ask_code,give_code ask_lead,ask_code
+32,implicit,ask_code,give_time,give_place ask_code,give_time
+32,full_combined,ask_code,give_time,give_place ask_code,give_time
+32,open_set,ask_code,give_time,give_place ask_code,give_time
+32,selective_semantic,ask_code,give_time,give_place ask_code,give_time
+32,selective_open,ask_code,give_time,give_place ask_code,give_time
+32,selective_both,ask_code,give_time,give_place ask_code,give_time
+33,implicit,other,ask_lead,,ask_lead
+33,full_combined,other,ask_lead,,ask_lead
+33,open_set,other,ask_lead,,ask_lead
+33,selective_semantic,other,ask_lead,,ask_lead
+33,selective_open,other,ask_lead,,ask_lead
+33,selective_both,other,ask_lead,,ask_lead
+34,implicit,other,ask_time,,ask_time
+34,full_combined,other,other,,
+34,open_set,other,other,,
+34,selective_semantic,other,ask_time,,ask_time
+34,selective_open,other,other,,
+34,selective_both,other,other,,
+35,implicit,other,ask_place,,ask_place
+35,full_combined,other,other,,
+35,open_set,other,other,,
+35,selective_semantic,other,ask_place,,ask_place
+35,selective_open,other,other,,
+35,selective_both,other,other,,
+36,implicit,other,ask_time,,ask_time
+36,full_combined,other,other,,
+36,open_set,other,other,,
+36,selective_semantic,other,ask_time,,ask_time
+36,selective_open,other,other,,
+36,selective_both,other,other,,
+37,implicit,other,other,,
+37,full_combined,other,other,,
+37,open_set,other,other,,
+37,selective_semantic,other,other,,
+37,selective_open,other,other,,
+37,selective_both,other,other,,
+38,implicit,other,ask_time,,ask_time
+38,full_combined,other,give_time,,give_time
+38,open_set,other,ask_time,,ask_time
+38,selective_semantic,other,give_time,,give_time
+38,selective_open,other,ask_time,,ask_time
+38,selective_both,other,give_time,,give_time
+39,implicit,ask_time,ask_time,ask_time,ask_time
+39,full_combined,ask_time,ask_time,ask_time,ask_time
+39,open_set,ask_time,ask_time,ask_time,ask_time
+39,selective_semantic,ask_time,ask_time,ask_time,ask_time
+39,selective_open,ask_time,ask_time,ask_time,ask_time
+39,selective_both,ask_time,ask_time,ask_time,ask_time
+40,implicit,ask_place,ask_place,ask_place,ask_place
+40,full_combined,ask_place,ask_place,ask_place,ask_place
+40,open_set,ask_place,ask_place,ask_place,ask_place
+40,selective_semantic,ask_place,ask_place,ask_place,ask_place
+40,selective_open,ask_place,ask_place,ask_place,ask_place
+40,selective_both,ask_place,ask_place,ask_place,ask_place
+41,implicit,ask_code,give_time,give_time ask_code,give_time
+41,full_combined,ask_code,give_time,give_time ask_code,give_time
+41,open_set,ask_code,give_time,give_time ask_code,give_time
+41,selective_semantic,ask_code,give_time,give_time ask_code,give_time
+41,selective_open,ask_code,give_time,give_time ask_code,give_time
+41,selective_both,ask_code,give_time,give_time ask_code,give_time
+42,implicit,ask_lead,ask_code,give_place ask_lead,ask_code
+42,full_combined,ask_lead,ask_code,give_place ask_lead,ask_code
+42,open_set,ask_lead,ask_code,give_place ask_lead,ask_code
+42,selective_semantic,ask_lead,ask_code,give_place ask_lead,ask_code
+42,selective_open,ask_lead,ask_code,give_place ask_lead,ask_code
+42,selective_both,ask_lead,ask_code,give_place ask_lead,ask_code
+43,implicit,other,ask_time,,ask_time
+43,full_combined,other,ask_time,,ask_time
+43,open_set,other,ask_time,,ask_time
+43,selective_semantic,other,ask_time,,ask_time
+43,selective_open,other,ask_time,,ask_time
+43,selective_both,other,ask_time,,ask_time

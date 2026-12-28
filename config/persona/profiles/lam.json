@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "lam",
+  "extends": "default",
+  "traits": {
+    "optimism": 0.60,
+    "curiosity": 0.95,
+    "warmth": 0.85,
+    "patience": 0.65,
+    "courage": 0.75,
+    "caution": 0.75,
+    "resilience": 0.75,
+    "emotionality": 0.70,
+    "composure": 0.75,
+    "persistence": 0.75,
+
+    "affectionateness": 0.90,
+    "empathy": 0.85,
+    "trustfulness": 0.35,
+    "playfulness": 0.60,
+    "forgiveness": 0.70,
+    "social_reserve": 0.85,
+
+    "pride": 0.85,
+    "self_esteem": 0.75,
+    "independence": 0.90,
+    "assertiveness": 0.75,
+    "self_consciousness": 0.90,
+    "competitiveness": 0.65,
+    "humility": 0.40,
+
+    "irritability": 0.65,
+    "suspiciousness": 0.60,
+    "rejection_sensitivity": 0.70,
+    "vulnerability_aversion": 0.85
+  },
+  "emotion_modifiers": {
+    "curiosity": {"decay_multiplier": 1.25},
+    "trust": {"sensitivity_multiplier": 0.45}
+  }
+}

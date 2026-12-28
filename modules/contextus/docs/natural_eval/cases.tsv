@@ -1,0 +1,43 @@
+ask_code	Ada nomor tiket untuk laporan AC yang bocor kemarin?
+ask_time	Jadwal teknisinya maju atau tetap sore ini?
+ask_place	Saya sudah sampai gedung, harus melapor ke mana?
+ask_lead	Kalau petugas pertama berhalangan, siapa yang pegang kasusnya?
+give_code	Nomor tiket yang tercetak di kuitansi saya 73482.
+give_time	Teknisi baru bisa datang besok antara jam dua dan tiga.
+give_place	Loket pengaduan sementara pindah ke dekat pintu belakang.
+give_lead	Bu Ratna yang menangani laporan saya sejak Senin.
+ask_code	Saya kehilangan nomor laporan. Bisa kirim ulang nomor itu?
+ask_time	Saya perlu tahu kapan listrik bisa dinyalakan lagi.
+ask_place	Di mana saya bisa mengambil kunci cadangan?
+ask_lead	Tolong kabari siapa pengganti petugas malam.
+give_code	Saya cek lagi, nomor laporannya 81206, tadi salah baca.
+give_time	Pemeriksaan diundur sampai Jumat pagi.
+give_place	Kuncinya dititipkan di pos satpam sebelah timur.
+give_lead	Pak Dimas menggantikan Bu Ratna untuk giliran malam.
+give_code ask_time	Tiket saya 60418. Kira-kira kapan ada kabar dari teknisi?
+give_place ask_lead	Saya menunggu di lobi. Siapa yang bisa saya temui?
+give_time ask_code	Besok pagi saya datang. Nomor tiketnya belum saya simpan, bisa dikirim?
+give_lead ask_place	Pak Arif sudah ditunjuk. Saya mesti menemui beliau di mana?
+give_code ask_place	Di slip saya tertulis 92514. Pengambilannya di loket mana?
+give_time ask_lead	Katanya jam sebelas. Yang akan menerima saya nanti siapa?
+give_place ask_time	Saya taruh di meja resepsionis. Bisa pastikan kapan diambil?
+give_lead ask_code	Dewi sudah ambil alih laporan ini. Nomor laporannya belum saya terima.
+ask_time	Saya masih menunggu kepastian jam mulai pemeriksaan.
+ask_place	Yang belum jelas buat saya tempat mengambil barangnya.
+ask_lead	Saya belum punya nama petugas yang bertanggung jawab.
+ask_code	Saya perlu nomor tiketnya sebelum mengisi formulir.
+give_time ask_place	Pemeriksaan dijadwalkan lusa. Saya perlu tahu lokasinya supaya bisa berangkat.
+give_lead ask_time	Pak Arif menangani ini sekarang, tapi saya belum tahu kapan beliau mulai bertugas.
+give_code ask_lead	Nomor saya 48103. Masih menunggu nama petugas yang menangani.
+give_place ask_code	Saya sudah di pos depan. Tolong kirim nomor laporannya.
+other	Terima kasih, penjelasannya membantu sekali.
+other	Kalau hujan deras biasanya kalian pakai sepatu apa?
+other	Saya mau pesan dua porsi nasi goreng.
+other	Layar laptop saya berkedip kalau buka kamera.
+other	Bisa jelaskan cara membuat roti tanpa oven?
+other	Saya tidak jadi mengajukan laporan, terima kasih.
+ask_time	Kapan jadwal pemeriksaan berikutnya diumumkan?
+ask_place	Tempat pengambilan barang yang rusak masih di kantor lama?
+give_time ask_code	Tadi dijanjikan pukul empat. Saya masih perlu nomor laporannya.
+give_place ask_lead	Posnya di samping parkiran. Saya ingin memastikan siapa petugas piket.
+other	Saya belum tahu mau makan apa siang ini.

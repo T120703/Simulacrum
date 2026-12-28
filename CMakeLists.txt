@@ -59,6 +59,8 @@ add_subdirectory(modules/chat-interface)
 add_subdirectory(modules/tts-expressive)
 add_subdirectory(modules/nexus)
 add_subdirectory(modules/contextus)
+add_subdirectory(modules/persona)
 
 # The previous agent and its dependencies are archived under legacy/.
 add_subdirectory(apps/trace-viewer)
+add_subdirectory(apps/agent)

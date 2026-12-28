@@ -1,0 +1,1324 @@
+{
+  "filters": {
+    "schema_version": 1,
+    "packs": [
+      {
+        "schema_version": 1,
+        "pack_id": "words",
+        "triggers": {
+          "derived": []
+        },
+        "cues": {
+          "domain0": "proyek",
+          "domain1": "rapat",
+          "domain2": "pertemuan",
+          "domain3": "briefing",
+          "domain4": "evaluasi",
+          "domain5": "koordinasi",
+          "domain6": "agenda"
+        }
+      },
+      {
+        "schema_version": 1,
+        "pack_id": "markers",
+        "triggers": {
+          "derived": [
+            {
+              "key": "scope",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "domain0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "domain1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "domain2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "domain3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "domain4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "domain5",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "domain6",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "topic",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "code",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "place",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "schema_version": 1,
+        "pack_id": "filters",
+        "triggers": {
+          "derived": [
+            {
+              "key": "route_domain",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "uncertain",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "scope",
+                    "op": "active",
+                    "source": "intent"
+                  },
+                  {
+                    "key": "topic",
+                    "op": "active",
+                    "source": "intent"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_pending_0",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "pending",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "code"
+                  },
+                  {
+                    "key": "near_code",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_pending_1",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "pending",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "time"
+                  },
+                  {
+                    "key": "near_time",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_pending_2",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "pending",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "place"
+                  },
+                  {
+                    "key": "near_place",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_pending_3",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "pending",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "lead"
+                  },
+                  {
+                    "key": "near_lead",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_focus_4",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "focus",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "code"
+                  },
+                  {
+                    "key": "near_code",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_focus_5",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "focus",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "time"
+                  },
+                  {
+                    "key": "near_time",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_focus_6",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "focus",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "place"
+                  },
+                  {
+                    "key": "near_place",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            },
+            {
+              "key": "route_focus_7",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "primary",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "other"
+                  },
+                  {
+                    "key": "block",
+                    "op": "not_exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "best",
+                    "op": "ge",
+                    "source": "state",
+                    "value": 0.665
+                  },
+                  {
+                    "key": "gap",
+                    "op": "lt",
+                    "source": "state",
+                    "value": 0.03
+                  },
+                  {
+                    "key": "focus",
+                    "op": "eq",
+                    "source": "state",
+                    "value": "lead"
+                  },
+                  {
+                    "key": "near_lead",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "all"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "gates": [
+      {
+        "schema_version": 1,
+        "depth": 0,
+        "lane": "words",
+        "mode": "trigger_only",
+        "packs": [
+          "words"
+        ]
+      },
+      {
+        "schema_version": 1,
+        "depth": 1,
+        "lane": "markers",
+        "mode": "trigger_only",
+        "packs": [
+          "markers"
+        ]
+      },
+      {
+        "schema_version": 1,
+        "depth": 2,
+        "lane": "filters",
+        "mode": "trigger_only",
+        "packs": [
+          "filters"
+        ]
+      }
+    ]
+  },
+  "negative": {
+    "schema_version": 1,
+    "cache": {
+      "semantic_fallback": false
+    },
+    "gates": [
+      {
+        "schema_version": 1,
+        "depth": 0,
+        "lane": "literal",
+        "mode": "trigger_only",
+        "packs": [
+          "literal"
+        ]
+      },
+      {
+        "schema_version": 1,
+        "depth": 1,
+        "lane": "signals",
+        "mode": "trigger_only",
+        "packs": [
+          "signals"
+        ]
+      },
+      {
+        "schema_version": 1,
+        "depth": 2,
+        "lane": "scores",
+        "mode": "semantic",
+        "packs": [
+          "scores"
+        ],
+        "scoring": {
+          "threshold": 0.01,
+          "top_k": 8
+        }
+      }
+    ],
+    "packs": [
+      {
+        "schema_version": 1,
+        "pack_id": "literal",
+        "triggers": {
+          "derived": []
+        },
+        "cues": {
+          "code0": "kode",
+          "code1": "id ",
+          "code2": "pengenal",
+          "code3": "identifikasi",
+          "time0": "waktu",
+          "time1": "kapan",
+          "time2": "jam",
+          "time3": "pukul",
+          "time4": "jadwal",
+          "time5": "hari",
+          "time6": "tanggal",
+          "time7": "besok",
+          "time8": "senin",
+          "time9": "selasa",
+          "time10": "rabu",
+          "time11": "kamis",
+          "time12": "jumat",
+          "time13": "sabtu",
+          "time14": "minggu",
+          "place0": "lokasi",
+          "place1": "tempat",
+          "place2": "ruang",
+          "place3": "di mana",
+          "place4": "dimana",
+          "place5": "ke mana",
+          "place6": "aula",
+          "lead0": "ketua",
+          "lead1": "pemimpin",
+          "lead2": "memimpin",
+          "lead3": "dipimpin",
+          "lead4": "penanggung jawab",
+          "lead5": "pic",
+          "lead6": "mengepalai",
+          "lead7": "pengurus",
+          "lead8": "menggantikan",
+          "lead9": "bertanggung jawab",
+          "ask0": "?",
+          "ask1": "apa ",
+          "ask2": "siapa",
+          "ask3": "kapan",
+          "ask4": "berapa",
+          "ask5": "mana",
+          "ask6": "bagaimana",
+          "ask7": "mengapa",
+          "ask8": "kenapa",
+          "ask9": "tolong",
+          "ask10": "mohon",
+          "ask11": "sebutkan",
+          "ask12": "jelaskan",
+          "ask13": "beri tahu",
+          "ask14": "carikan",
+          "ask15": "perlu",
+          "ask16": "butuh",
+          "ask17": "menunggu",
+          "ask18": "mengharapkan",
+          "ask19": "penasaran",
+          "ask20": "ingin tahu",
+          "ask21": "ingin mengetahui",
+          "ask22": "belum tahu",
+          "ask23": "belum punya",
+          "ask24": "belum jelas",
+          "ask25": "masih mencari",
+          "ask26": "lupa",
+          "ask27": "kabari",
+          "ask28": "bisa bantu",
+          "statement0": "adalah",
+          "statement1": "ialah",
+          "statement2": "yaitu",
+          "statement3": "bernama",
+          "statement4": "berkode",
+          "statement5": "dipimpin",
+          "statement6": "menggantikan",
+          "statement7": "diundur",
+          "statement8": "dijadwalkan",
+          "statement9": "pindah",
+          "statement10": "berlokasi",
+          "statement11": "akan ",
+          "statement12": "pukul",
+          "statement13": "di ruang",
+          "statement14": "aku sudah",
+          "statement15": "saya sudah",
+          "statement16": "kami sudah",
+          "confirm0": "iya",
+          "confirm1": "betul",
+          "confirm2": "benar",
+          "confirm3": "bukan",
+          "confirm4": "nggak",
+          "confirm5": "salah",
+          "confirm6": "ralat",
+          "confirm7": "maksudku",
+          "confirm8": "koreksi",
+          "confirm9": "seharusnya",
+          "confirm10": "ternyata",
+          "block0": "terima kasih",
+          "block1": "makasih",
+          "block2": "belum tahu",
+          "block3": "tidak tahu",
+          "block4": "tidak ada informasi",
+          "block5": "belum diketahui"
+        }
+      },
+      {
+        "schema_version": 1,
+        "pack_id": "signals",
+        "triggers": {
+          "derived": [
+            {
+              "key": "code",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "code0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "code1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "code2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "code3",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "time",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "time0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time5",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time6",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time7",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time8",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time9",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time10",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time11",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time12",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time13",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "time14",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "place",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "place0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "place1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "place2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "place3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "place4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "place5",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "place6",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "lead",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "lead0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead5",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead6",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead7",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead8",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "lead9",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "ask",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "ask0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask5",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask6",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask7",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask8",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask9",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask10",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask11",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask12",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask13",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask14",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask15",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask16",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask17",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask18",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask19",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask20",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask21",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask22",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask23",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask24",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask25",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask26",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask27",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "ask28",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "statement",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "statement0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement5",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement6",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement7",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement8",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement9",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement10",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement11",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement12",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement13",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement14",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement15",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "statement16",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "confirm",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "confirm0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm5",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm6",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm7",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm8",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm9",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "confirm10",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            },
+            {
+              "key": "block",
+              "when": {
+                "conditions": [
+                  {
+                    "key": "block0",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "block1",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "block2",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "block3",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "block4",
+                    "op": "exists",
+                    "source": "state"
+                  },
+                  {
+                    "key": "block5",
+                    "op": "exists",
+                    "source": "state"
+                  }
+                ],
+                "match": "any"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "schema_version": 1,
+        "pack_id": "scores",
+        "triggers": {
+          "derived": []
+        }
+      }
+    ],
+    "preprocess": {
+      "split": {
+        "enabled": false,
+        "delimiters": [
+          ". ",
+          "! ",
+          "? ",
+          "\n",
+          ";"
+        ],
+        "max_units": 32
+      }
+    },
+    "records": [
+      {
+        "pack_id": "scores",
+        "key": "ask_code",
+        "examples": [
+          "Apa kode proyek Melati?",
+          "Bisa beri tahu ID proyek Cemara?"
+        ],
+        "negative_examples": [
+          "Apa arti kode pos di alamat ini?"
+        ]
+      },
+      {
+        "pack_id": "scores",
+        "key": "give_code",
+        "examples": [
+          "Kode proyek Melati adalah K7.",
+          "ID untuk Cemara yaitu R19."
+        ],
+        "negative_examples": [
+          "Kode kupon belanja saya sudah kedaluwarsa."
+        ]
+      },
+      {
+        "pack_id": "scores",
+        "key": "ask_time",
+        "examples": [
+          "Kapan rapat Melati dimulai?",
+          "Jam berapa pertemuan Cemara?"
+        ],
+        "negative_examples": [
+          "Berapa harga jam dinding ini?"
+        ]
+      },
+      {
+        "pack_id": "scores",
+        "key": "give_time",
+        "examples": [
+          "Rapat Melati dimulai pukul 10.00.",
+          "Pertemuan Cemara hari Sabtu."
+        ],
+        "negative_examples": [
+          "Jam buka toko berubah selama liburan."
+        ]
+      },
+      {
+        "pack_id": "scores",
+        "key": "ask_place",
+        "examples": [
+          "Di mana lokasi rapat Melati?",
+          "Pertemuan Cemara di ruang apa?"
+        ],
+        "negative_examples": [
+          "Di mana tempat wisata paling dekat?"
+        ]
+      },
+      {
+        "pack_id": "scores",
+        "key": "give_place",
+        "examples": [
+          "Lokasi rapat Melati di aula.",
+          "Pertemuan Cemara di ruang Ungu."
+        ],
+        "negative_examples": [
+          "Lokasi pengiriman barang ada di gudang."
+        ]
+      },
+      {
+        "pack_id": "scores",
+        "key": "ask_lead",
+        "examples": [
+          "Siapa ketua proyek Melati?",
+          "Siapa penanggung jawab Cemara?"
+        ],
+        "negative_examples": [
+          "Siapa ketua klub sepak bola itu?"
+        ]
+      },
+      {
+        "pack_id": "scores",
+        "key": "give_lead",
+        "examples": [
+          "Ketua proyek Melati adalah Nina.",
+          "Cemara dipimpin oleh Bima."
+        ],
+        "negative_examples": [
+          "Pemimpin orkestra itu seorang pianis."
+        ]
+      }
+    ]
+  }
+}

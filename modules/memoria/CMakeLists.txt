@@ -115,6 +115,10 @@ if(MEMORIA_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_memori
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic -Wno-unused-parameter>
     )
     add_test(NAME memoria_facade_tests COMMAND memoria_facade_tests)
+    add_executable(memoria_behavior_tests tests/test_behavior.cpp)
+    target_link_libraries(memoria_behavior_tests PRIVATE Simulacrum::MemoriaCore)
+    add_test(NAME memoria_behavior_tests COMMAND memoria_behavior_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/behavior_lam.json")
 endif()
 
 if(MEMORIA_BUILD_TESTS AND MEMORIA_BUILD_EMBEDDING_ADAPTERS)

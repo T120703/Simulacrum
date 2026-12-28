@@ -1,0 +1,163 @@
+id,method,threshold,phase,label,gold,primary,pairs,routed,before,proposed,residual
+D1.1,negative,0.01,input,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.2,negative,0.01,output,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.3,negative,0.01,input,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.4,negative,0.01,output,give_place,give_place,other,,0,other,,{}
+D2.1,negative,0.01,input,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.2,negative,0.01,output,give_lead,give_lead,other,,0,other,,{}
+D2.3,negative,0.01,input,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.4,negative,0.01,output,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D3.1,negative,0.01,input,other,,other,,0,other,,{}
+D3.2,negative,0.01,output,other,,ask_code,ask_code,0,ask_code,,{}
+D3.3,negative,0.01,input,other,,give_code,give_code,0,give_code,,{}
+D3.4,negative,0.01,output,other,,other,,0,other,,{}
+D4.1,negative,0.01,input,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.2,negative,0.01,output,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,negative,0.01,input,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.4,negative,0.01,output,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D5.1,negative,0.01,input,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.2,negative,0.01,output,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.3,negative,0.01,input,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.4,negative,0.01,output,give_time,give_time,give_time,give_time,0,give_time,,{}
+D6.1,negative,0.01,input,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.2,negative,0.01,output,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.3,negative,0.01,input,other,,other,,0,other,,{}
+D6.4,negative,0.01,output,other,,other,,0,other,,{}
+D7.1,negative,0.01,input,give_place,give_place,other,,0,other,,{}
+D7.2,negative,0.01,output,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.3,negative,0.01,input,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.4,negative,0.01,output,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D8.1,negative,0.01,input,other,,give_time,give_time,0,give_time,,{}
+D8.2,negative,0.01,output,other,,other,,0,other,,{}
+D8.3,negative,0.01,input,other,,other,,0,other,,{}
+D8.4,negative,0.01,output,other,,other,,0,other,,{}
+D9.1,negative,0.01,input,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.2,negative,0.01,output,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.3,negative,0.01,input,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.4,negative,0.01,output,other,,other,,0,other,,{}
+D10.1,negative,0.01,input,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.2,negative,0.01,output,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.3,negative,0.01,input,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.4,negative,0.01,output,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D11.1,negative,0.01,input,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.2,negative,0.01,output,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.3,negative,0.01,input,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.4,negative,0.01,output,give_place,give_place,give_place,give_place,0,give_place,,{}
+D12.1,negative,0.01,input,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.2,negative,0.01,output,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.3,negative,0.01,input,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.4,negative,0.01,output,give_code,give_code,give_code,give_code,0,give_code,,{}
+A1,negative,0.01,input,other,,other,,1,other,,{}
+A2,negative,0.01,output,other,,other,,0,other,,{}
+A3,negative,0.01,input,other,,other,,0,other,,{}
+A5,negative,0.01,input,other,,other,,1,other,,{}
+A7,negative,0.01,input,other,,other,,0,other,,{}
+A8,negative,0.01,output,other,,other,,0,other,,{}
+A9,negative,0.01,input,other,,other,,0,other,,{}
+A10,negative,0.01,output,other,,other,,0,other,,{}
+A11,negative,0.01,input,other,,ask_code,ask_code,1,other,ask_code,"{""ask_code"": 0.10515737533569336}"
+A12,negative,0.01,output,other,,other,,0,other,,{}
+A13,negative,0.01,input,other,,other,,0,other,,{}
+A16,negative,0.01,output,other,,other,,0,other,,{}
+A18,negative,0.01,output,other,,other,,0,other,,{}
+A19,negative,0.01,input,other,,other,,0,other,,{}
+A20,negative,0.01,output,other,,other,,0,other,,{}
+A22,negative,0.01,output,other,,other,,0,other,,{}
+A24,negative,0.01,output,other,,other,,0,other,,{}
+A26,negative,0.01,output,other,,other,,0,other,,{}
+A28,negative,0.01,output,other,,give_time,give_time,1,other,give_time,"{""give_time"": 0.05300670862197876}"
+A30,negative,0.01,output,other,,give_time,give_time,0,give_time,,{}
+A34,negative,0.01,output,other,,other,,0,other,,{}
+A35,negative,0.01,input,other,,other,,1,other,,{}
+A36,negative,0.01,output,other,,other,,0,other,,{}
+A38,negative,0.01,output,other,,other,,1,other,,{}
+A40,negative,0.01,output,other,,other,,0,other,,{}
+A51,negative,0.01,input,other,,other,,0,other,,{}
+A52,negative,0.01,output,other,,other,,1,other,,{}
+A54,negative,0.01,output,other,,other,,0,other,,{}
+A56,negative,0.01,output,other,,other,,0,other,,{}
+A60,negative,0.01,output,other,,other,,0,other,,{}
+A61,negative,0.01,input,other,,other,,0,other,,{}
+A62,negative,0.01,output,other,,other,,0,other,,{}
+A64,negative,0.01,output,other,,other,,1,other,,{}
+D1.1,negative_proxy,0.046,input,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.2,negative_proxy,0.046,output,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.3,negative_proxy,0.046,input,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.4,negative_proxy,0.046,output,give_place,give_place,other,,0,other,,{}
+D2.1,negative_proxy,0.046,input,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.2,negative_proxy,0.046,output,give_lead,give_lead,other,,0,other,,{}
+D2.3,negative_proxy,0.046,input,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.4,negative_proxy,0.046,output,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D3.1,negative_proxy,0.046,input,other,,other,,0,other,,{}
+D3.2,negative_proxy,0.046,output,other,,ask_code,ask_code,0,ask_code,,{}
+D3.3,negative_proxy,0.046,input,other,,give_code,give_code,0,give_code,,{}
+D3.4,negative_proxy,0.046,output,other,,other,,0,other,,{}
+D4.1,negative_proxy,0.046,input,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.2,negative_proxy,0.046,output,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,negative_proxy,0.046,input,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.4,negative_proxy,0.046,output,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D5.1,negative_proxy,0.046,input,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.2,negative_proxy,0.046,output,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.3,negative_proxy,0.046,input,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.4,negative_proxy,0.046,output,give_time,give_time,give_time,give_time,0,give_time,,{}
+D6.1,negative_proxy,0.046,input,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.2,negative_proxy,0.046,output,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.3,negative_proxy,0.046,input,other,,other,,0,other,,{}
+D6.4,negative_proxy,0.046,output,other,,other,,0,other,,{}
+D7.1,negative_proxy,0.046,input,give_place,give_place,other,,0,other,,{}
+D7.2,negative_proxy,0.046,output,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.3,negative_proxy,0.046,input,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.4,negative_proxy,0.046,output,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D8.1,negative_proxy,0.046,input,other,,give_time,give_time,0,give_time,,{}
+D8.2,negative_proxy,0.046,output,other,,other,,0,other,,{}
+D8.3,negative_proxy,0.046,input,other,,other,,0,other,,{}
+D8.4,negative_proxy,0.046,output,other,,other,,0,other,,{}
+D9.1,negative_proxy,0.046,input,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.2,negative_proxy,0.046,output,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.3,negative_proxy,0.046,input,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.4,negative_proxy,0.046,output,other,,other,,0,other,,{}
+D10.1,negative_proxy,0.046,input,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.2,negative_proxy,0.046,output,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.3,negative_proxy,0.046,input,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.4,negative_proxy,0.046,output,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D11.1,negative_proxy,0.046,input,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.2,negative_proxy,0.046,output,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.3,negative_proxy,0.046,input,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.4,negative_proxy,0.046,output,give_place,give_place,give_place,give_place,0,give_place,,{}
+D12.1,negative_proxy,0.046,input,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.2,negative_proxy,0.046,output,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.3,negative_proxy,0.046,input,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.4,negative_proxy,0.046,output,give_code,give_code,give_code,give_code,0,give_code,,{}
+A1,negative_proxy,0.046,input,other,,other,,1,other,,{}
+A2,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A3,negative_proxy,0.046,input,other,,other,,0,other,,{}
+A5,negative_proxy,0.046,input,other,,other,,1,other,,{}
+A7,negative_proxy,0.046,input,other,,other,,0,other,,{}
+A8,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A9,negative_proxy,0.046,input,other,,other,,0,other,,{}
+A10,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A11,negative_proxy,0.046,input,other,,ask_code,ask_code,1,other,ask_code,"{""ask_code"": 0.10515737533569336}"
+A12,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A13,negative_proxy,0.046,input,other,,other,,0,other,,{}
+A16,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A18,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A19,negative_proxy,0.046,input,other,,other,,0,other,,{}
+A20,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A22,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A24,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A26,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A28,negative_proxy,0.046,output,other,,give_time,give_time,1,other,give_time,"{""give_time"": 0.05300670862197876}"
+A30,negative_proxy,0.046,output,other,,give_time,give_time,0,give_time,,{}
+A34,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A35,negative_proxy,0.046,input,other,,other,,1,other,,{}
+A36,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A38,negative_proxy,0.046,output,other,,other,,1,other,,{}
+A40,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A51,negative_proxy,0.046,input,other,,other,,0,other,,{}
+A52,negative_proxy,0.046,output,other,,other,,1,other,,{}
+A54,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A56,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A60,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A61,negative_proxy,0.046,input,other,,other,,0,other,,{}
+A62,negative_proxy,0.046,output,other,,other,,0,other,,{}
+A64,negative_proxy,0.046,output,other,,other,,1,other,,{}

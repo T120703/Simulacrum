@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "traits": [
+    {"id": "optimism", "type": "affective", "default": 0.5, "effects": [
+      {"target": "positive.sensitivity", "coefficient": 0.35},
+      {"target": "negative.sensitivity", "coefficient": -0.35}
+    ]},
+    {"id": "curiosity", "type": "affective", "default": 0.5, "effects": [
+      {"target": "family.interest.sensitivity", "coefficient": 0.6931471805599453, "optional": true}
+    ]},
+    {"id": "warmth", "type": "affective", "default": 0.5, "effects": [
+      {"target": "family.trust.sensitivity", "coefficient": 0.6931471805599453, "optional": true}
+    ]},
+    {"id": "patience", "type": "affective", "default": 0.5, "effects": [
+      {"target": "family.anger.sensitivity", "coefficient": -0.6931471805599453, "optional": true},
+      {"target": "emotion.frustration.sensitivity", "coefficient": -0.30, "optional": true}
+    ]},
+    {"id": "courage", "type": "affective", "default": 0.5, "effects": [
+      {"target": "family.fear.sensitivity", "coefficient": -0.6931471805599453, "optional": true}
+    ]},
+    {"id": "caution", "type": "affective", "default": 0.5, "effects": [
+      {"target": "vigilance.baseline", "coefficient": 0.6931471805599453},
+      {"target": "emotion.suspicion.sensitivity", "coefficient": 0.4, "optional": true}
+    ]},
+    {"id": "resilience", "type": "affective", "default": 0.5, "effects": [
+      {"target": "negative.decay", "coefficient": -0.6931471805599453},
+      {"target": "vigilance.recovery_rate", "coefficient": 0.6931471805599453}
+    ]},
+    {"id": "emotionality", "type": "affective", "default": 0.5, "effects": [
+      {"target": "global.sensitivity", "coefficient": 0.6931471805599453}
+    ]},
+    {"id": "composure", "type": "affective", "default": 0.5, "effects": [
+      {"target": "global.mass", "coefficient": 0.4},
+      {"target": "global.damping_ratio", "coefficient": 0.3}
+    ]},
+    {"id": "persistence", "type": "affective", "default": 0.5, "effects": [
+      {"target": "global.decay", "coefficient": 0.6931471805599453}
+    ]},
+    {"id": "affectionateness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.affection.sensitivity", "coefficient": 0.55, "optional": true},
+      {"target": "emotion.affection.decay", "coefficient": 0.4, "optional": true}
+    ]},
+    {"id": "empathy", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.compassion.sensitivity", "coefficient": 0.55, "optional": true}
+    ]},
+    {"id": "trustfulness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.trust.sensitivity", "coefficient": 0.7, "optional": true},
+      {"target": "emotion.suspicion.sensitivity", "coefficient": -0.35, "optional": true}
+    ]},
+    {"id": "playfulness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.playfulness.sensitivity", "coefficient": 0.45, "optional": true},
+      {"target": "emotion.amusement.sensitivity", "coefficient": 0.35, "optional": true}
+    ]},
+    {"id": "forgiveness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.resentment.decay", "coefficient": -0.7, "optional": true}
+    ]},
+    {"id": "pride", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.pride.sensitivity", "coefficient": 0.5, "optional": true},
+      {"target": "emotion.triumph.sensitivity", "coefficient": 0.35, "optional": true}
+    ]},
+    {"id": "self_esteem", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.inferiority.sensitivity", "coefficient": -0.6, "optional": true}
+    ]},
+    {"id": "assertiveness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.defiance.sensitivity", "coefficient": 0.4, "optional": true}
+    ]},
+    {"id": "self_consciousness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.embarrassment.sensitivity", "coefficient": 0.7, "optional": true},
+      {"target": "emotion.shame.sensitivity", "coefficient": 0.35, "optional": true}
+    ]},
+    {"id": "competitiveness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.triumph.sensitivity", "coefficient": 0.35, "optional": true},
+      {"target": "emotion.disappointment.sensitivity", "coefficient": 0.25, "optional": true}
+    ]},
+    {"id": "irritability", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.frustration.sensitivity", "coefficient": 0.4, "optional": true},
+      {"target": "emotion.anger.sensitivity", "coefficient": 0.35, "optional": true}
+    ]},
+    {"id": "suspiciousness", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.suspicion.sensitivity", "coefficient": 0.5, "optional": true}
+    ]},
+    {"id": "rejection_sensitivity", "type": "affective", "default": 0.5, "effects": [
+      {"target": "emotion.sadness.sensitivity", "coefficient": 0.25, "optional": true},
+      {"target": "emotion.insecurity.sensitivity", "coefficient": 0.5, "optional": true}
+    ]},
+    {"id": "social_reserve", "type": "descriptive", "default": 0.5},
+    {"id": "independence", "type": "descriptive", "default": 0.5},
+    {"id": "humility", "type": "descriptive", "default": 0.5},
+    {"id": "vulnerability_aversion", "type": "descriptive", "default": 0.5}
+  ]
+}

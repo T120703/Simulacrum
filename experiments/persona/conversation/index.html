@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lam · Laboratorium ekspresi</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f3;color:#192f32;font:14px/1.45 system-ui,sans-serif;--green:#087764;--muted:#586d71;--line:#dee6e3}
+header,.flex,.row,nav{display:flex;align-items:center;gap:9px}header{background:#102f32;color:white;padding:16px 3vw;flex-wrap:wrap}header b{font-size:21px;letter-spacing:3px}header span{color:#bbdcd7}header small{margin-left:auto;color:#94e7cb}
+main{max-width:1660px;margin:auto;padding:22px 2.5vw;display:grid;grid-template-columns:minmax(300px,1fr) minmax(390px,1.24fr) minmax(300px,1fr);gap:16px;align-items:start}
+section{background:white;border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}
+h2,h3,p{margin:0 0 12px}h2{font-size:18px;letter-spacing:-.4px}h3{font-size:11px;text-transform:uppercase;letter-spacing:1.35px;color:var(--muted);margin:18px 0 9px}
+button,input,textarea,select{font:inherit;color:inherit;min-width:0;border:1px solid #d0dcd8;border-radius:8px;background:white;padding:8px}
+button{cursor:pointer;font-weight:550}button:hover,.active{background:#e2f4ee;color:#006454;border-color:#78bba9}button:disabled{opacity:.6;cursor:wait}
+input:not([type=checkbox]),textarea,select{width:100%}textarea{resize:vertical}label,small,.note{color:var(--muted);font-size:12px}label{display:block}label input{margin-top:3px}
+nav{flex-wrap:wrap;gap:6px;margin:10px 0}nav button,header button{font-size:12px;padding:6px 9px}header button{background:transparent;border-color:#688582}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.flex>*{flex:1;min-width:0}.row{justify-content:space-between;flex-wrap:wrap}
+#send{width:100%;background:var(--green);color:white;border:none;padding:12px;margin:14px 0 6px}#error{color:#a43325;overflow-wrap:anywhere}
+#chat{max-height:255px;overflow:auto;margin-top:10px}.turn{font-size:13px;text-align:left;margin:3px 0;width:100%;font-weight:400;overflow-wrap:anywhere}.turn span{display:block;color:var(--green);margin-top:4px}
+#stim>div{display:grid;grid-template-columns:1fr 1fr 35px 24px;align-items:center;gap:5px;font-size:13px;margin:4px 0}
+#stim button{border:0;padding:1px;color:#925045}input[type=range]{padding:0;accent-color:var(--green)}
+.metric{background:#f2f7f6;border-radius:9px;padding:9px;font-size:11px;color:var(--muted)}.metric b{display:block;font-size:19px;color:#163f3d}
+.axis{display:grid;grid-template-columns:132px 1fr 39px 44px;align-items:center;gap:7px;min-height:30px;font-size:12px;font-variant-numeric:tabular-nums}
+.axis span:nth-last-child(-n+2){text-align:right}.axis i{height:8px;background:#e8eeec;position:relative;border-radius:8px}.axis em{display:block;height:100%;border-radius:8px;background:#189883}.axis u,.axis s{position:absolute;top:-3px;width:2px;height:14px;background:#233e45}.axis s{background:#ef9547}
+.up{color:#00765b}.down{color:#b05621}.legend{font-size:11px;display:flex;gap:14px;color:var(--muted);margin:10px 0}
+blockquote{margin:10px 0;background:#e9f5f0;border-left:3px solid #169581;padding:12px;line-height:1.6;border-radius:0 9px 9px 0}
+article{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}article b{font-size:13px}article small{display:block;line-height:1.65}
+details{margin-top:10px}summary{cursor:pointer;font-weight:550}#why,#emotion{font-variant-numeric:tabular-nums}.pill{color:#006750;background:#e3f5ef;border-radius:6px;padding:3px 7px;font-size:12px}
+@media(max-width:1090px){main{grid-template-columns:1fr 1.2fr}section:last-child{grid-column:1/-1}}@media(max-width:760px){main{display:block}section{margin-bottom:12px;padding:14px}header small{order:5;width:100%}.axis{grid-template-columns:119px 1fr 34px 40px}}
+</style>
+<header><b>LAM</b><span> / &nbsp; Laboratorium ekspresi</span><small id="model">Menghubungkan…</small><button id="reset">Reset sesi</button></header>
+<main>
+<section>
+<h2>Percakapan</h2><div id="chat"></div>
+<h3>Isi dari skenario</h3><nav id="presets"></nav>
+<form id="form">
+<textarea id="query" rows="3" required maxlength="450" placeholder="Tulis pesan untuk Lam…"></textarea>
+<div class="grid"><label>Topik<input id="topic"></label><label>Intensi<input id="intent"></label>
+<label>Tujuan<input id="goal"></label><label>Jeda (detik)<input id="gap" type="number" min="0" max="600" value="2" step=".1" required></label></div>
+<label>Tag konteks, pisahkan dengan koma<input id="tags" placeholder="serious, user_exhaustion"></label>
+<div class="row"><label><input id="voice" type="checkbox"> Mode suara</label><label><input id="interrupted" type="checkbox"> Interupsi</label></div>
+<div class="flex"><label for="relation">Relasi antargiliran</label><input id="relation" type="range" min="0" max="1" step=".05" value=".5"><output id="rel">0.50</output></div>
+<h3>Impuls emosi</h3><div id="stim"></div><select id="add" aria-label="Tambah emosi"></select>
+<button id="send" disabled>Kirim dan analisis →</button>
+<small>Impuls hanya berlaku sekali. Setiap pesan diamati 0,5 detik setelah stimulus.</small>
+<p id="error" role="alert"></p></form>
+</section>
+<section><div class="row"><h2>Dimensi ekspresi</h2><span class="pill" id="turn">Belum ada giliran</span></div>
+<div id="stats" class="flex"></div>
+<nav id="phases"></nav>
+<div class="legend"><span><span style="color:#189883">■</span> Nilai fase</span><span>┃ Dasar</span><span style="color:#ae560c">┃ Target</span></div>
+<div id="axes"></div>
+<p class="note">Δ dibanding fase yang sama pada giliran sebelumnya. Pada giliran pertama, pembandingnya nilai dasar Lam.</p>
+</section>
+<section><h2>Keputusan Consilium</h2><div id="why"></div>
+<h3>Emosi internal → ekspresi</h3><div id="emotion"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), fmt=x=>Number(x).toFixed(3)
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const scenarios={
+ 'Bercanda':['Hahaha, kalah lagi! Mau tanding ulang?','game','chat','fun','banter',{amusement:.85,confidence:.45}],
+ 'Lelah':['Aku masih berkutat dengan error kompilasi sampai tengah malam. Rasanya capek sekali.','build','assist','debug','user_exhaustion, technical_problem',{compassion:.85,affection:.65,confidence:.5}],
+ 'Serius':['Aku kelelahan. Bisa bantu cek kenapa program gagal dikompilasi?','build','assist','debug','user_exhaustion, serious',{compassion:.85,affection:.65,confidence:.5}],
+ 'Penemuan':['Ada pola yang sangat aneh di hasil percobaanku.','sains','explore','learn','discovery',{curiosity:.9,excitement:.55}],
+ 'Darurat':['Aku dalam bahaya. Aku perlu bantuan sekarang.','safety','protect','safety','urgent_danger',{fear:.7,compassion:.9}],
+ 'Netral':['','','','','',{}]
+}
+let rows=[], impulses={}, phase='closing', index=-1, busy=true
+function buttons(id,items,fn,selected){
+ $(id).replaceChildren()
+ for(const [key,title] of Object.entries(items)){
+  let b=document.createElement('button'); b.type='button'; b.textContent=title
+  b.onclick=()=>fn(key); b.classList.toggle('active',key===selected); $(id).append(b)
+ }
+}
+function sliders(){
+ $('stim').replaceChildren()
+ for(const [k,v] of Object.entries(impulses)){
+  const row=document.createElement('div')
+  row.innerHTML='<span>'+esc(k)+'</span><input type="range" aria-label="'+esc(k)+'" min="0" max="1" step=".01" value="'+v+'"><output>'+v.toFixed(2)+'</output><button type="button" aria-label="Hapus '+esc(k)+'">×</button>'
+  row.querySelector('input').oninput=e=>{impulses[k]=+e.target.value; row.querySelector('output').textContent=impulses[k].toFixed(2)}
+  row.querySelector('button').onclick=()=>{delete impulses[k];sliders()}
+  $('stim').append(row)
+ }
+}
+function preset(name){
+ const data=scenarios[name]
+ ;['query','topic','intent','goal','tags'].forEach((k,i)=>$(k).value=data[i])
+ impulses={...data[5]}; sliders()
+}
+buttons('presets',Object.fromEntries(Object.keys(scenarios).map(k=>[k,k])),preset)
+$('relation').oninput=e=>$('rel').value=(+e.target.value).toFixed(2)
+$('add').onchange=e=>{if(e.target.value)impulses[e.target.value]??=.5;e.target.value='';sliders()}
+const groups={
+ 'Interpersonal':['warmth','gentleness','emotional_openness','familiarity'],
+ 'Dominansi':['assertiveness','confidence','authoritativeness','defensiveness'],
+ 'Emosional':['expressiveness','composure','enthusiasm','vulnerability'],
+ 'Bahasa':['formality','directness','verbosity','politeness'],
+ 'Humor':['playfulness','teasing','sarcasm','wit']
+}
+function renderAxes(){
+ buttons('phases',{opening:'Pembukaan',main:'Inti',closing:'Penutup'},k=>{phase=k;renderAxes()},phase)
+ const r=rows[index], prev=rows[index-1]
+ if(!r){$('axes').innerHTML='<p>Pilih skenario atau tulis pesan lalu kirim untuk melihat 20 dimensi ekspresi.</p>';return}
+ let html='<div class="axis"><span>Dimensi</span><span></span><span>Nilai</span><span>Δ</span></div>'
+ for(const [name,keys] of Object.entries(groups)){
+  html+='<h3>'+name+'</h3>'
+  for(const k of keys){
+   const v=r[phase][k], d=v-(prev?prev[phase][k]:r.baseline[k])
+   html+='<div class="axis" title="Dasar '+fmt(r.baseline[k])+' · Target '+fmt(r.target[k])+'"><span>'+k.replaceAll('_',' ')+'</span><i><em style="width:'+v*100+'%"></em><u style="left:'+r.baseline[k]*100+'%"></u><s style="left:'+r.target[k]*100+'%"></s></i><span>'+fmt(v)+'</span><span class="'+(d>0?'up':'down')+'">'+(d>=.005?'+':'')+(Math.abs(d)<.005?'0.00':d.toFixed(2))+'</span></div>'
+  }
+ }
+ $('axes').innerHTML=html
+}
+const line=(a,b)=>'<div class="row"><span>'+esc(a)+'</span><b>'+esc(b)+'</b></div>'
+function reason(r){
+ const t=r.trace, matches=t.matches||{}, pairs=Object.entries(t.pairs||{}).sort((a,b)=>b[1].score-a[1].score)
+ let html='<small>Primary · '+fmt(r.score)+'</small><br><b>'+esc(r.primary||'Fallback')+'</b>'
+ html+='<blockquote>'+esc(r.response||'Tidak ada pasangan yang lolos. Ekspresi tetap dihitung dari state Lam.')+'</blockquote>'
+ if(r.exemplar){
+  html+='<small>Contoh Memoria · '+esc(r.exemplar)+'</small>'
+  html+=line('Embedding pattern',fmt(matches[r.primary].vector))+line('Embedding exemplar',fmt(matches[r.exemplar].vector))
+ }
+ for(const g of r.guidance)html+='<div>'+esc(g)+'</div>'
+ html+='<h3>Ranking pasangan</h3><small>Skor = pattern⁰·⁶ × exemplar⁰·⁴. Pattern dan skor akhir minimal 0,55.</small>'
+ for(const [id,p] of pairs){
+  const a=matches[p.primary], e=matches[id]
+  html+='<article>'+line(id,fmt(p.score))+'<small>'+esc(p.primary)+' · '+(id===r.exemplar?'Terpilih':p.eligible?'Skor lebih rendah':'Di bawah ambang')+'</small>'
+  html+='<small>Pattern '+fmt(p.pattern)+' · Exemplar '+fmt(p.exemplar)+'</small><details><summary>Rincian skor</summary>'
+  for(const [title,m,rel] of [['Pattern',a,p.pattern_relevance],['Exemplar',e,p.sample_relevance]]){
+   html+='<h3>'+title+'</h3>'+line('Embedding',fmt(m.vector))+line('Relevansi setelah tag & graf',fmt(rel))
+   for(const k of ['tags','traits','emotion','pad','vigilance','fit'])if(m[k]>=0)html+=line(k,fmt(m[k]))
+  }
+  html+='</details></article>'
+ }
+ html+='<h3>Secondary</h3><small>Skor di atas 0,55. Maksimal dua kandidat dengan bobot total hingga 0,35.</small>'
+ for(const [id,a] of Object.entries(t.secondary||{})){
+  html+='<article>'+line(id,r.secondary[id]?'Bobot '+fmt(r.secondary[id]):'Tidak dipilih')+'<small>'+
+    (a.reason?esc(a.reason):'Skor '+fmt(a.score)+' · Kompatibilitas '+fmt(a.compatibility)+' · Penalti '+fmt(a.penalty)+' · Cakupan '+fmt(a.coverage)+' · Relasi exemplar '+fmt(a.declared))+'</small></article>'
+ }
+ if(!t.secondary)html+='<small>Tidak ada kandidat tambahan.</small>'
+ if(t.rejected){html+='<h3>Gugur sebelum ranking</h3>';for(const [id,msg] of Object.entries(t.rejected))html+='<small>'+esc(id)+' · '+esc(msg)+'</small>'}
+ if(r.input.tags.some(k=>['serious','urgent_danger'].includes(k))) html+='<p class="note">Konteks serius menonaktifkan teasing, sarcasm dan playfulness.</p>'
+ $('why').innerHTML=html
+ $('emotion').innerHTML=Object.entries(r.internal).sort((a,b)=>b[1]-a[1]).filter(([k,v])=>v>.0001||r.expressed[k]>.0001).map(([k,v])=>line(k,fmt(v)+' → '+fmt(r.expressed[k]))).join('')||'Semua emosi netral.'
+}
+function render(i){
+ $('inputInfo')?.remove()
+ index=i;const r=rows[i]
+ $('chat').replaceChildren()
+ rows.forEach((x,n)=>{
+  const b=document.createElement('button');b.className='turn'+(n===i?' active':'')
+  b.innerHTML='<small>#'+x.turn+' · '+(x.time/1000).toFixed(1)+' detik</small><br>'+esc(x.input.query)+'<span>'+esc(x.response||'Fallback')+'</span>'
+  b.onclick=()=>render(n);$('chat').append(b)
+ })
+ $('chat').children[i]?.scrollIntoView({block:'nearest'})
+ $('turn').textContent=r?'Giliran '+r.turn:'Belum ada giliran'
+ $('stats').innerHTML=r?[['Semantik',r.semantic],['Kontinuitas',r.continuity],['Vigilance',r.vigilance]].map(([k,v])=>'<div class="metric">'+k+'<b>'+fmt(v)+'</b></div>').join(''):''
+ renderAxes()
+ if(!r){$('why').textContent='Hasil seleksi dan alasan akan tampil di sini.';$('emotion').textContent='—';return}
+ reason(r)
+ const d=document.createElement('details')
+ const x=r.input, prev=rows[i-1]?.input
+ const equal=k=>prev && x[k] && prev[k]===x[k]
+ const factors=[['Topik',equal('topic') ? .30 : 0],['Semantik',.2*r.semantic],['Intensi',equal('intent') ? .20 : 0],['Tujuan',equal('goal') ? .15 : 0],['Relasi',.15*x.relation]]
+ const restart=!prev || x.gap+.5>=120 || x.tags.includes('urgent_danger')
+ d.innerHTML='<summary>Konteks giliran '+r.turn+'</summary><small>'+esc([x.topic,x.intent,x.goal,...x.tags].filter(Boolean).join(' · '))+'<br>'+esc(Object.entries(x.stimulus).map(([k,v])=>k+' '+v).join(' · ')||'Tanpa impuls')+'<br>Jeda '+x.gap+' detik · '+(x.voice?'Suara':'Teks')+'</small><h3>Kontribusi kontinuitas</h3>'+
+ (restart?'Mulai tanpa sisa ekspresi sebelumnya.':factors.map(([k,v])=>line(k,fmt(v))).join('')+(x.interrupted?'Interupsi mengalikan total dengan 0,25.':''))
+ $('stats').after(d);d.id='inputInfo'
+}
+async function request(path,data){
+ busy=true;$('error').textContent='';$('send').textContent='Memproses…'
+ document.querySelectorAll('form input, form textarea, form select, form button, #presets button, #reset').forEach(b=>b.disabled=true)
+ try{
+  const res=await fetch(path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,revision:rows.length})}:{})
+  const out=await res.json();if(!res.ok)throw Error(out.error||res.status)
+  if(path==='/turn'){rows.push(out);$('query').value='';impulses={};sliders()}
+  else{
+   rows=out.history;$('model').textContent='● '+out.model+' · '+out.dimension+'D · Lokal'
+   $('add').replaceChildren(new Option('+ Tambah impuls',''),...out.emotions.map(k=>new Option(k,k)))
+   if(!rows.length)preset('Bercanda')
+  }
+  render(rows.length-1)
+ }catch(e){$('error').textContent=e.message}
+ finally{
+  busy=false;$('send').textContent='Kirim dan analisis →'
+  document.querySelectorAll('form input, form textarea, form select, form button, #presets button, #reset').forEach(b=>b.disabled=false)
+ }
+}
+$('form').onsubmit=e=>{
+ e.preventDefault();if(busy)return
+ const input={stimulus:impulses,tags:$('tags').value.split(',').map(t=>t.trim()).filter(Boolean),voice:$('voice').checked,interrupted:$('interrupted').checked,gap:+$('gap').value,relation:+$('relation').value}
+ for(const k of ['topic','intent','goal','query'])input[k]=$(k).value.trim()
+ request('/turn',input)
+}
+$('reset').onclick=()=>{if(!busy&&confirm('Hapus semua giliran dan kembalikan Lam ke keadaan awal?')){$('form').reset();$('rel').value='0.50';request('/reset',{})}}
+request('/state')
+</script></html>

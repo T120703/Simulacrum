@@ -1,0 +1,82 @@
+id,previous,phase,method,label,gold,primary,pairs,routed,before,cues,confidence
+D1.1,,input,conditional,ask_time,ask_time,give_time,give_time,0,give_time,time,0.7519474029541016
+D1.2,D1.1,output,conditional,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,ask place,0.7650400400161743
+D1.3,D1.2,input,conditional,give_place,give_place,give_place,give_place,0,give_place,,0.6908724904060364
+D1.4,D1.3,output,conditional,give_place,give_place,other,,0,other,,0.6942769289016724
+D2.1,,input,conditional,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,ask code lead,0.7712804079055786
+D2.2,D2.1,output,conditional,give_lead,give_lead,other,,0,other,,0.7121772766113281
+D2.3,D2.2,input,conditional,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,ask lead,0.7648264765739441
+D2.4,D2.3,output,conditional,give_lead,give_lead,give_lead,give_lead,0,give_lead,lead,0.7655688524246216
+D3.1,,input,conditional,other,,other,,0,other,,0.6816104650497437
+D3.2,D3.1,output,conditional,other,,ask_code,ask_code,0,ask_code,ask,0.6709267497062683
+D3.3,D3.2,input,conditional,other,,give_code,give_code,0,give_code,code,0.6778396964073181
+D3.4,D3.3,output,conditional,other,,other,,0,other,,0.6933809518814087
+D4.1,,input,conditional,ask_code,ask_code,ask_code,ask_code,0,ask_code,ask code,0.797202467918396
+D4.2,D4.1,output,conditional,give_code,give_code,give_code,give_code,0,give_code,,0.7389370203018188
+D4.3,D4.2,input,conditional,give_code,give_code,give_code,give_code,0,give_code,code,0.7299444675445557
+D4.4,D4.3,output,conditional,ask_code,ask_code,ask_code,ask_code,0,ask_code,ask code,0.7850897312164307
+D5.1,,input,conditional,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,ask place time,0.7859303951263428
+D5.2,D5.1,output,conditional,give_place,give_place,give_place,give_place,0,give_place,place,0.7238566279411316
+D5.3,D5.2,input,conditional,ask_time,ask_time,ask_time,ask_time,0,ask_time,ask time,0.727711021900177
+D5.4,D5.3,output,conditional,give_time,give_time,give_time,give_time,0,give_time,time,0.755109429359436
+D6.1,,input,conditional,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,ask code lead,0.7926517128944397
+D6.2,D6.1,output,conditional,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,code lead,0.6959498524665833
+D6.3,D6.2,input,conditional,other,,other,,0,other,block,0.6536206007003784
+D6.4,D6.3,output,conditional,other,,other,,1,other,ask,0.7068036794662476
+D7.1,,input,conditional,give_place,give_place,other,,0,other,,0.7400206327438354
+D7.2,D7.1,output,conditional,ask_time,ask_time,ask_time,ask_time,0,ask_time,ask time,0.7005075216293335
+D7.3,D7.2,input,conditional,give_time,ask_lead give_time,give_time,give_time,0,give_time,ask time,0.7121611833572388
+D7.4,D7.3,output,conditional,give_lead,give_lead,give_lead,give_lead,0,give_lead,,0.7590259909629822
+D8.1,,input,conditional,other,,give_time,give_time,0,give_time,time,0.6862683296203613
+D8.2,D8.1,output,conditional,other,,other,,1,other,ask,0.7024059295654297
+D8.3,D8.2,input,conditional,other,,other,,0,other,,0.6699916124343872
+D8.4,D8.3,output,conditional,other,,ask_time,ask_time,1,other,ask time,0.6602078676223755
+D9.1,,input,conditional,ask_place,ask_place,ask_place,ask_place,0,ask_place,ask place,0.7877718806266785
+D9.2,D9.1,output,conditional,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,ask time,0.7941402792930603
+D9.3,D9.2,input,conditional,give_time,give_time,give_time,give_time,0,give_time,,0.6735280752182007
+D9.4,D9.3,output,conditional,other,,other,,0,other,,0.6989616751670837
+D10.1,,input,conditional,give_lead,give_lead,give_lead,give_lead,0,give_lead,lead,0.7065754532814026
+D10.2,D10.1,output,conditional,ask_code,ask_code,ask_code,ask_code,0,ask_code,ask code,0.8231236338615417
+D10.3,D10.2,input,conditional,give_code,give_code,give_code,give_code,0,give_code,,0.6164467930793762
+D10.4,D10.3,output,conditional,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,code lead,0.7712562680244446
+D11.1,,input,conditional,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,ask place time,0.7615665197372437
+D11.2,D11.1,output,conditional,give_time,give_place give_time,give_time,give_place give_time,0,give_time,place time,0.7542979121208191
+D11.3,D11.2,input,conditional,ask_place,ask_place,ask_place,ask_place,0,ask_place,ask place,0.7918621897697449
+D11.4,D11.3,output,conditional,give_place,give_place,give_place,give_place,0,give_place,,0.7314890027046204
+D12.1,,input,conditional,ask_code,ask_code,ask_code,ask_code,0,ask_code,ask,0.7920389175415039
+D12.2,D12.1,output,conditional,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,ask lead,0.713890016078949
+D12.3,D12.2,input,conditional,give_lead,give_lead,give_lead,give_lead,0,give_lead,,0.7304837107658386
+D12.4,D12.3,output,conditional,give_code,give_code,give_code,give_code,0,give_code,code,0.7591485381126404
+A1,,input,conditional,other,,other,,1,other,ask,0.7002401351928711
+A2,A1,output,conditional,other,,other,,0,other,ask block,0.6777364015579224
+A3,,input,conditional,other,,other,,1,other,ask,0.6582046747207642
+A5,,input,conditional,other,,other,,1,other,ask,0.6898765563964844
+A7,,input,conditional,other,,other,,0,other,,0.6829134821891785
+A8,A7,output,conditional,other,,other,,0,other,ask block,0.7086455821990967
+A9,,input,conditional,other,,other,,1,other,ask,0.6725422739982605
+A10,A9,output,conditional,other,,other,,0,other,ask block,0.6759689450263977
+A11,,input,conditional,other,,ask_code,ask_code,1,other,ask,0.7826091051101685
+A12,A11,output,conditional,other,,other,,0,other,ask block,0.768305778503418
+A13,,input,conditional,other,,other,,0,other,,0.6767483949661255
+A16,A15,output,conditional,other,,other,,0,other,block,0.6469345092773438
+A18,A17,output,conditional,other,,other,,0,other,block,0.6778996586799622
+A19,,input,conditional,other,,other,,0,other,block,0.691367506980896
+A20,A19,output,conditional,other,,other,,0,other,block,0.74210524559021
+A22,A21,output,conditional,other,,other,,0,other,,0.6836081743240356
+A24,A23,output,conditional,other,,other,,1,other,ask,0.6754211783409119
+A26,A25,output,conditional,other,,other,,0,other,block,0.6646392941474915
+A28,A27,output,conditional,other,,give_time,give_time,1,other,ask,0.6947598457336426
+A30,A29,output,conditional,other,,give_time,give_time,0,give_time,,0.7252904772758484
+A34,A33,output,conditional,other,,other,,0,other,block,0.6812547445297241
+A35,,input,conditional,other,,other,,1,other,ask,0.6805944442749023
+A36,A35,output,conditional,other,,other,,0,other,block,0.680448055267334
+A38,A37,output,conditional,other,,other,,1,other,ask,0.7115653157234192
+A40,A39,output,conditional,other,,other,,0,other,ask block,0.6543660163879395
+A51,,input,conditional,other,,other,,1,other,ask,0.6630037426948547
+A52,A51,output,conditional,other,,other,,1,other,ask,0.6835862994194031
+A54,A53,output,conditional,other,,ask_time,ask_time,1,other,ask time,0.6648657321929932
+A56,A55,output,conditional,other,,other,,1,other,ask,0.7065039873123169
+A60,A59,output,conditional,other,,other,,0,other,,0.6378850936889648
+A61,,input,conditional,other,,other,,0,other,,0.6680583953857422
+A62,A61,output,conditional,other,,other,,0,other,block,0.6663692593574524
+A64,A63,output,conditional,other,,other,,1,other,ask,0.7234851717948914

@@ -1,0 +1,7482 @@
+[
+  {
+    "id": "B1.1",
+    "clean": "siapa koordinator lokakarya batik di wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B1.2",
+    "clean": "urusan lapangan dipegang gita murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B1.3",
+    "clean": "kapan pengarahan tim lokakarya batik itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B1.4",
+    "clean": "catat ya, 1 oktober pukul 8.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B2.1",
+    "clean": "siapa koordinator sensus burung di tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B2.2",
+    "clean": "urusan lapangan dipegang dedi murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B2.3",
+    "clean": "kapan pengarahan tim sensus burung itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B2.4",
+    "clean": "catat ya, 1 oktober pukul 9.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B3.1",
+    "clean": "siapa koordinator latihan evakuasi di salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B3.2",
+    "clean": "urusan lapangan dipegang salma murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B3.3",
+    "clean": "kapan pengarahan tim latihan evakuasi itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B3.4",
+    "clean": "catat ya, 1 oktober pukul 10.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B4.1",
+    "clean": "siapa koordinator klinik literasi di bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B4.2",
+    "clean": "urusan lapangan dipegang banu murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B4.3",
+    "clean": "kapan pengarahan tim klinik literasi itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B4.4",
+    "clean": "catat ya, 1 oktober pukul 11.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B5.1",
+    "clean": "siapa koordinator uji coba robot di manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B5.2",
+    "clean": "urusan lapangan dipegang tia murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B5.3",
+    "clean": "kapan pengarahan tim uji coba robot itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B5.4",
+    "clean": "catat ya, 1 oktober pukul 12.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B6.1",
+    "clean": "siapa koordinator pameran keramik di kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B6.2",
+    "clean": "urusan lapangan dipegang galih murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B6.3",
+    "clean": "kapan pengarahan tim pameran keramik itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B6.4",
+    "clean": "catat ya, 1 oktober pukul 13.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B7.1",
+    "clean": "siapa koordinator pelatihan wasit di palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B7.2",
+    "clean": "urusan lapangan dipegang reza murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B7.3",
+    "clean": "kapan pengarahan tim pelatihan wasit itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B7.4",
+    "clean": "catat ya, 1 oktober pukul 14.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B8.1",
+    "clean": "siapa koordinator konservasi karang di cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B8.2",
+    "clean": "urusan lapangan dipegang yuni murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B8.3",
+    "clean": "kapan pengarahan tim konservasi karang itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B8.4",
+    "clean": "catat ya, 1 oktober pukul 15.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B9.1",
+    "clean": "siapa koordinator kelas fotografi di madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B9.2",
+    "clean": "urusan lapangan dipegang tari murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B9.3",
+    "clean": "kapan pengarahan tim kelas fotografi itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B9.4",
+    "clean": "catat ya, 1 oktober pukul 16.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B10.1",
+    "clean": "siapa koordinator penanaman bakau di ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B10.2",
+    "clean": "urusan lapangan dipegang bagas murni.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B10.3",
+    "clean": "kapan pengarahan tim penanaman bakau itu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B10.4",
+    "clean": "catat ya, 1 oktober pukul 17.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B11.1",
+    "clean": "aku perlu nomor registrasi lokakarya batik wilayah tegal.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B11.2",
+    "clean": "di formulir tertera wk-411.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B11.3",
+    "clean": "kalau mau datang ke lokakarya batik di tegal, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B11.4",
+    "clean": "langsung ke balai tegal blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B12.1",
+    "clean": "aku perlu nomor registrasi sensus burung wilayah salatiga.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B12.2",
+    "clean": "di formulir tertera wk-412.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B12.3",
+    "clean": "kalau mau datang ke sensus burung di salatiga, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B12.4",
+    "clean": "langsung ke pendopo salatiga blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B13.1",
+    "clean": "aku perlu nomor registrasi latihan evakuasi wilayah bogor.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B13.2",
+    "clean": "di formulir tertera wk-413.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B13.3",
+    "clean": "kalau mau datang ke latihan evakuasi di bogor, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B13.4",
+    "clean": "langsung ke aula bogor blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B14.1",
+    "clean": "aku perlu nomor registrasi klinik literasi wilayah manado.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B14.2",
+    "clean": "di formulir tertera wk-414.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B14.3",
+    "clean": "kalau mau datang ke klinik literasi di manado, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B14.4",
+    "clean": "langsung ke gedung manado blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B15.1",
+    "clean": "aku perlu nomor registrasi uji coba robot wilayah kupang.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B15.2",
+    "clean": "di formulir tertera wk-415.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B15.3",
+    "clean": "kalau mau datang ke uji coba robot di kupang, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B15.4",
+    "clean": "langsung ke studio kupang blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B16.1",
+    "clean": "aku perlu nomor registrasi pameran keramik wilayah palu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B16.2",
+    "clean": "di formulir tertera wk-416.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B16.3",
+    "clean": "kalau mau datang ke pameran keramik di palu, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B16.4",
+    "clean": "langsung ke sanggar palu blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B17.1",
+    "clean": "aku perlu nomor registrasi pelatihan wasit wilayah cilegon.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B17.2",
+    "clean": "di formulir tertera wk-417.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B17.3",
+    "clean": "kalau mau datang ke pelatihan wasit di cilegon, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B17.4",
+    "clean": "langsung ke wisma cilegon blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B18.1",
+    "clean": "aku perlu nomor registrasi konservasi karang wilayah madiun.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B18.2",
+    "clean": "di formulir tertera wk-418.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B18.3",
+    "clean": "kalau mau datang ke konservasi karang di madiun, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B18.4",
+    "clean": "langsung ke paviliun madiun blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B19.1",
+    "clean": "aku perlu nomor registrasi kelas fotografi wilayah ambon.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B19.2",
+    "clean": "di formulir tertera wk-419.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B19.3",
+    "clean": "kalau mau datang ke kelas fotografi di ambon, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B19.4",
+    "clean": "langsung ke sekretariat ambon blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B20.1",
+    "clean": "aku perlu nomor registrasi penanaman bakau wilayah wonosari.",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B20.2",
+    "clean": "di formulir tertera wk-420.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B20.3",
+    "clean": "kalau mau datang ke penanaman bakau di wonosari, ke mana?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B20.4",
+    "clean": "langsung ke ruang wonosari blok 2 saja.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B21.1",
+    "clean": "agenda lokakarya batik digeser ke 3 oktober pukul 8.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B21.2",
+    "clean": "oke, titik kumpul lokakarya batik untuk peserta salatiga di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B21.3",
+    "clean": "kita ketemu di balai salatiga blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B21.4",
+    "clean": "siapa yang memimpin sesi lokakarya batik di salatiga nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B22.1",
+    "clean": "agenda sensus burung digeser ke 3 oktober pukul 9.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B22.2",
+    "clean": "oke, titik kumpul sensus burung untuk peserta bogor di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B22.3",
+    "clean": "kita ketemu di pendopo bogor blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B22.4",
+    "clean": "siapa yang memimpin sesi sensus burung di bogor nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B23.1",
+    "clean": "agenda latihan evakuasi digeser ke 3 oktober pukul 10.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B23.2",
+    "clean": "oke, titik kumpul latihan evakuasi untuk peserta manado di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B23.3",
+    "clean": "kita ketemu di aula manado blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B23.4",
+    "clean": "siapa yang memimpin sesi latihan evakuasi di manado nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B24.1",
+    "clean": "agenda klinik literasi digeser ke 3 oktober pukul 11.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B24.2",
+    "clean": "oke, titik kumpul klinik literasi untuk peserta kupang di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B24.3",
+    "clean": "kita ketemu di gedung kupang blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B24.4",
+    "clean": "siapa yang memimpin sesi klinik literasi di kupang nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B25.1",
+    "clean": "agenda uji coba robot digeser ke 3 oktober pukul 12.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B25.2",
+    "clean": "oke, titik kumpul uji coba robot untuk peserta palu di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B25.3",
+    "clean": "kita ketemu di studio palu blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B25.4",
+    "clean": "siapa yang memimpin sesi uji coba robot di palu nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B26.1",
+    "clean": "agenda pameran keramik digeser ke 3 oktober pukul 13.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B26.2",
+    "clean": "oke, titik kumpul pameran keramik untuk peserta cilegon di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B26.3",
+    "clean": "kita ketemu di sanggar cilegon blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B26.4",
+    "clean": "siapa yang memimpin sesi pameran keramik di cilegon nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B27.1",
+    "clean": "agenda pelatihan wasit digeser ke 3 oktober pukul 14.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B27.2",
+    "clean": "oke, titik kumpul pelatihan wasit untuk peserta madiun di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B27.3",
+    "clean": "kita ketemu di wisma madiun blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B27.4",
+    "clean": "siapa yang memimpin sesi pelatihan wasit di madiun nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B28.1",
+    "clean": "agenda konservasi karang digeser ke 3 oktober pukul 15.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B28.2",
+    "clean": "oke, titik kumpul konservasi karang untuk peserta ambon di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B28.3",
+    "clean": "kita ketemu di paviliun ambon blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B28.4",
+    "clean": "siapa yang memimpin sesi konservasi karang di ambon nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B29.1",
+    "clean": "agenda kelas fotografi digeser ke 3 oktober pukul 16.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B29.2",
+    "clean": "oke, titik kumpul kelas fotografi untuk peserta wonosari di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B29.3",
+    "clean": "kita ketemu di sekretariat wonosari blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B29.4",
+    "clean": "siapa yang memimpin sesi kelas fotografi di wonosari nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B30.1",
+    "clean": "agenda penanaman bakau digeser ke 3 oktober pukul 17.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B30.2",
+    "clean": "oke, titik kumpul penanaman bakau untuk peserta tegal di mana?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B30.3",
+    "clean": "kita ketemu di ruang tegal blok 3.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B30.4",
+    "clean": "siapa yang memimpin sesi penanaman bakau di tegal nanti?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B31.1",
+    "clean": "id kegiatan lokakarya batik kali ini wk-431.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B31.2",
+    "clean": "yang bertanggung jawab atas lokakarya batik cabang bogor siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B31.3",
+    "clean": "gita aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B31.4",
+    "clean": "terus jadwal lokakarya batik cabang bogor sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B32.1",
+    "clean": "id kegiatan sensus burung kali ini wk-432.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B32.2",
+    "clean": "yang bertanggung jawab atas sensus burung cabang manado siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B32.3",
+    "clean": "dedi aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B32.4",
+    "clean": "terus jadwal sensus burung cabang manado sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B33.1",
+    "clean": "id kegiatan latihan evakuasi kali ini wk-433.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B33.2",
+    "clean": "yang bertanggung jawab atas latihan evakuasi cabang kupang siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B33.3",
+    "clean": "salma aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B33.4",
+    "clean": "terus jadwal latihan evakuasi cabang kupang sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B34.1",
+    "clean": "id kegiatan klinik literasi kali ini wk-434.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B34.2",
+    "clean": "yang bertanggung jawab atas klinik literasi cabang palu siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B34.3",
+    "clean": "banu aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B34.4",
+    "clean": "terus jadwal klinik literasi cabang palu sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B35.1",
+    "clean": "id kegiatan uji coba robot kali ini wk-435.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B35.2",
+    "clean": "yang bertanggung jawab atas uji coba robot cabang cilegon siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B35.3",
+    "clean": "tia aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B35.4",
+    "clean": "terus jadwal uji coba robot cabang cilegon sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B36.1",
+    "clean": "id kegiatan pameran keramik kali ini wk-436.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B36.2",
+    "clean": "yang bertanggung jawab atas pameran keramik cabang madiun siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B36.3",
+    "clean": "galih aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B36.4",
+    "clean": "terus jadwal pameran keramik cabang madiun sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B37.1",
+    "clean": "id kegiatan pelatihan wasit kali ini wk-437.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B37.2",
+    "clean": "yang bertanggung jawab atas pelatihan wasit cabang ambon siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B37.3",
+    "clean": "reza aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B37.4",
+    "clean": "terus jadwal pelatihan wasit cabang ambon sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B38.1",
+    "clean": "id kegiatan konservasi karang kali ini wk-438.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B38.2",
+    "clean": "yang bertanggung jawab atas konservasi karang cabang wonosari siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B38.3",
+    "clean": "yuni aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B38.4",
+    "clean": "terus jadwal konservasi karang cabang wonosari sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B39.1",
+    "clean": "id kegiatan kelas fotografi kali ini wk-439.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B39.2",
+    "clean": "yang bertanggung jawab atas kelas fotografi cabang tegal siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B39.3",
+    "clean": "tari aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B39.4",
+    "clean": "terus jadwal kelas fotografi cabang tegal sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B40.1",
+    "clean": "id kegiatan penanaman bakau kali ini wk-440.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B40.2",
+    "clean": "yang bertanggung jawab atas penanaman bakau cabang salatiga siapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B40.3",
+    "clean": "bagas aditya yang jadi penanggung jawabnya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B40.4",
+    "clean": "terus jadwal penanaman bakau cabang salatiga sudah keluar belum, jam berapa?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B41.1",
+    "clean": "kapan dan di mana pembukaan lokakarya batik wilayah manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B41.2",
+    "clean": "mulai 5 oktober pukul 8.30 di balai manado blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B41.3",
+    "clean": "untuk laporan lokakarya batik di manado, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B41.4",
+    "clean": "gunakan referensi wk-441 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B42.1",
+    "clean": "kapan dan di mana pembukaan sensus burung wilayah kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B42.2",
+    "clean": "mulai 5 oktober pukul 9.30 di pendopo kupang blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B42.3",
+    "clean": "untuk laporan sensus burung di kupang, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B42.4",
+    "clean": "gunakan referensi wk-442 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B43.1",
+    "clean": "kapan dan di mana pembukaan latihan evakuasi wilayah palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B43.2",
+    "clean": "mulai 5 oktober pukul 10.30 di aula palu blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B43.3",
+    "clean": "untuk laporan latihan evakuasi di palu, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B43.4",
+    "clean": "gunakan referensi wk-443 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B44.1",
+    "clean": "kapan dan di mana pembukaan klinik literasi wilayah cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B44.2",
+    "clean": "mulai 5 oktober pukul 11.30 di gedung cilegon blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B44.3",
+    "clean": "untuk laporan klinik literasi di cilegon, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B44.4",
+    "clean": "gunakan referensi wk-444 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B45.1",
+    "clean": "kapan dan di mana pembukaan uji coba robot wilayah madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B45.2",
+    "clean": "mulai 5 oktober pukul 12.30 di studio madiun blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B45.3",
+    "clean": "untuk laporan uji coba robot di madiun, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B45.4",
+    "clean": "gunakan referensi wk-445 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B46.1",
+    "clean": "kapan dan di mana pembukaan pameran keramik wilayah ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B46.2",
+    "clean": "mulai 5 oktober pukul 13.30 di sanggar ambon blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B46.3",
+    "clean": "untuk laporan pameran keramik di ambon, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B46.4",
+    "clean": "gunakan referensi wk-446 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B47.1",
+    "clean": "kapan dan di mana pembukaan pelatihan wasit wilayah wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B47.2",
+    "clean": "mulai 5 oktober pukul 14.30 di wisma wonosari blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B47.3",
+    "clean": "untuk laporan pelatihan wasit di wonosari, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B47.4",
+    "clean": "gunakan referensi wk-447 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B48.1",
+    "clean": "kapan dan di mana pembukaan konservasi karang wilayah tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B48.2",
+    "clean": "mulai 5 oktober pukul 15.30 di paviliun tegal blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B48.3",
+    "clean": "untuk laporan konservasi karang di tegal, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B48.4",
+    "clean": "gunakan referensi wk-448 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B49.1",
+    "clean": "kapan dan di mana pembukaan kelas fotografi wilayah salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B49.2",
+    "clean": "mulai 5 oktober pukul 16.30 di sekretariat salatiga blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B49.3",
+    "clean": "untuk laporan kelas fotografi di salatiga, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B49.4",
+    "clean": "gunakan referensi wk-449 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B50.1",
+    "clean": "kapan dan di mana pembukaan penanaman bakau wilayah bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time",
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B50.2",
+    "clean": "mulai 5 oktober pukul 17.30 di ruang bogor blok 5.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B50.3",
+    "clean": "untuk laporan penanaman bakau di bogor, kodenya apa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B50.4",
+    "clean": "gunakan referensi wk-450 untuk laporan itu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B51.1",
+    "clean": "lokasi lokakarya batik di kupang di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B51.2",
+    "clean": "di balai kupang blok 6, kontak utamanya gita lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B51.3",
+    "clean": "kita mulai lokakarya batik di kupang jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B51.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 8.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B52.1",
+    "clean": "lokasi sensus burung di palu di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B52.2",
+    "clean": "di pendopo palu blok 6, kontak utamanya dedi lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B52.3",
+    "clean": "kita mulai sensus burung di palu jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B52.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 9.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B53.1",
+    "clean": "lokasi latihan evakuasi di cilegon di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B53.2",
+    "clean": "di aula cilegon blok 6, kontak utamanya salma lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B53.3",
+    "clean": "kita mulai latihan evakuasi di cilegon jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B53.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 10.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B54.1",
+    "clean": "lokasi klinik literasi di madiun di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B54.2",
+    "clean": "di gedung madiun blok 6, kontak utamanya banu lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B54.3",
+    "clean": "kita mulai klinik literasi di madiun jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B54.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 11.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B55.1",
+    "clean": "lokasi uji coba robot di ambon di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B55.2",
+    "clean": "di studio ambon blok 6, kontak utamanya tia lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B55.3",
+    "clean": "kita mulai uji coba robot di ambon jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B55.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 12.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B56.1",
+    "clean": "lokasi pameran keramik di wonosari di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B56.2",
+    "clean": "di sanggar wonosari blok 6, kontak utamanya galih lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B56.3",
+    "clean": "kita mulai pameran keramik di wonosari jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B56.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 13.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B57.1",
+    "clean": "lokasi pelatihan wasit di tegal di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B57.2",
+    "clean": "di wisma tegal blok 6, kontak utamanya reza lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B57.3",
+    "clean": "kita mulai pelatihan wasit di tegal jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B57.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 14.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B58.1",
+    "clean": "lokasi konservasi karang di salatiga di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B58.2",
+    "clean": "di paviliun salatiga blok 6, kontak utamanya yuni lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B58.3",
+    "clean": "kita mulai konservasi karang di salatiga jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B58.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 15.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B59.1",
+    "clean": "lokasi kelas fotografi di bogor di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B59.2",
+    "clean": "di sekretariat bogor blok 6, kontak utamanya tari lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B59.3",
+    "clean": "kita mulai kelas fotografi di bogor jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B59.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 16.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B60.1",
+    "clean": "lokasi penanaman bakau di manado di mana dan siapa pic-nya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place",
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B60.2",
+    "clean": "di ruang manado blok 6, kontak utamanya bagas lestari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B60.3",
+    "clean": "kita mulai penanaman bakau di manado jam berapa sih?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B60.4",
+    "clean": "kalau sesuai undangan, 6 oktober pukul 17.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B61.1",
+    "clean": "gita wijaya memimpin lokakarya batik. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B61.2",
+    "clean": "nomor agendanya wk-461. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B61.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 8.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B61.4",
+    "clean": "makasih, catatan untuk lokakarya batik di palu sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B62.1",
+    "clean": "dedi wijaya memimpin sensus burung. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B62.2",
+    "clean": "nomor agendanya wk-462. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B62.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 9.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B62.4",
+    "clean": "makasih, catatan untuk sensus burung di cilegon sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B63.1",
+    "clean": "salma wijaya memimpin latihan evakuasi. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B63.2",
+    "clean": "nomor agendanya wk-463. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B63.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 10.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B63.4",
+    "clean": "makasih, catatan untuk latihan evakuasi di madiun sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B64.1",
+    "clean": "banu wijaya memimpin klinik literasi. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B64.2",
+    "clean": "nomor agendanya wk-464. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B64.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 11.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B64.4",
+    "clean": "makasih, catatan untuk klinik literasi di ambon sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B65.1",
+    "clean": "tia wijaya memimpin uji coba robot. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B65.2",
+    "clean": "nomor agendanya wk-465. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B65.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 12.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B65.4",
+    "clean": "makasih, catatan untuk uji coba robot di wonosari sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B66.1",
+    "clean": "galih wijaya memimpin pameran keramik. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B66.2",
+    "clean": "nomor agendanya wk-466. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B66.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 13.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B66.4",
+    "clean": "makasih, catatan untuk pameran keramik di tegal sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B67.1",
+    "clean": "reza wijaya memimpin pelatihan wasit. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B67.2",
+    "clean": "nomor agendanya wk-467. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B67.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 14.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B67.4",
+    "clean": "makasih, catatan untuk pelatihan wasit di salatiga sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B68.1",
+    "clean": "yuni wijaya memimpin konservasi karang. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B68.2",
+    "clean": "nomor agendanya wk-468. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B68.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 15.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B68.4",
+    "clean": "makasih, catatan untuk konservasi karang di bogor sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B69.1",
+    "clean": "tari wijaya memimpin kelas fotografi. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B69.2",
+    "clean": "nomor agendanya wk-469. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B69.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 16.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B69.4",
+    "clean": "makasih, catatan untuk kelas fotografi di manado sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B70.1",
+    "clean": "bagas wijaya memimpin penanaman bakau. berapa id acaranya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B70.2",
+    "clean": "nomor agendanya wk-470. kapan mulai?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B70.3",
+    "clean": "pertemuan pertama dijadwalkan 7 oktober pukul 17.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B70.4",
+    "clean": "makasih, catatan untuk penanaman bakau di kupang sudah lengkap.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B71.1",
+    "clean": "aku lupa alamat pertemuan lokakarya batik di cilegon, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B71.2",
+    "clean": "di balai cilegon blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B71.3",
+    "clean": "kalau nggak salah 8 oktober pukul 8.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B71.4",
+    "clean": "oke, aku siapkan materi lokakarya batik untuk rombongan cilegon.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B72.1",
+    "clean": "aku lupa alamat pertemuan sensus burung di madiun, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B72.2",
+    "clean": "di pendopo madiun blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B72.3",
+    "clean": "kalau nggak salah 8 oktober pukul 9.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B72.4",
+    "clean": "oke, aku siapkan materi sensus burung untuk rombongan madiun.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B73.1",
+    "clean": "aku lupa alamat pertemuan latihan evakuasi di ambon, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B73.2",
+    "clean": "di aula ambon blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B73.3",
+    "clean": "kalau nggak salah 8 oktober pukul 10.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B73.4",
+    "clean": "oke, aku siapkan materi latihan evakuasi untuk rombongan ambon.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B74.1",
+    "clean": "aku lupa alamat pertemuan klinik literasi di wonosari, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B74.2",
+    "clean": "di gedung wonosari blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B74.3",
+    "clean": "kalau nggak salah 8 oktober pukul 11.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B74.4",
+    "clean": "oke, aku siapkan materi klinik literasi untuk rombongan wonosari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B75.1",
+    "clean": "aku lupa alamat pertemuan uji coba robot di tegal, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B75.2",
+    "clean": "di studio tegal blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B75.3",
+    "clean": "kalau nggak salah 8 oktober pukul 12.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B75.4",
+    "clean": "oke, aku siapkan materi uji coba robot untuk rombongan tegal.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B76.1",
+    "clean": "aku lupa alamat pertemuan pameran keramik di salatiga, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B76.2",
+    "clean": "di sanggar salatiga blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B76.3",
+    "clean": "kalau nggak salah 8 oktober pukul 13.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B76.4",
+    "clean": "oke, aku siapkan materi pameran keramik untuk rombongan salatiga.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B77.1",
+    "clean": "aku lupa alamat pertemuan pelatihan wasit di bogor, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B77.2",
+    "clean": "di wisma bogor blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B77.3",
+    "clean": "kalau nggak salah 8 oktober pukul 14.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B77.4",
+    "clean": "oke, aku siapkan materi pelatihan wasit untuk rombongan bogor.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B78.1",
+    "clean": "aku lupa alamat pertemuan konservasi karang di manado, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B78.2",
+    "clean": "di paviliun manado blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B78.3",
+    "clean": "kalau nggak salah 8 oktober pukul 15.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B78.4",
+    "clean": "oke, aku siapkan materi konservasi karang untuk rombongan manado.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B79.1",
+    "clean": "aku lupa alamat pertemuan kelas fotografi di kupang, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B79.2",
+    "clean": "di sekretariat kupang blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B79.3",
+    "clean": "kalau nggak salah 8 oktober pukul 16.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B79.4",
+    "clean": "oke, aku siapkan materi kelas fotografi untuk rombongan kupang.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B80.1",
+    "clean": "aku lupa alamat pertemuan penanaman bakau di palu, bisa diingatkan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B80.2",
+    "clean": "di ruang palu blok 8. kamu tahu jam mulainya?",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B80.3",
+    "clean": "kalau nggak salah 8 oktober pukul 17.30.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B80.4",
+    "clean": "oke, aku siapkan materi penanaman bakau untuk rombongan palu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B81.1",
+    "clean": "untuk lokakarya batik di madiun siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B81.2",
+    "clean": "gita larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B81.3",
+    "clean": "kode lokakarya batik yang di madiun masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B81.4",
+    "clean": "wk-481.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B82.1",
+    "clean": "untuk sensus burung di ambon siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B82.2",
+    "clean": "dedi larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B82.3",
+    "clean": "kode sensus burung yang di ambon masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B82.4",
+    "clean": "wk-482.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B83.1",
+    "clean": "untuk latihan evakuasi di wonosari siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B83.2",
+    "clean": "salma larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B83.3",
+    "clean": "kode latihan evakuasi yang di wonosari masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B83.4",
+    "clean": "wk-483.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B84.1",
+    "clean": "untuk klinik literasi di tegal siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B84.2",
+    "clean": "banu larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B84.3",
+    "clean": "kode klinik literasi yang di tegal masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B84.4",
+    "clean": "wk-484.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B85.1",
+    "clean": "untuk uji coba robot di salatiga siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B85.2",
+    "clean": "tia larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B85.3",
+    "clean": "kode uji coba robot yang di salatiga masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B85.4",
+    "clean": "wk-485.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B86.1",
+    "clean": "untuk pameran keramik di bogor siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B86.2",
+    "clean": "galih larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B86.3",
+    "clean": "kode pameran keramik yang di bogor masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B86.4",
+    "clean": "wk-486.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B87.1",
+    "clean": "untuk pelatihan wasit di manado siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B87.2",
+    "clean": "reza larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B87.3",
+    "clean": "kode pelatihan wasit yang di manado masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B87.4",
+    "clean": "wk-487.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B88.1",
+    "clean": "untuk konservasi karang di kupang siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B88.2",
+    "clean": "yuni larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B88.3",
+    "clean": "kode konservasi karang yang di kupang masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B88.4",
+    "clean": "wk-488.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B89.1",
+    "clean": "untuk kelas fotografi di palu siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B89.2",
+    "clean": "tari larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B89.3",
+    "clean": "kode kelas fotografi yang di palu masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B89.4",
+    "clean": "wk-489.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B90.1",
+    "clean": "untuk penanaman bakau di cilegon siapa yang pegang kendali?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B90.2",
+    "clean": "bagas larasati.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B90.3",
+    "clean": "kode penanaman bakau yang di cilegon masih ingat?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B90.4",
+    "clean": "wk-490.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code"
+    ]
+  },
+  {
+    "id": "B91.1",
+    "clean": "lokasi terakhir untuk lokakarya batik cabang ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B91.2",
+    "clean": "balai ambon blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B91.3",
+    "clean": "tanggal dan jam lokakarya batik wilayah ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B91.4",
+    "clean": "10 oktober pukul 8.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B92.1",
+    "clean": "lokasi terakhir untuk sensus burung cabang wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B92.2",
+    "clean": "pendopo wonosari blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B92.3",
+    "clean": "tanggal dan jam sensus burung wilayah wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B92.4",
+    "clean": "10 oktober pukul 9.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B93.1",
+    "clean": "lokasi terakhir untuk latihan evakuasi cabang tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B93.2",
+    "clean": "aula tegal blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B93.3",
+    "clean": "tanggal dan jam latihan evakuasi wilayah tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B93.4",
+    "clean": "10 oktober pukul 10.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B94.1",
+    "clean": "lokasi terakhir untuk klinik literasi cabang salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B94.2",
+    "clean": "gedung salatiga blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B94.3",
+    "clean": "tanggal dan jam klinik literasi wilayah salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B94.4",
+    "clean": "10 oktober pukul 11.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B95.1",
+    "clean": "lokasi terakhir untuk uji coba robot cabang bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B95.2",
+    "clean": "studio bogor blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B95.3",
+    "clean": "tanggal dan jam uji coba robot wilayah bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B95.4",
+    "clean": "10 oktober pukul 12.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B96.1",
+    "clean": "lokasi terakhir untuk pameran keramik cabang manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B96.2",
+    "clean": "sanggar manado blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B96.3",
+    "clean": "tanggal dan jam pameran keramik wilayah manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B96.4",
+    "clean": "10 oktober pukul 13.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B97.1",
+    "clean": "lokasi terakhir untuk pelatihan wasit cabang kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B97.2",
+    "clean": "wisma kupang blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B97.3",
+    "clean": "tanggal dan jam pelatihan wasit wilayah kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B97.4",
+    "clean": "10 oktober pukul 14.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B98.1",
+    "clean": "lokasi terakhir untuk konservasi karang cabang palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B98.2",
+    "clean": "paviliun palu blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B98.3",
+    "clean": "tanggal dan jam konservasi karang wilayah palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B98.4",
+    "clean": "10 oktober pukul 15.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B99.1",
+    "clean": "lokasi terakhir untuk kelas fotografi cabang cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B99.2",
+    "clean": "sekretariat cilegon blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B99.3",
+    "clean": "tanggal dan jam kelas fotografi wilayah cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B99.4",
+    "clean": "10 oktober pukul 16.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B100.1",
+    "clean": "lokasi terakhir untuk penanaman bakau cabang madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B100.2",
+    "clean": "ruang madiun blok 10.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B100.3",
+    "clean": "tanggal dan jam penanaman bakau wilayah madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_time",
+    "target": [
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B100.4",
+    "clean": "10 oktober pukul 17.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time"
+    ]
+  },
+  {
+    "id": "B101.1",
+    "clean": "referensi lokakarya batik adalah wk-501, ketuanya gita rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B101.2",
+    "clean": "di mana lokakarya batik untuk warga wonosari diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B101.3",
+    "clean": "pelaksanaannya di balai wonosari blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B101.4",
+    "clean": "berarti perlengkapan lokakarya batik milik wonosari perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B102.1",
+    "clean": "referensi sensus burung adalah wk-502, ketuanya dedi rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B102.2",
+    "clean": "di mana sensus burung untuk warga tegal diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B102.3",
+    "clean": "pelaksanaannya di pendopo tegal blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B102.4",
+    "clean": "berarti perlengkapan sensus burung milik tegal perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B103.1",
+    "clean": "referensi latihan evakuasi adalah wk-503, ketuanya salma rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B103.2",
+    "clean": "di mana latihan evakuasi untuk warga salatiga diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B103.3",
+    "clean": "pelaksanaannya di aula salatiga blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B103.4",
+    "clean": "berarti perlengkapan latihan evakuasi milik salatiga perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B104.1",
+    "clean": "referensi klinik literasi adalah wk-504, ketuanya banu rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B104.2",
+    "clean": "di mana klinik literasi untuk warga bogor diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B104.3",
+    "clean": "pelaksanaannya di gedung bogor blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B104.4",
+    "clean": "berarti perlengkapan klinik literasi milik bogor perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B105.1",
+    "clean": "referensi uji coba robot adalah wk-505, ketuanya tia rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B105.2",
+    "clean": "di mana uji coba robot untuk warga manado diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B105.3",
+    "clean": "pelaksanaannya di studio manado blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B105.4",
+    "clean": "berarti perlengkapan uji coba robot milik manado perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B106.1",
+    "clean": "referensi pameran keramik adalah wk-506, ketuanya galih rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B106.2",
+    "clean": "di mana pameran keramik untuk warga kupang diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B106.3",
+    "clean": "pelaksanaannya di sanggar kupang blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B106.4",
+    "clean": "berarti perlengkapan pameran keramik milik kupang perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B107.1",
+    "clean": "referensi pelatihan wasit adalah wk-507, ketuanya reza rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B107.2",
+    "clean": "di mana pelatihan wasit untuk warga palu diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B107.3",
+    "clean": "pelaksanaannya di wisma palu blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B107.4",
+    "clean": "berarti perlengkapan pelatihan wasit milik palu perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B108.1",
+    "clean": "referensi konservasi karang adalah wk-508, ketuanya yuni rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B108.2",
+    "clean": "di mana konservasi karang untuk warga cilegon diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B108.3",
+    "clean": "pelaksanaannya di paviliun cilegon blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B108.4",
+    "clean": "berarti perlengkapan konservasi karang milik cilegon perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B109.1",
+    "clean": "referensi kelas fotografi adalah wk-509, ketuanya tari rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B109.2",
+    "clean": "di mana kelas fotografi untuk warga madiun diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B109.3",
+    "clean": "pelaksanaannya di sekretariat madiun blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B109.4",
+    "clean": "berarti perlengkapan kelas fotografi milik madiun perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B110.1",
+    "clean": "referensi penanaman bakau adalah wk-510, ketuanya bagas rahayu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B110.2",
+    "clean": "di mana penanaman bakau untuk warga ambon diselenggarakan?",
+    "phase": "output",
+    "source": "E32",
+    "label": "ask_place",
+    "target": [
+      "ask_place"
+    ]
+  },
+  {
+    "id": "B110.3",
+    "clean": "pelaksanaannya di ruang ambon blok 11.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_place",
+    "target": [
+      "give_place"
+    ]
+  },
+  {
+    "id": "B110.4",
+    "clean": "berarti perlengkapan penanaman bakau milik ambon perlu dibawa juga ya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B111.1",
+    "clean": "apa kode dan kapan jadwal lokakarya batik untuk kelompok tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B111.2",
+    "clean": "wk-511, waktunya 12 oktober pukul 8.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B111.3",
+    "clean": "siapa ketua pelaksana lokakarya batik kelompok tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B111.4",
+    "clean": "sekarang gita setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B112.1",
+    "clean": "apa kode dan kapan jadwal sensus burung untuk kelompok salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B112.2",
+    "clean": "wk-512, waktunya 12 oktober pukul 9.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B112.3",
+    "clean": "siapa ketua pelaksana sensus burung kelompok salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B112.4",
+    "clean": "sekarang dedi setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B113.1",
+    "clean": "apa kode dan kapan jadwal latihan evakuasi untuk kelompok bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B113.2",
+    "clean": "wk-513, waktunya 12 oktober pukul 10.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B113.3",
+    "clean": "siapa ketua pelaksana latihan evakuasi kelompok bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B113.4",
+    "clean": "sekarang salma setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B114.1",
+    "clean": "apa kode dan kapan jadwal klinik literasi untuk kelompok manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B114.2",
+    "clean": "wk-514, waktunya 12 oktober pukul 11.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B114.3",
+    "clean": "siapa ketua pelaksana klinik literasi kelompok manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B114.4",
+    "clean": "sekarang banu setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B115.1",
+    "clean": "apa kode dan kapan jadwal uji coba robot untuk kelompok kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B115.2",
+    "clean": "wk-515, waktunya 12 oktober pukul 12.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B115.3",
+    "clean": "siapa ketua pelaksana uji coba robot kelompok kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B115.4",
+    "clean": "sekarang tia setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B116.1",
+    "clean": "apa kode dan kapan jadwal pameran keramik untuk kelompok palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B116.2",
+    "clean": "wk-516, waktunya 12 oktober pukul 13.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B116.3",
+    "clean": "siapa ketua pelaksana pameran keramik kelompok palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B116.4",
+    "clean": "sekarang galih setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B117.1",
+    "clean": "apa kode dan kapan jadwal pelatihan wasit untuk kelompok cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B117.2",
+    "clean": "wk-517, waktunya 12 oktober pukul 14.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B117.3",
+    "clean": "siapa ketua pelaksana pelatihan wasit kelompok cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B117.4",
+    "clean": "sekarang reza setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B118.1",
+    "clean": "apa kode dan kapan jadwal konservasi karang untuk kelompok madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B118.2",
+    "clean": "wk-518, waktunya 12 oktober pukul 15.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B118.3",
+    "clean": "siapa ketua pelaksana konservasi karang kelompok madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B118.4",
+    "clean": "sekarang yuni setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B119.1",
+    "clean": "apa kode dan kapan jadwal kelas fotografi untuk kelompok ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B119.2",
+    "clean": "wk-519, waktunya 12 oktober pukul 16.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B119.3",
+    "clean": "siapa ketua pelaksana kelas fotografi kelompok ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B119.4",
+    "clean": "sekarang tari setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B120.1",
+    "clean": "apa kode dan kapan jadwal penanaman bakau untuk kelompok wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_code",
+    "target": [
+      "ask_code",
+      "ask_time"
+    ]
+  },
+  {
+    "id": "B120.2",
+    "clean": "wk-520, waktunya 12 oktober pukul 17.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_time"
+    ]
+  },
+  {
+    "id": "B120.3",
+    "clean": "siapa ketua pelaksana penanaman bakau kelompok wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "ask_lead",
+    "target": [
+      "ask_lead"
+    ]
+  },
+  {
+    "id": "B120.4",
+    "clean": "sekarang bagas setiawan menggantikan koordinator lama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B121.1",
+    "clean": "pic lokakarya batik dari salatiga sudah diganti, sekarang gita surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B121.2",
+    "clean": "apa alasan penggantian panitia lokakarya batik di salatiga?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B121.3",
+    "clean": "katanya karena pembagian kerja tim lokakarya batik di salatiga berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B121.4",
+    "clean": "semoga persiapan lokakarya batik di salatiga lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B122.1",
+    "clean": "pic sensus burung dari bogor sudah diganti, sekarang dedi surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B122.2",
+    "clean": "apa alasan penggantian panitia sensus burung di bogor?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B122.3",
+    "clean": "katanya karena pembagian kerja tim sensus burung di bogor berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B122.4",
+    "clean": "semoga persiapan sensus burung di bogor lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B123.1",
+    "clean": "pic latihan evakuasi dari manado sudah diganti, sekarang salma surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B123.2",
+    "clean": "apa alasan penggantian panitia latihan evakuasi di manado?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B123.3",
+    "clean": "katanya karena pembagian kerja tim latihan evakuasi di manado berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B123.4",
+    "clean": "semoga persiapan latihan evakuasi di manado lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B124.1",
+    "clean": "pic klinik literasi dari kupang sudah diganti, sekarang banu surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B124.2",
+    "clean": "apa alasan penggantian panitia klinik literasi di kupang?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B124.3",
+    "clean": "katanya karena pembagian kerja tim klinik literasi di kupang berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B124.4",
+    "clean": "semoga persiapan klinik literasi di kupang lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B125.1",
+    "clean": "pic uji coba robot dari palu sudah diganti, sekarang tia surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B125.2",
+    "clean": "apa alasan penggantian panitia uji coba robot di palu?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B125.3",
+    "clean": "katanya karena pembagian kerja tim uji coba robot di palu berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B125.4",
+    "clean": "semoga persiapan uji coba robot di palu lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B126.1",
+    "clean": "pic pameran keramik dari cilegon sudah diganti, sekarang galih surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B126.2",
+    "clean": "apa alasan penggantian panitia pameran keramik di cilegon?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B126.3",
+    "clean": "katanya karena pembagian kerja tim pameran keramik di cilegon berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B126.4",
+    "clean": "semoga persiapan pameran keramik di cilegon lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B127.1",
+    "clean": "pic pelatihan wasit dari madiun sudah diganti, sekarang reza surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B127.2",
+    "clean": "apa alasan penggantian panitia pelatihan wasit di madiun?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B127.3",
+    "clean": "katanya karena pembagian kerja tim pelatihan wasit di madiun berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B127.4",
+    "clean": "semoga persiapan pelatihan wasit di madiun lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B128.1",
+    "clean": "pic konservasi karang dari ambon sudah diganti, sekarang yuni surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B128.2",
+    "clean": "apa alasan penggantian panitia konservasi karang di ambon?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B128.3",
+    "clean": "katanya karena pembagian kerja tim konservasi karang di ambon berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B128.4",
+    "clean": "semoga persiapan konservasi karang di ambon lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B129.1",
+    "clean": "pic kelas fotografi dari wonosari sudah diganti, sekarang tari surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B129.2",
+    "clean": "apa alasan penggantian panitia kelas fotografi di wonosari?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B129.3",
+    "clean": "katanya karena pembagian kerja tim kelas fotografi di wonosari berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B129.4",
+    "clean": "semoga persiapan kelas fotografi di wonosari lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B130.1",
+    "clean": "pic penanaman bakau dari tegal sudah diganti, sekarang bagas surya.",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_lead",
+    "target": [
+      "give_lead"
+    ]
+  },
+  {
+    "id": "B130.2",
+    "clean": "apa alasan penggantian panitia penanaman bakau di tegal?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B130.3",
+    "clean": "katanya karena pembagian kerja tim penanaman bakau di tegal berubah.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B130.4",
+    "clean": "semoga persiapan penanaman bakau di tegal lancar.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B131.1",
+    "clean": "lokakarya batik di bogor akan berlangsung 14 oktober pukul 8.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B131.2",
+    "clean": "nomornya wk-531, tempatnya di balai bogor blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B131.3",
+    "clean": "aku kabari peserta lokakarya batik dari bogor dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B131.4",
+    "clean": "siap, kirim juga daftar perlengkapan lokakarya batik untuk bogor.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B132.1",
+    "clean": "sensus burung di manado akan berlangsung 14 oktober pukul 9.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B132.2",
+    "clean": "nomornya wk-532, tempatnya di pendopo manado blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B132.3",
+    "clean": "aku kabari peserta sensus burung dari manado dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B132.4",
+    "clean": "siap, kirim juga daftar perlengkapan sensus burung untuk manado.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B133.1",
+    "clean": "latihan evakuasi di kupang akan berlangsung 14 oktober pukul 10.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B133.2",
+    "clean": "nomornya wk-533, tempatnya di aula kupang blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B133.3",
+    "clean": "aku kabari peserta latihan evakuasi dari kupang dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B133.4",
+    "clean": "siap, kirim juga daftar perlengkapan latihan evakuasi untuk kupang.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B134.1",
+    "clean": "klinik literasi di palu akan berlangsung 14 oktober pukul 11.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B134.2",
+    "clean": "nomornya wk-534, tempatnya di gedung palu blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B134.3",
+    "clean": "aku kabari peserta klinik literasi dari palu dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B134.4",
+    "clean": "siap, kirim juga daftar perlengkapan klinik literasi untuk palu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B135.1",
+    "clean": "uji coba robot di cilegon akan berlangsung 14 oktober pukul 12.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B135.2",
+    "clean": "nomornya wk-535, tempatnya di studio cilegon blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B135.3",
+    "clean": "aku kabari peserta uji coba robot dari cilegon dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B135.4",
+    "clean": "siap, kirim juga daftar perlengkapan uji coba robot untuk cilegon.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B136.1",
+    "clean": "pameran keramik di madiun akan berlangsung 14 oktober pukul 13.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B136.2",
+    "clean": "nomornya wk-536, tempatnya di sanggar madiun blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B136.3",
+    "clean": "aku kabari peserta pameran keramik dari madiun dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B136.4",
+    "clean": "siap, kirim juga daftar perlengkapan pameran keramik untuk madiun.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B137.1",
+    "clean": "pelatihan wasit di ambon akan berlangsung 14 oktober pukul 14.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B137.2",
+    "clean": "nomornya wk-537, tempatnya di wisma ambon blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B137.3",
+    "clean": "aku kabari peserta pelatihan wasit dari ambon dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B137.4",
+    "clean": "siap, kirim juga daftar perlengkapan pelatihan wasit untuk ambon.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B138.1",
+    "clean": "konservasi karang di wonosari akan berlangsung 14 oktober pukul 15.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B138.2",
+    "clean": "nomornya wk-538, tempatnya di paviliun wonosari blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B138.3",
+    "clean": "aku kabari peserta konservasi karang dari wonosari dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B138.4",
+    "clean": "siap, kirim juga daftar perlengkapan konservasi karang untuk wonosari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B139.1",
+    "clean": "kelas fotografi di tegal akan berlangsung 14 oktober pukul 16.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B139.2",
+    "clean": "nomornya wk-539, tempatnya di sekretariat tegal blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B139.3",
+    "clean": "aku kabari peserta kelas fotografi dari tegal dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B139.4",
+    "clean": "siap, kirim juga daftar perlengkapan kelas fotografi untuk tegal.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B140.1",
+    "clean": "penanaman bakau di salatiga akan berlangsung 14 oktober pukul 17.30. kode kegiatannya?",
+    "phase": "input",
+    "source": "E32",
+    "label": "give_time",
+    "target": [
+      "give_time",
+      "ask_code"
+    ]
+  },
+  {
+    "id": "B140.2",
+    "clean": "nomornya wk-540, tempatnya di ruang salatiga blok 14.",
+    "phase": "output",
+    "source": "E32",
+    "label": "give_code",
+    "target": [
+      "give_code",
+      "give_place"
+    ]
+  },
+  {
+    "id": "B140.3",
+    "clean": "aku kabari peserta penanaman bakau dari salatiga dulu.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B140.4",
+    "clean": "siap, kirim juga daftar perlengkapan penanaman bakau untuk salatiga.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B141.1",
+    "clean": "ada yang tahu kode area telepon manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B141.2",
+    "clean": "aku cuma punya nomor kantor manado, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B141.3",
+    "clean": "kalau kode pos pusat manado berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B141.4",
+    "clean": "coba cek direktori alamat manado yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B142.1",
+    "clean": "ada yang tahu kode area telepon kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B142.2",
+    "clean": "aku cuma punya nomor kantor kupang, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B142.3",
+    "clean": "kalau kode pos pusat kupang berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B142.4",
+    "clean": "coba cek direktori alamat kupang yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B143.1",
+    "clean": "ada yang tahu kode area telepon palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B143.2",
+    "clean": "aku cuma punya nomor kantor palu, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B143.3",
+    "clean": "kalau kode pos pusat palu berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B143.4",
+    "clean": "coba cek direktori alamat palu yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B144.1",
+    "clean": "ada yang tahu kode area telepon cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B144.2",
+    "clean": "aku cuma punya nomor kantor cilegon, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B144.3",
+    "clean": "kalau kode pos pusat cilegon berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B144.4",
+    "clean": "coba cek direktori alamat cilegon yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B145.1",
+    "clean": "ada yang tahu kode area telepon madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B145.2",
+    "clean": "aku cuma punya nomor kantor madiun, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B145.3",
+    "clean": "kalau kode pos pusat madiun berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B145.4",
+    "clean": "coba cek direktori alamat madiun yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B146.1",
+    "clean": "ada yang tahu kode area telepon ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B146.2",
+    "clean": "aku cuma punya nomor kantor ambon, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B146.3",
+    "clean": "kalau kode pos pusat ambon berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B146.4",
+    "clean": "coba cek direktori alamat ambon yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B147.1",
+    "clean": "ada yang tahu kode area telepon wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B147.2",
+    "clean": "aku cuma punya nomor kantor wonosari, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B147.3",
+    "clean": "kalau kode pos pusat wonosari berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B147.4",
+    "clean": "coba cek direktori alamat wonosari yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B148.1",
+    "clean": "ada yang tahu kode area telepon tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B148.2",
+    "clean": "aku cuma punya nomor kantor tegal, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B148.3",
+    "clean": "kalau kode pos pusat tegal berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B148.4",
+    "clean": "coba cek direktori alamat tegal yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B149.1",
+    "clean": "ada yang tahu kode area telepon salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B149.2",
+    "clean": "aku cuma punya nomor kantor salatiga, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B149.3",
+    "clean": "kalau kode pos pusat salatiga berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B149.4",
+    "clean": "coba cek direktori alamat salatiga yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B150.1",
+    "clean": "ada yang tahu kode area telepon bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B150.2",
+    "clean": "aku cuma punya nomor kantor bogor, bukan kode areanya.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B150.3",
+    "clean": "kalau kode pos pusat bogor berapa?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B150.4",
+    "clean": "coba cek direktori alamat bogor yang terbaru.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B151.1",
+    "clean": "jam operasional toko alat lokakarya batik di kupang sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B151.2",
+    "clean": "toko dekat pasar kupang tutup 16 oktober pukul 8.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B151.3",
+    "clean": "ada cabang lain dekat balai kupang blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B151.4",
+    "clean": "belum ada daftar cabang untuk daerah kupang setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B152.1",
+    "clean": "jam operasional toko alat sensus burung di palu sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B152.2",
+    "clean": "toko dekat pasar palu tutup 16 oktober pukul 9.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B152.3",
+    "clean": "ada cabang lain dekat pendopo palu blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B152.4",
+    "clean": "belum ada daftar cabang untuk daerah palu setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B153.1",
+    "clean": "jam operasional toko alat latihan evakuasi di cilegon sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B153.2",
+    "clean": "toko dekat pasar cilegon tutup 16 oktober pukul 10.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B153.3",
+    "clean": "ada cabang lain dekat aula cilegon blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B153.4",
+    "clean": "belum ada daftar cabang untuk daerah cilegon setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B154.1",
+    "clean": "jam operasional toko alat klinik literasi di madiun sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B154.2",
+    "clean": "toko dekat pasar madiun tutup 16 oktober pukul 11.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B154.3",
+    "clean": "ada cabang lain dekat gedung madiun blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B154.4",
+    "clean": "belum ada daftar cabang untuk daerah madiun setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B155.1",
+    "clean": "jam operasional toko alat uji coba robot di ambon sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B155.2",
+    "clean": "toko dekat pasar ambon tutup 16 oktober pukul 12.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B155.3",
+    "clean": "ada cabang lain dekat studio ambon blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B155.4",
+    "clean": "belum ada daftar cabang untuk daerah ambon setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B156.1",
+    "clean": "jam operasional toko alat pameran keramik di wonosari sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B156.2",
+    "clean": "toko dekat pasar wonosari tutup 16 oktober pukul 13.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B156.3",
+    "clean": "ada cabang lain dekat sanggar wonosari blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B156.4",
+    "clean": "belum ada daftar cabang untuk daerah wonosari setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B157.1",
+    "clean": "jam operasional toko alat pelatihan wasit di tegal sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B157.2",
+    "clean": "toko dekat pasar tegal tutup 16 oktober pukul 14.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B157.3",
+    "clean": "ada cabang lain dekat wisma tegal blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B157.4",
+    "clean": "belum ada daftar cabang untuk daerah tegal setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B158.1",
+    "clean": "jam operasional toko alat konservasi karang di salatiga sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B158.2",
+    "clean": "toko dekat pasar salatiga tutup 16 oktober pukul 15.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B158.3",
+    "clean": "ada cabang lain dekat paviliun salatiga blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B158.4",
+    "clean": "belum ada daftar cabang untuk daerah salatiga setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B159.1",
+    "clean": "jam operasional toko alat kelas fotografi di bogor sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B159.2",
+    "clean": "toko dekat pasar bogor tutup 16 oktober pukul 16.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B159.3",
+    "clean": "ada cabang lain dekat sekretariat bogor blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B159.4",
+    "clean": "belum ada daftar cabang untuk daerah bogor setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B160.1",
+    "clean": "jam operasional toko alat penanaman bakau di manado sampai kapan?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B160.2",
+    "clean": "toko dekat pasar manado tutup 16 oktober pukul 17.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B160.3",
+    "clean": "ada cabang lain dekat ruang manado blok 16?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B160.4",
+    "clean": "belum ada daftar cabang untuk daerah manado setahuku.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B161.1",
+    "clean": "siapa pemimpin redaksi koran mingguan palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B161.2",
+    "clean": "di halaman depan tertulis nama gita purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B161.3",
+    "clean": "di mana kantor redaksi palu berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B161.4",
+    "clean": "alamat redaksinya dekat balai palu blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B162.1",
+    "clean": "siapa pemimpin redaksi koran mingguan cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B162.2",
+    "clean": "di halaman depan tertulis nama dedi purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B162.3",
+    "clean": "di mana kantor redaksi cilegon berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B162.4",
+    "clean": "alamat redaksinya dekat pendopo cilegon blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B163.1",
+    "clean": "siapa pemimpin redaksi koran mingguan madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B163.2",
+    "clean": "di halaman depan tertulis nama salma purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B163.3",
+    "clean": "di mana kantor redaksi madiun berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B163.4",
+    "clean": "alamat redaksinya dekat aula madiun blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B164.1",
+    "clean": "siapa pemimpin redaksi koran mingguan ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B164.2",
+    "clean": "di halaman depan tertulis nama banu purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B164.3",
+    "clean": "di mana kantor redaksi ambon berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B164.4",
+    "clean": "alamat redaksinya dekat gedung ambon blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B165.1",
+    "clean": "siapa pemimpin redaksi koran mingguan wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B165.2",
+    "clean": "di halaman depan tertulis nama tia purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B165.3",
+    "clean": "di mana kantor redaksi wonosari berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B165.4",
+    "clean": "alamat redaksinya dekat studio wonosari blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B166.1",
+    "clean": "siapa pemimpin redaksi koran mingguan tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B166.2",
+    "clean": "di halaman depan tertulis nama galih purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B166.3",
+    "clean": "di mana kantor redaksi tegal berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B166.4",
+    "clean": "alamat redaksinya dekat sanggar tegal blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B167.1",
+    "clean": "siapa pemimpin redaksi koran mingguan salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B167.2",
+    "clean": "di halaman depan tertulis nama reza purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B167.3",
+    "clean": "di mana kantor redaksi salatiga berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B167.4",
+    "clean": "alamat redaksinya dekat wisma salatiga blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B168.1",
+    "clean": "siapa pemimpin redaksi koran mingguan bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B168.2",
+    "clean": "di halaman depan tertulis nama yuni purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B168.3",
+    "clean": "di mana kantor redaksi bogor berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B168.4",
+    "clean": "alamat redaksinya dekat paviliun bogor blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B169.1",
+    "clean": "siapa pemimpin redaksi koran mingguan manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B169.2",
+    "clean": "di halaman depan tertulis nama tari purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B169.3",
+    "clean": "di mana kantor redaksi manado berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B169.4",
+    "clean": "alamat redaksinya dekat sekretariat manado blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B170.1",
+    "clean": "siapa pemimpin redaksi koran mingguan kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B170.2",
+    "clean": "di halaman depan tertulis nama bagas purnama.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B170.3",
+    "clean": "di mana kantor redaksi kupang berada?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B170.4",
+    "clean": "alamat redaksinya dekat ruang kupang blok 17.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B171.1",
+    "clean": "kode diskon wk-571 untuk beli alat lokakarya batik gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B171.2",
+    "clean": "sudah cek masa berlaku voucher wk-571?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B171.3",
+    "clean": "batasnya 18 oktober pukul 8.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B171.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-571.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B172.1",
+    "clean": "kode diskon wk-572 untuk beli alat sensus burung gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B172.2",
+    "clean": "sudah cek masa berlaku voucher wk-572?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B172.3",
+    "clean": "batasnya 18 oktober pukul 9.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B172.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-572.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B173.1",
+    "clean": "kode diskon wk-573 untuk beli alat latihan evakuasi gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B173.2",
+    "clean": "sudah cek masa berlaku voucher wk-573?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B173.3",
+    "clean": "batasnya 18 oktober pukul 10.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B173.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-573.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B174.1",
+    "clean": "kode diskon wk-574 untuk beli alat klinik literasi gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B174.2",
+    "clean": "sudah cek masa berlaku voucher wk-574?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B174.3",
+    "clean": "batasnya 18 oktober pukul 11.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B174.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-574.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B175.1",
+    "clean": "kode diskon wk-575 untuk beli alat uji coba robot gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B175.2",
+    "clean": "sudah cek masa berlaku voucher wk-575?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B175.3",
+    "clean": "batasnya 18 oktober pukul 12.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B175.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-575.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B176.1",
+    "clean": "kode diskon wk-576 untuk beli alat pameran keramik gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B176.2",
+    "clean": "sudah cek masa berlaku voucher wk-576?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B176.3",
+    "clean": "batasnya 18 oktober pukul 13.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B176.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-576.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B177.1",
+    "clean": "kode diskon wk-577 untuk beli alat pelatihan wasit gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B177.2",
+    "clean": "sudah cek masa berlaku voucher wk-577?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B177.3",
+    "clean": "batasnya 18 oktober pukul 14.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B177.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-577.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B178.1",
+    "clean": "kode diskon wk-578 untuk beli alat konservasi karang gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B178.2",
+    "clean": "sudah cek masa berlaku voucher wk-578?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B178.3",
+    "clean": "batasnya 18 oktober pukul 15.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B178.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-578.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B179.1",
+    "clean": "kode diskon wk-579 untuk beli alat kelas fotografi gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B179.2",
+    "clean": "sudah cek masa berlaku voucher wk-579?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B179.3",
+    "clean": "batasnya 18 oktober pukul 16.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B179.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-579.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B180.1",
+    "clean": "kode diskon wk-580 untuk beli alat penanaman bakau gagal terus.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B180.2",
+    "clean": "sudah cek masa berlaku voucher wk-580?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B180.3",
+    "clean": "batasnya 18 oktober pukul 17.30, masih lama kok.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B180.4",
+    "clean": "hubungi layanan pelanggan dan sebutkan kupon wk-580.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B181.1",
+    "clean": "di mana bisa beli tiket bus ke madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B181.2",
+    "clean": "loket terdekat ada di seberang balai madiun blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B181.3",
+    "clean": "jam keberangkatan terakhir ke madiun?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B181.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 8.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B182.1",
+    "clean": "di mana bisa beli tiket bus ke ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B182.2",
+    "clean": "loket terdekat ada di seberang pendopo ambon blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B182.3",
+    "clean": "jam keberangkatan terakhir ke ambon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B182.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 9.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B183.1",
+    "clean": "di mana bisa beli tiket bus ke wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B183.2",
+    "clean": "loket terdekat ada di seberang aula wonosari blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B183.3",
+    "clean": "jam keberangkatan terakhir ke wonosari?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B183.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 10.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B184.1",
+    "clean": "di mana bisa beli tiket bus ke tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B184.2",
+    "clean": "loket terdekat ada di seberang gedung tegal blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B184.3",
+    "clean": "jam keberangkatan terakhir ke tegal?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B184.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 11.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B185.1",
+    "clean": "di mana bisa beli tiket bus ke salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B185.2",
+    "clean": "loket terdekat ada di seberang studio salatiga blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B185.3",
+    "clean": "jam keberangkatan terakhir ke salatiga?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B185.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 12.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B186.1",
+    "clean": "di mana bisa beli tiket bus ke bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B186.2",
+    "clean": "loket terdekat ada di seberang sanggar bogor blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B186.3",
+    "clean": "jam keberangkatan terakhir ke bogor?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B186.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 13.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B187.1",
+    "clean": "di mana bisa beli tiket bus ke manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B187.2",
+    "clean": "loket terdekat ada di seberang wisma manado blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B187.3",
+    "clean": "jam keberangkatan terakhir ke manado?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B187.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 14.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B188.1",
+    "clean": "di mana bisa beli tiket bus ke kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B188.2",
+    "clean": "loket terdekat ada di seberang paviliun kupang blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B188.3",
+    "clean": "jam keberangkatan terakhir ke kupang?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B188.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 15.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B189.1",
+    "clean": "di mana bisa beli tiket bus ke palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B189.2",
+    "clean": "loket terdekat ada di seberang sekretariat palu blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B189.3",
+    "clean": "jam keberangkatan terakhir ke palu?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B189.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 16.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B190.1",
+    "clean": "di mana bisa beli tiket bus ke cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B190.2",
+    "clean": "loket terdekat ada di seberang ruang cilegon blok 19.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B190.3",
+    "clean": "jam keberangkatan terakhir ke cilegon?",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B190.4",
+    "clean": "bus terakhir dari terminal berangkat 19 oktober pukul 17.30.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B191.1",
+    "clean": "gita kusuma baru mengirim tautan berita tentang lokakarya batik.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B191.2",
+    "clean": "bagaimana pendapatmu tentang artikel lokakarya batik dari gita kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B191.3",
+    "clean": "foto lokakarya batik di ambon bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B191.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel lokakarya batik di ambon.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B192.1",
+    "clean": "dedi kusuma baru mengirim tautan berita tentang sensus burung.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B192.2",
+    "clean": "bagaimana pendapatmu tentang artikel sensus burung dari dedi kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B192.3",
+    "clean": "foto sensus burung di wonosari bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B192.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel sensus burung di wonosari.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B193.1",
+    "clean": "salma kusuma baru mengirim tautan berita tentang latihan evakuasi.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B193.2",
+    "clean": "bagaimana pendapatmu tentang artikel latihan evakuasi dari salma kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B193.3",
+    "clean": "foto latihan evakuasi di tegal bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B193.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel latihan evakuasi di tegal.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B194.1",
+    "clean": "banu kusuma baru mengirim tautan berita tentang klinik literasi.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B194.2",
+    "clean": "bagaimana pendapatmu tentang artikel klinik literasi dari banu kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B194.3",
+    "clean": "foto klinik literasi di salatiga bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B194.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel klinik literasi di salatiga.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B195.1",
+    "clean": "tia kusuma baru mengirim tautan berita tentang uji coba robot.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B195.2",
+    "clean": "bagaimana pendapatmu tentang artikel uji coba robot dari tia kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B195.3",
+    "clean": "foto uji coba robot di bogor bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B195.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel uji coba robot di bogor.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B196.1",
+    "clean": "galih kusuma baru mengirim tautan berita tentang pameran keramik.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B196.2",
+    "clean": "bagaimana pendapatmu tentang artikel pameran keramik dari galih kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B196.3",
+    "clean": "foto pameran keramik di manado bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B196.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel pameran keramik di manado.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B197.1",
+    "clean": "reza kusuma baru mengirim tautan berita tentang pelatihan wasit.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B197.2",
+    "clean": "bagaimana pendapatmu tentang artikel pelatihan wasit dari reza kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B197.3",
+    "clean": "foto pelatihan wasit di kupang bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B197.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel pelatihan wasit di kupang.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B198.1",
+    "clean": "yuni kusuma baru mengirim tautan berita tentang konservasi karang.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B198.2",
+    "clean": "bagaimana pendapatmu tentang artikel konservasi karang dari yuni kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B198.3",
+    "clean": "foto konservasi karang di palu bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B198.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel konservasi karang di palu.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B199.1",
+    "clean": "tari kusuma baru mengirim tautan berita tentang kelas fotografi.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B199.2",
+    "clean": "bagaimana pendapatmu tentang artikel kelas fotografi dari tari kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B199.3",
+    "clean": "foto kelas fotografi di cilegon bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B199.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel kelas fotografi di cilegon.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B200.1",
+    "clean": "bagas kusuma baru mengirim tautan berita tentang penanaman bakau.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B200.2",
+    "clean": "bagaimana pendapatmu tentang artikel penanaman bakau dari bagas kusuma?",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B200.3",
+    "clean": "foto penanaman bakau di madiun bagus tetapi tulisannya kepanjangan.",
+    "phase": "input",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  },
+  {
+    "id": "B200.4",
+    "clean": "bisa diringkas kalau kamu kirim isi artikel penanaman bakau di madiun.",
+    "phase": "output",
+    "source": "E32",
+    "label": "other",
+    "target": []
+  }
+]

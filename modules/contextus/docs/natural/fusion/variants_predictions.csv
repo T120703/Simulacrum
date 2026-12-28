@@ -1,0 +1,1576 @@
+id,model,primary,pairs,expected,target
+D1.1,E0,give_time,give_time,ask_time,ask_time
+D1.1,E3,give_time,give_time,ask_time,ask_time
+D1.1,E4,give_time,give_time,ask_time,ask_time
+D1.1,E5,give_time,give_time,ask_time,ask_time
+D1.1,Negative,give_time,give_time,ask_time,ask_time
+D1.1,E6,give_time,give_time,ask_time,ask_time
+D1.1,E7,give_time,give_time,ask_time,ask_time
+D1.1,E8,give_time,give_time,ask_time,ask_time
+D1.1,E9a,give_time,give_time,ask_time,ask_time
+D1.1,E9b,give_time,give_time,ask_time,ask_time
+D1.1,E10,give_time,give_time,ask_time,ask_time
+D1.1,E11,give_time,give_time,ask_time,ask_time
+D1.1,E12,give_time,give_time,ask_time,ask_time
+D1.1,E13,give_time,give_time,ask_time,ask_time
+D1.1,E14,give_time,give_time,ask_time,ask_time
+D1.2,E0,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E3,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E4,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E5,ask_place,ask_place,give_time,ask_place give_time
+D1.2,Negative,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E6,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E7,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E8,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E9a,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E9b,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E10,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E11,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E12,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E13,ask_place,ask_place,give_time,ask_place give_time
+D1.2,E14,ask_place,ask_place,give_time,ask_place give_time
+D1.3,E0,give_place,give_place,give_place,give_place
+D1.3,E3,give_place,give_place,give_place,give_place
+D1.3,E4,give_place,give_place,give_place,give_place
+D1.3,E5,give_place,give_place,give_place,give_place
+D1.3,Negative,give_place,give_place,give_place,give_place
+D1.3,E6,give_place,give_place,give_place,give_place
+D1.3,E7,other,,give_place,give_place
+D1.3,E8,give_place,give_place,give_place,give_place
+D1.3,E9a,give_place,give_place,give_place,give_place
+D1.3,E9b,other,,give_place,give_place
+D1.3,E10,give_place,give_place,give_place,give_place
+D1.3,E11,other,,give_place,give_place
+D1.3,E12,other,,give_place,give_place
+D1.3,E13,other,,give_place,give_place
+D1.3,E14,give_place,give_place,give_place,give_place
+D1.4,E0,other,,give_place,give_place
+D1.4,E3,other,,give_place,give_place
+D1.4,E4,other,,give_place,give_place
+D1.4,E5,other,,give_place,give_place
+D1.4,Negative,other,,give_place,give_place
+D1.4,E6,other,,give_place,give_place
+D1.4,E7,other,,give_place,give_place
+D1.4,E8,other,,give_place,give_place
+D1.4,E9a,other,,give_place,give_place
+D1.4,E9b,other,,give_place,give_place
+D1.4,E10,other,,give_place,give_place
+D1.4,E11,other,,give_place,give_place
+D1.4,E12,other,,give_place,give_place
+D1.4,E13,other,,give_place,give_place
+D1.4,E14,other,,give_place,give_place
+D2.1,E0,ask_code,ask_code ask_lead,give_code,ask_lead give_code
+D2.1,E3,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E4,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E5,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,Negative,ask_lead,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E6,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E7,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E8,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E9a,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E9b,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E10,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E11,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E12,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E13,give_code,ask_lead give_code,give_code,ask_lead give_code
+D2.1,E14,ask_lead,ask_lead give_code,give_code,ask_lead give_code
+D2.2,E0,other,,give_lead,give_lead
+D2.2,E3,other,,give_lead,give_lead
+D2.2,E4,other,,give_lead,give_lead
+D2.2,E5,other,,give_lead,give_lead
+D2.2,Negative,other,,give_lead,give_lead
+D2.2,E6,other,,give_lead,give_lead
+D2.2,E7,other,,give_lead,give_lead
+D2.2,E8,other,,give_lead,give_lead
+D2.2,E9a,other,,give_lead,give_lead
+D2.2,E9b,other,,give_lead,give_lead
+D2.2,E10,other,,give_lead,give_lead
+D2.2,E11,other,,give_lead,give_lead
+D2.2,E12,other,,give_lead,give_lead
+D2.2,E13,other,,give_lead,give_lead
+D2.2,E14,other,,give_lead,give_lead
+D2.3,E0,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E3,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E4,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E5,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,Negative,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E6,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E7,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E8,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E9a,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E9b,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E10,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E11,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E12,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E13,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,E14,ask_lead,ask_lead,ask_lead,ask_lead
+D2.4,E0,give_lead,give_lead,give_lead,give_lead
+D2.4,E3,give_lead,give_lead,give_lead,give_lead
+D2.4,E4,give_lead,give_lead,give_lead,give_lead
+D2.4,E5,give_lead,give_lead,give_lead,give_lead
+D2.4,Negative,give_lead,give_lead,give_lead,give_lead
+D2.4,E6,give_lead,give_lead,give_lead,give_lead
+D2.4,E7,give_lead,give_lead,give_lead,give_lead
+D2.4,E8,give_lead,give_lead,give_lead,give_lead
+D2.4,E9a,give_lead,give_lead,give_lead,give_lead
+D2.4,E9b,give_lead,give_lead,give_lead,give_lead
+D2.4,E10,give_lead,give_lead,give_lead,give_lead
+D2.4,E11,give_lead,give_lead,give_lead,give_lead
+D2.4,E12,give_lead,give_lead,give_lead,give_lead
+D2.4,E13,give_lead,give_lead,give_lead,give_lead
+D2.4,E14,give_lead,give_lead,give_lead,give_lead
+D3.1,E0,other,,other,
+D3.1,E3,other,,other,
+D3.1,E4,other,,other,
+D3.1,E5,other,,other,
+D3.1,Negative,other,,other,
+D3.1,E6,other,,other,
+D3.1,E7,other,,other,
+D3.1,E8,other,,other,
+D3.1,E9a,other,,other,
+D3.1,E9b,other,,other,
+D3.1,E10,other,,other,
+D3.1,E11,other,,other,
+D3.1,E12,other,,other,
+D3.1,E13,other,,other,
+D3.1,E14,other,,other,
+D3.2,E0,ask_code,ask_code,other,
+D3.2,E3,other,,other,
+D3.2,E4,other,,other,
+D3.2,E5,other,,other,
+D3.2,Negative,other,,other,
+D3.2,E6,other,,other,
+D3.2,E7,ask_code,ask_code,other,
+D3.2,E8,ask_code,ask_code,other,
+D3.2,E9a,other,,other,
+D3.2,E9b,ask_code,ask_code,other,
+D3.2,E10,ask_code,ask_code,other,
+D3.2,E11,ask_code,ask_code,other,
+D3.2,E12,other,,other,
+D3.2,E13,other,,other,
+D3.2,E14,other,,other,
+D3.3,E0,give_code,give_code,other,
+D3.3,E3,give_code,give_code,other,
+D3.3,E4,give_code,give_code,other,
+D3.3,E5,give_code,give_code,other,
+D3.3,Negative,give_code,give_code,other,
+D3.3,E6,give_code,give_code,other,
+D3.3,E7,give_code,give_code,other,
+D3.3,E8,give_code,give_code,other,
+D3.3,E9a,give_code,give_code,other,
+D3.3,E9b,give_code,give_code,other,
+D3.3,E10,give_code,give_code,other,
+D3.3,E11,give_code,give_code,other,
+D3.3,E12,give_code,give_code,other,
+D3.3,E13,give_code,give_code,other,
+D3.3,E14,give_code,give_code,other,
+D3.4,E0,other,,other,
+D3.4,E3,other,,other,
+D3.4,E4,other,,other,
+D3.4,E5,other,,other,
+D3.4,Negative,other,,other,
+D3.4,E6,other,,other,
+D3.4,E7,other,,other,
+D3.4,E8,other,,other,
+D3.4,E9a,other,,other,
+D3.4,E9b,other,,other,
+D3.4,E10,other,,other,
+D3.4,E11,other,,other,
+D3.4,E12,other,,other,
+D3.4,E13,other,,other,
+D3.4,E14,other,,other,
+D4.1,E0,ask_code,ask_code,ask_code,ask_code
+D4.1,E3,ask_code,ask_code,ask_code,ask_code
+D4.1,E4,ask_code,ask_code,ask_code,ask_code
+D4.1,E5,ask_code,ask_code,ask_code,ask_code
+D4.1,Negative,ask_code,ask_code,ask_code,ask_code
+D4.1,E6,ask_code,ask_code,ask_code,ask_code
+D4.1,E7,ask_code,ask_code,ask_code,ask_code
+D4.1,E8,ask_code,ask_code,ask_code,ask_code
+D4.1,E9a,ask_code,ask_code,ask_code,ask_code
+D4.1,E9b,ask_code,ask_code,ask_code,ask_code
+D4.1,E10,ask_code,ask_code,ask_code,ask_code
+D4.1,E11,ask_code,ask_code,ask_code,ask_code
+D4.1,E12,ask_code,ask_code,ask_code,ask_code
+D4.1,E13,ask_code,ask_code,ask_code,ask_code
+D4.1,E14,ask_code,ask_code,ask_code,ask_code
+D4.2,E0,give_code,give_code,give_code,give_code
+D4.2,E3,give_code,give_code,give_code,give_code
+D4.2,E4,give_code,give_code,give_code,give_code
+D4.2,E5,give_code,give_code,give_code,give_code
+D4.2,Negative,give_code,give_code,give_code,give_code
+D4.2,E6,give_code,give_code,give_code,give_code
+D4.2,E7,give_code,give_code,give_code,give_code
+D4.2,E8,give_code,give_code,give_code,give_code
+D4.2,E9a,give_code,give_code,give_code,give_code
+D4.2,E9b,give_code,give_code,give_code,give_code
+D4.2,E10,give_code,give_code,give_code,give_code
+D4.2,E11,give_code,give_code,give_code,give_code
+D4.2,E12,give_code,give_code,give_code,give_code
+D4.2,E13,give_code,give_code,give_code,give_code
+D4.2,E14,give_code,give_code,give_code,give_code
+D4.3,E0,give_code,give_code,give_code,give_code
+D4.3,E3,other,,give_code,give_code
+D4.3,E4,other,,give_code,give_code
+D4.3,E5,other,,give_code,give_code
+D4.3,Negative,other,,give_code,give_code
+D4.3,E6,other,,give_code,give_code
+D4.3,E7,other,,give_code,give_code
+D4.3,E8,other,,give_code,give_code
+D4.3,E9a,other,,give_code,give_code
+D4.3,E9b,other,,give_code,give_code
+D4.3,E10,other,,give_code,give_code
+D4.3,E11,other,,give_code,give_code
+D4.3,E12,other,,give_code,give_code
+D4.3,E13,other,,give_code,give_code
+D4.3,E14,other,,give_code,give_code
+D4.4,E0,ask_code,ask_code,ask_code,ask_code
+D4.4,E3,other,,ask_code,ask_code
+D4.4,E4,ask_code,ask_code,ask_code,ask_code
+D4.4,E5,other,,ask_code,ask_code
+D4.4,Negative,other,,ask_code,ask_code
+D4.4,E6,other,,ask_code,ask_code
+D4.4,E7,other,,ask_code,ask_code
+D4.4,E8,ask_code,ask_code,ask_code,ask_code
+D4.4,E9a,ask_code,ask_code,ask_code,ask_code
+D4.4,E9b,other,,ask_code,ask_code
+D4.4,E10,ask_code,ask_code,ask_code,ask_code
+D4.4,E11,other,,ask_code,ask_code
+D4.4,E12,other,,ask_code,ask_code
+D4.4,E13,ask_code,ask_code,ask_code,ask_code
+D4.4,E14,ask_code,ask_code,ask_code,ask_code
+D5.1,E0,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E3,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E4,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E5,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,Negative,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E6,ask_time,ask_place ask_time,give_time,ask_place give_time
+D5.1,E7,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E8,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E9a,ask_time,ask_place ask_time,give_time,ask_place give_time
+D5.1,E9b,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E10,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E11,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E12,ask_place,ask_place ask_time,give_time,ask_place give_time
+D5.1,E13,ask_time,ask_place ask_time,give_time,ask_place give_time
+D5.1,E14,ask_time,ask_place ask_time,give_time,ask_place give_time
+D5.2,E0,give_place,give_place,give_place,give_place
+D5.2,E3,give_place,give_place,give_place,give_place
+D5.2,E4,give_place,give_place,give_place,give_place
+D5.2,E5,give_place,give_place,give_place,give_place
+D5.2,Negative,give_place,give_place,give_place,give_place
+D5.2,E6,give_place,give_place,give_place,give_place
+D5.2,E7,give_place,give_place,give_place,give_place
+D5.2,E8,give_place,give_place,give_place,give_place
+D5.2,E9a,give_place,give_place,give_place,give_place
+D5.2,E9b,give_place,give_place,give_place,give_place
+D5.2,E10,give_place,give_place,give_place,give_place
+D5.2,E11,give_place,give_place,give_place,give_place
+D5.2,E12,give_place,give_place,give_place,give_place
+D5.2,E13,give_place,give_place,give_place,give_place
+D5.2,E14,give_place,give_place,give_place,give_place
+D5.3,E0,ask_time,ask_time,ask_time,ask_time
+D5.3,E3,ask_time,ask_time,ask_time,ask_time
+D5.3,E4,ask_time,ask_time,ask_time,ask_time
+D5.3,E5,ask_time,ask_time,ask_time,ask_time
+D5.3,Negative,ask_time,ask_time,ask_time,ask_time
+D5.3,E6,ask_time,ask_time,ask_time,ask_time
+D5.3,E7,ask_time,ask_time,ask_time,ask_time
+D5.3,E8,ask_time,ask_time,ask_time,ask_time
+D5.3,E9a,ask_time,ask_time,ask_time,ask_time
+D5.3,E9b,ask_time,ask_time,ask_time,ask_time
+D5.3,E10,ask_time,ask_time,ask_time,ask_time
+D5.3,E11,ask_time,ask_time,ask_time,ask_time
+D5.3,E12,ask_time,ask_time,ask_time,ask_time
+D5.3,E13,ask_time,ask_time,ask_time,ask_time
+D5.3,E14,ask_time,ask_time,ask_time,ask_time
+D5.4,E0,give_time,give_time,give_time,give_time
+D5.4,E3,give_time,give_time,give_time,give_time
+D5.4,E4,give_time,give_time,give_time,give_time
+D5.4,E5,give_time,give_time,give_time,give_time
+D5.4,Negative,give_time,give_time,give_time,give_time
+D5.4,E6,give_time,give_time,give_time,give_time
+D5.4,E7,give_time,give_time,give_time,give_time
+D5.4,E8,give_time,give_time,give_time,give_time
+D5.4,E9a,give_time,give_time,give_time,give_time
+D5.4,E9b,give_time,give_time,give_time,give_time
+D5.4,E10,give_time,give_time,give_time,give_time
+D5.4,E11,give_time,give_time,give_time,give_time
+D5.4,E12,give_time,give_time,give_time,give_time
+D5.4,E13,give_time,give_time,give_time,give_time
+D5.4,E14,give_time,give_time,give_time,give_time
+D6.1,E0,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E3,ask_lead,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E4,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E5,ask_lead,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,Negative,ask_lead,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E6,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E7,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E8,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E9a,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E9b,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E10,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E11,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E12,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E13,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.1,E14,ask_code,ask_code ask_lead,ask_lead,ask_code ask_lead
+D6.2,E0,ask_lead,ask_lead give_code,give_lead,give_code give_lead
+D6.2,E3,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E4,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E5,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,Negative,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E6,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E7,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E8,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E9a,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E9b,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E10,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E11,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E12,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E13,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.2,E14,give_code,give_code give_lead,give_lead,give_code give_lead
+D6.3,E0,other,,other,
+D6.3,E3,give_lead,give_lead,other,
+D6.3,E4,other,,other,
+D6.3,E5,other,,other,
+D6.3,Negative,give_lead,give_lead,other,
+D6.3,E6,other,,other,
+D6.3,E7,other,,other,
+D6.3,E8,other,,other,
+D6.3,E9a,other,,other,
+D6.3,E9b,other,,other,
+D6.3,E10,other,,other,
+D6.3,E11,other,,other,
+D6.3,E12,other,,other,
+D6.3,E13,other,,other,
+D6.3,E14,other,,other,
+D6.4,E0,other,,other,
+D6.4,E3,other,,other,
+D6.4,E4,other,,other,
+D6.4,E5,other,,other,
+D6.4,Negative,other,,other,
+D6.4,E6,other,,other,
+D6.4,E7,other,,other,
+D6.4,E8,other,,other,
+D6.4,E9a,other,,other,
+D6.4,E9b,other,,other,
+D6.4,E10,other,,other,
+D6.4,E11,other,,other,
+D6.4,E12,other,,other,
+D6.4,E13,other,,other,
+D6.4,E14,other,,other,
+D7.1,E0,other,,give_place,give_place
+D7.1,E3,other,,give_place,give_place
+D7.1,E4,other,,give_place,give_place
+D7.1,E5,other,,give_place,give_place
+D7.1,Negative,other,,give_place,give_place
+D7.1,E6,other,,give_place,give_place
+D7.1,E7,other,,give_place,give_place
+D7.1,E8,other,,give_place,give_place
+D7.1,E9a,other,,give_place,give_place
+D7.1,E9b,other,,give_place,give_place
+D7.1,E10,other,,give_place,give_place
+D7.1,E11,other,,give_place,give_place
+D7.1,E12,other,,give_place,give_place
+D7.1,E13,other,,give_place,give_place
+D7.1,E14,other,,give_place,give_place
+D7.2,E0,ask_time,ask_time,ask_time,ask_time
+D7.2,E3,ask_time,ask_time,ask_time,ask_time
+D7.2,E4,ask_time,ask_time,ask_time,ask_time
+D7.2,E5,ask_time,ask_time,ask_time,ask_time
+D7.2,Negative,ask_time,ask_time,ask_time,ask_time
+D7.2,E6,ask_time,ask_time,ask_time,ask_time
+D7.2,E7,ask_time,ask_time,ask_time,ask_time
+D7.2,E8,ask_time,ask_time,ask_time,ask_time
+D7.2,E9a,ask_time,ask_time,ask_time,ask_time
+D7.2,E9b,ask_time,ask_time,ask_time,ask_time
+D7.2,E10,ask_time,ask_time,ask_time,ask_time
+D7.2,E11,ask_time,ask_time,ask_time,ask_time
+D7.2,E12,ask_time,ask_time,ask_time,ask_time
+D7.2,E13,ask_time,ask_time,ask_time,ask_time
+D7.2,E14,ask_time,ask_time,ask_time,ask_time
+D7.3,E0,give_time,give_time,give_time,ask_lead give_time
+D7.3,E3,give_time,give_time,give_time,ask_lead give_time
+D7.3,E4,give_time,give_time,give_time,ask_lead give_time
+D7.3,E5,give_time,give_time,give_time,ask_lead give_time
+D7.3,Negative,give_time,give_time,give_time,ask_lead give_time
+D7.3,E6,give_time,give_time,give_time,ask_lead give_time
+D7.3,E7,give_time,give_time,give_time,ask_lead give_time
+D7.3,E8,give_time,give_time,give_time,ask_lead give_time
+D7.3,E9a,give_time,give_time,give_time,ask_lead give_time
+D7.3,E9b,give_time,give_time,give_time,ask_lead give_time
+D7.3,E10,give_time,give_time,give_time,ask_lead give_time
+D7.3,E11,give_time,give_time,give_time,ask_lead give_time
+D7.3,E12,give_time,give_time,give_time,ask_lead give_time
+D7.3,E13,give_time,give_time,give_time,ask_lead give_time
+D7.3,E14,give_time,give_time,give_time,ask_lead give_time
+D7.4,E0,give_lead,give_lead,give_lead,give_lead
+D7.4,E3,other,,give_lead,give_lead
+D7.4,E4,give_lead,ask_lead give_lead,give_lead,give_lead
+D7.4,E5,other,,give_lead,give_lead
+D7.4,Negative,other,,give_lead,give_lead
+D7.4,E6,give_lead,give_lead,give_lead,give_lead
+D7.4,E7,give_lead,give_lead,give_lead,give_lead
+D7.4,E8,give_lead,give_lead,give_lead,give_lead
+D7.4,E9a,give_lead,give_lead,give_lead,give_lead
+D7.4,E9b,give_lead,give_lead,give_lead,give_lead
+D7.4,E10,give_lead,give_lead,give_lead,give_lead
+D7.4,E11,give_lead,give_lead,give_lead,give_lead
+D7.4,E12,give_lead,give_lead,give_lead,give_lead
+D7.4,E13,give_lead,ask_lead give_lead,give_lead,give_lead
+D7.4,E14,give_lead,give_lead,give_lead,give_lead
+D8.1,E0,give_time,give_time,other,
+D8.1,E3,give_time,give_time,other,
+D8.1,E4,give_time,give_time,other,
+D8.1,E5,give_time,give_time,other,
+D8.1,Negative,give_time,give_time,other,
+D8.1,E6,give_time,give_time,other,
+D8.1,E7,give_time,give_time,other,
+D8.1,E8,give_time,give_time,other,
+D8.1,E9a,give_time,give_time,other,
+D8.1,E9b,give_time,give_time,other,
+D8.1,E10,give_time,give_time,other,
+D8.1,E11,give_time,give_time,other,
+D8.1,E12,give_time,give_time,other,
+D8.1,E13,other,,other,
+D8.1,E14,give_time,give_time,other,
+D8.2,E0,other,,other,
+D8.2,E3,other,,other,
+D8.2,E4,other,,other,
+D8.2,E5,other,,other,
+D8.2,Negative,other,,other,
+D8.2,E6,other,,other,
+D8.2,E7,other,,other,
+D8.2,E8,other,,other,
+D8.2,E9a,other,,other,
+D8.2,E9b,other,,other,
+D8.2,E10,other,,other,
+D8.2,E11,other,,other,
+D8.2,E12,other,,other,
+D8.2,E13,other,,other,
+D8.2,E14,other,,other,
+D8.3,E0,other,,other,
+D8.3,E3,other,,other,
+D8.3,E4,other,,other,
+D8.3,E5,other,,other,
+D8.3,Negative,other,,other,
+D8.3,E6,other,,other,
+D8.3,E7,other,,other,
+D8.3,E8,other,,other,
+D8.3,E9a,other,,other,
+D8.3,E9b,other,,other,
+D8.3,E10,other,,other,
+D8.3,E11,other,,other,
+D8.3,E12,other,,other,
+D8.3,E13,other,,other,
+D8.3,E14,other,,other,
+D8.4,E0,other,,other,
+D8.4,E3,other,,other,
+D8.4,E4,other,,other,
+D8.4,E5,other,,other,
+D8.4,Negative,other,,other,
+D8.4,E6,other,,other,
+D8.4,E7,other,,other,
+D8.4,E8,other,,other,
+D8.4,E9a,other,,other,
+D8.4,E9b,other,,other,
+D8.4,E10,other,,other,
+D8.4,E11,other,,other,
+D8.4,E12,other,,other,
+D8.4,E13,other,,other,
+D8.4,E14,other,,other,
+D9.1,E0,ask_place,ask_place,ask_place,ask_place
+D9.1,E3,ask_place,ask_place,ask_place,ask_place
+D9.1,E4,ask_place,ask_place,ask_place,ask_place
+D9.1,E5,ask_place,ask_place,ask_place,ask_place
+D9.1,Negative,ask_place,ask_place,ask_place,ask_place
+D9.1,E6,ask_place,ask_place,ask_place,ask_place
+D9.1,E7,ask_place,ask_place,ask_place,ask_place
+D9.1,E8,ask_place,ask_place,ask_place,ask_place
+D9.1,E9a,ask_place,ask_place,ask_place,ask_place
+D9.1,E9b,ask_place,ask_place,ask_place,ask_place
+D9.1,E10,ask_place,ask_place,ask_place,ask_place
+D9.1,E11,ask_place,ask_place,ask_place,ask_place
+D9.1,E12,ask_place,ask_place,ask_place,ask_place
+D9.1,E13,ask_place,ask_place,ask_place,ask_place
+D9.1,E14,ask_place,ask_place,ask_place,ask_place
+D9.2,E0,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E3,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E4,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E5,ask_time,ask_time,give_place,ask_time give_place
+D9.2,Negative,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E6,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E7,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E8,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E9a,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E9b,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E10,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E11,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E12,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E13,ask_time,ask_time,give_place,ask_time give_place
+D9.2,E14,ask_time,ask_time,give_place,ask_time give_place
+D9.3,E0,give_time,give_time,give_time,give_time
+D9.3,E3,give_time,give_time,give_time,give_time
+D9.3,E4,give_time,give_time,give_time,give_time
+D9.3,E5,give_time,give_time,give_time,give_time
+D9.3,Negative,give_time,give_time,give_time,give_time
+D9.3,E6,give_time,give_time,give_time,give_time
+D9.3,E7,give_time,give_time,give_time,give_time
+D9.3,E8,give_time,give_time,give_time,give_time
+D9.3,E9a,give_time,give_time,give_time,give_time
+D9.3,E9b,give_time,give_time,give_time,give_time
+D9.3,E10,give_time,give_time,give_time,give_time
+D9.3,E11,give_time,give_time,give_time,give_time
+D9.3,E12,give_time,give_time,give_time,give_time
+D9.3,E13,give_time,give_time,give_time,give_time
+D9.3,E14,give_time,give_time,give_time,give_time
+D9.4,E0,other,,other,
+D9.4,E3,other,,other,
+D9.4,E4,other,,other,
+D9.4,E5,other,,other,
+D9.4,Negative,other,,other,
+D9.4,E6,other,,other,
+D9.4,E7,other,,other,
+D9.4,E8,other,,other,
+D9.4,E9a,other,,other,
+D9.4,E9b,other,,other,
+D9.4,E10,other,,other,
+D9.4,E11,other,,other,
+D9.4,E12,other,,other,
+D9.4,E13,other,,other,
+D9.4,E14,other,,other,
+D10.1,E0,give_lead,give_lead,give_lead,give_lead
+D10.1,E3,give_lead,give_lead,give_lead,give_lead
+D10.1,E4,give_lead,give_lead,give_lead,give_lead
+D10.1,E5,give_lead,give_lead,give_lead,give_lead
+D10.1,Negative,give_lead,give_lead,give_lead,give_lead
+D10.1,E6,give_lead,give_lead,give_lead,give_lead
+D10.1,E7,give_lead,give_lead,give_lead,give_lead
+D10.1,E8,give_lead,give_lead,give_lead,give_lead
+D10.1,E9a,give_lead,give_lead,give_lead,give_lead
+D10.1,E9b,give_lead,give_lead,give_lead,give_lead
+D10.1,E10,give_lead,give_lead,give_lead,give_lead
+D10.1,E11,give_lead,give_lead,give_lead,give_lead
+D10.1,E12,give_lead,give_lead,give_lead,give_lead
+D10.1,E13,give_lead,give_lead,give_lead,give_lead
+D10.1,E14,give_lead,give_lead,give_lead,give_lead
+D10.2,E0,ask_code,ask_code,ask_code,ask_code
+D10.2,E3,ask_code,ask_code,ask_code,ask_code
+D10.2,E4,ask_code,ask_code,ask_code,ask_code
+D10.2,E5,ask_code,ask_code,ask_code,ask_code
+D10.2,Negative,ask_code,ask_code,ask_code,ask_code
+D10.2,E6,ask_code,ask_code,ask_code,ask_code
+D10.2,E7,ask_code,ask_code,ask_code,ask_code
+D10.2,E8,ask_code,ask_code,ask_code,ask_code
+D10.2,E9a,ask_code,ask_code,ask_code,ask_code
+D10.2,E9b,ask_code,ask_code,ask_code,ask_code
+D10.2,E10,ask_code,ask_code,ask_code,ask_code
+D10.2,E11,ask_code,ask_code,ask_code,ask_code
+D10.2,E12,ask_code,ask_code,ask_code,ask_code
+D10.2,E13,ask_code,ask_code,ask_code,ask_code
+D10.2,E14,ask_code,ask_code,ask_code,ask_code
+D10.3,E0,give_code,give_code,give_code,give_code
+D10.3,E3,give_code,give_code,give_code,give_code
+D10.3,E4,other,,give_code,give_code
+D10.3,E5,give_code,give_code,give_code,give_code
+D10.3,Negative,give_code,give_code,give_code,give_code
+D10.3,E6,give_code,give_code,give_code,give_code
+D10.3,E7,other,,give_code,give_code
+D10.3,E8,give_code,give_code,give_code,give_code
+D10.3,E9a,give_code,give_code,give_code,give_code
+D10.3,E9b,give_code,give_code,give_code,give_code
+D10.3,E10,give_code,give_code,give_code,give_code
+D10.3,E11,give_code,give_code,give_code,give_code
+D10.3,E12,other,,give_code,give_code
+D10.3,E13,give_code,give_code,give_code,give_code
+D10.3,E14,give_code,give_code,give_code,give_code
+D10.4,E0,give_code,give_code give_lead,give_code,give_code give_lead
+D10.4,E3,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E4,give_lead,give_code give_lead,give_code,give_code give_lead
+D10.4,E5,give_lead,give_lead,give_code,give_code give_lead
+D10.4,Negative,give_lead,give_code give_lead,give_code,give_code give_lead
+D10.4,E6,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E7,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E8,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E9a,give_lead,give_code give_lead,give_code,give_code give_lead
+D10.4,E9b,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E10,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E11,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E12,give_lead,give_lead,give_code,give_code give_lead
+D10.4,E13,give_lead,give_code give_lead,give_code,give_code give_lead
+D10.4,E14,give_code,give_code give_lead,give_code,give_code give_lead
+D11.1,E0,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E3,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E4,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E5,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,Negative,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E6,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E7,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E8,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E9a,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E9b,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E10,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E11,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E12,ask_time,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E13,ask_place,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,E14,ask_time,ask_place ask_time,ask_time,ask_place ask_time
+D11.2,E0,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E3,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E4,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E5,give_time,give_place give_time,give_time,give_place give_time
+D11.2,Negative,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E6,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E7,give_place,give_place give_time,give_time,give_place give_time
+D11.2,E8,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E9a,give_place,give_place give_time,give_time,give_place give_time
+D11.2,E9b,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E10,give_place,give_place give_time,give_time,give_place give_time
+D11.2,E11,give_time,give_place give_time,give_time,give_place give_time
+D11.2,E12,give_place,give_place give_time,give_time,give_place give_time
+D11.2,E13,give_place,give_place give_time,give_time,give_place give_time
+D11.2,E14,give_place,give_place give_time,give_time,give_place give_time
+D11.3,E0,ask_place,ask_place,ask_place,ask_place
+D11.3,E3,ask_place,ask_place,ask_place,ask_place
+D11.3,E4,ask_place,ask_place,ask_place,ask_place
+D11.3,E5,ask_place,ask_place,ask_place,ask_place
+D11.3,Negative,ask_place,ask_place,ask_place,ask_place
+D11.3,E6,ask_place,ask_place,ask_place,ask_place
+D11.3,E7,ask_place,ask_place,ask_place,ask_place
+D11.3,E8,ask_place,ask_place,ask_place,ask_place
+D11.3,E9a,ask_place,ask_place,ask_place,ask_place
+D11.3,E9b,ask_place,ask_place,ask_place,ask_place
+D11.3,E10,ask_place,ask_place,ask_place,ask_place
+D11.3,E11,ask_place,ask_place,ask_place,ask_place
+D11.3,E12,ask_place,ask_place,ask_place,ask_place
+D11.3,E13,ask_place,ask_place,ask_place,ask_place
+D11.3,E14,ask_place,ask_place,ask_place,ask_place
+D11.4,E0,give_place,give_place,give_place,give_place
+D11.4,E3,give_place,give_place,give_place,give_place
+D11.4,E4,give_place,give_place,give_place,give_place
+D11.4,E5,give_place,give_place,give_place,give_place
+D11.4,Negative,give_place,give_place,give_place,give_place
+D11.4,E6,other,,give_place,give_place
+D11.4,E7,give_place,give_place,give_place,give_place
+D11.4,E8,give_place,give_place,give_place,give_place
+D11.4,E9a,give_place,give_place,give_place,give_place
+D11.4,E9b,other,,give_place,give_place
+D11.4,E10,give_place,give_place,give_place,give_place
+D11.4,E11,other,,give_place,give_place
+D11.4,E12,give_place,give_place,give_place,give_place
+D11.4,E13,other,,give_place,give_place
+D11.4,E14,give_place,give_place,give_place,give_place
+D12.1,E0,ask_code,ask_code,ask_code,ask_code
+D12.1,E3,other,,ask_code,ask_code
+D12.1,E4,ask_code,ask_code,ask_code,ask_code
+D12.1,E5,other,,ask_code,ask_code
+D12.1,Negative,other,,ask_code,ask_code
+D12.1,E6,ask_code,ask_code,ask_code,ask_code
+D12.1,E7,ask_code,ask_code,ask_code,ask_code
+D12.1,E8,ask_code,ask_code,ask_code,ask_code
+D12.1,E9a,ask_code,ask_code,ask_code,ask_code
+D12.1,E9b,ask_code,ask_code,ask_code,ask_code
+D12.1,E10,ask_code,ask_code,ask_code,ask_code
+D12.1,E11,ask_code,ask_code,ask_code,ask_code
+D12.1,E12,ask_code,ask_code,ask_code,ask_code
+D12.1,E13,ask_code,ask_code,ask_code,ask_code
+D12.1,E14,ask_code,ask_code,ask_code,ask_code
+D12.2,E0,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E3,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E4,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E5,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,Negative,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E6,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E7,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E8,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E9a,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E9b,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E10,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E11,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E12,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E13,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,E14,ask_lead,ask_lead,ask_lead,ask_lead
+D12.3,E0,give_lead,give_lead,give_lead,give_lead
+D12.3,E3,give_lead,give_lead,give_lead,give_lead
+D12.3,E4,give_lead,give_lead,give_lead,give_lead
+D12.3,E5,give_lead,give_lead,give_lead,give_lead
+D12.3,Negative,give_lead,give_lead,give_lead,give_lead
+D12.3,E6,give_lead,give_lead,give_lead,give_lead
+D12.3,E7,give_lead,give_lead,give_lead,give_lead
+D12.3,E8,give_lead,give_lead,give_lead,give_lead
+D12.3,E9a,give_lead,give_lead,give_lead,give_lead
+D12.3,E9b,other,,give_lead,give_lead
+D12.3,E10,give_lead,give_lead,give_lead,give_lead
+D12.3,E11,give_lead,give_lead,give_lead,give_lead
+D12.3,E12,give_lead,give_lead,give_lead,give_lead
+D12.3,E13,give_lead,give_lead,give_lead,give_lead
+D12.3,E14,give_lead,give_lead,give_lead,give_lead
+D12.4,E0,give_code,give_code,give_code,give_code
+D12.4,E3,give_code,give_code,give_code,give_code
+D12.4,E4,give_code,give_code,give_code,give_code
+D12.4,E5,give_code,give_code,give_code,give_code
+D12.4,Negative,give_code,give_code,give_code,give_code
+D12.4,E6,give_code,give_code,give_code,give_code
+D12.4,E7,give_code,give_code,give_code,give_code
+D12.4,E8,give_code,give_code,give_code,give_code
+D12.4,E9a,give_code,give_code,give_code,give_code
+D12.4,E9b,give_code,give_code,give_code,give_code
+D12.4,E10,give_code,give_code,give_code,give_code
+D12.4,E11,give_code,give_code,give_code,give_code
+D12.4,E12,give_code,give_code,give_code,give_code
+D12.4,E13,give_code,give_code,give_code,give_code
+D12.4,E14,give_code,give_code,give_code,give_code
+A1,E0,other,,other,
+A1,E3,other,,other,
+A1,E4,other,,other,
+A1,E5,other,,other,
+A1,Negative,other,,other,
+A1,E6,other,,other,
+A1,E7,other,,other,
+A1,E8,other,,other,
+A1,E9a,other,,other,
+A1,E9b,other,,other,
+A1,E10,other,,other,
+A1,E11,other,,other,
+A1,E12,other,,other,
+A1,E13,other,,other,
+A1,E14,other,,other,
+A2,E0,other,,other,
+A2,E3,other,,other,
+A2,E4,other,,other,
+A2,E5,other,,other,
+A2,Negative,other,,other,
+A2,E6,other,,other,
+A2,E7,other,,other,
+A2,E8,other,,other,
+A2,E9a,other,,other,
+A2,E9b,other,,other,
+A2,E10,other,,other,
+A2,E11,other,,other,
+A2,E12,other,,other,
+A2,E13,other,,other,
+A2,E14,other,,other,
+A3,E0,other,,other,
+A3,E3,other,,other,
+A3,E4,other,,other,
+A3,E5,other,,other,
+A3,Negative,other,,other,
+A3,E6,other,,other,
+A3,E7,other,,other,
+A3,E8,other,,other,
+A3,E9a,other,,other,
+A3,E9b,other,,other,
+A3,E10,other,,other,
+A3,E11,other,,other,
+A3,E12,other,,other,
+A3,E13,other,,other,
+A3,E14,other,,other,
+A5,E0,other,,other,
+A5,E3,other,,other,
+A5,E4,other,,other,
+A5,E5,other,,other,
+A5,Negative,other,,other,
+A5,E6,other,,other,
+A5,E7,other,,other,
+A5,E8,other,,other,
+A5,E9a,other,,other,
+A5,E9b,other,,other,
+A5,E10,other,,other,
+A5,E11,other,,other,
+A5,E12,other,,other,
+A5,E13,other,,other,
+A5,E14,other,,other,
+A7,E0,other,,other,
+A7,E3,other,,other,
+A7,E4,other,,other,
+A7,E5,other,,other,
+A7,Negative,other,,other,
+A7,E6,other,,other,
+A7,E7,other,,other,
+A7,E8,other,,other,
+A7,E9a,other,,other,
+A7,E9b,other,,other,
+A7,E10,other,,other,
+A7,E11,other,,other,
+A7,E12,other,,other,
+A7,E13,other,,other,
+A7,E14,other,,other,
+A8,E0,other,,other,
+A8,E3,other,,other,
+A8,E4,other,,other,
+A8,E5,other,,other,
+A8,Negative,other,,other,
+A8,E6,other,,other,
+A8,E7,other,,other,
+A8,E8,other,,other,
+A8,E9a,other,,other,
+A8,E9b,other,,other,
+A8,E10,other,,other,
+A8,E11,other,,other,
+A8,E12,other,,other,
+A8,E13,other,,other,
+A8,E14,other,,other,
+A9,E0,other,,other,
+A9,E3,other,,other,
+A9,E4,other,,other,
+A9,E5,other,,other,
+A9,Negative,other,,other,
+A9,E6,other,,other,
+A9,E7,other,,other,
+A9,E8,other,,other,
+A9,E9a,other,,other,
+A9,E9b,other,,other,
+A9,E10,other,,other,
+A9,E11,other,,other,
+A9,E12,other,,other,
+A9,E13,other,,other,
+A9,E14,other,,other,
+A10,E0,other,,other,
+A10,E3,other,,other,
+A10,E4,other,,other,
+A10,E5,other,,other,
+A10,Negative,other,,other,
+A10,E6,other,,other,
+A10,E7,other,,other,
+A10,E8,other,,other,
+A10,E9a,other,,other,
+A10,E9b,other,,other,
+A10,E10,other,,other,
+A10,E11,other,,other,
+A10,E12,other,,other,
+A10,E13,other,,other,
+A10,E14,other,,other,
+A11,E0,other,,other,
+A11,E3,other,,other,
+A11,E4,other,,other,
+A11,E5,other,,other,
+A11,Negative,other,,other,
+A11,E6,other,,other,
+A11,E7,other,,other,
+A11,E8,other,,other,
+A11,E9a,other,,other,
+A11,E9b,other,,other,
+A11,E10,other,,other,
+A11,E11,other,,other,
+A11,E12,other,,other,
+A11,E13,other,,other,
+A11,E14,other,,other,
+A12,E0,other,,other,
+A12,E3,other,,other,
+A12,E4,other,,other,
+A12,E5,other,,other,
+A12,Negative,other,,other,
+A12,E6,other,,other,
+A12,E7,other,,other,
+A12,E8,other,,other,
+A12,E9a,other,,other,
+A12,E9b,other,,other,
+A12,E10,other,,other,
+A12,E11,other,,other,
+A12,E12,other,,other,
+A12,E13,other,,other,
+A12,E14,other,,other,
+A13,E0,other,,other,
+A13,E3,other,,other,
+A13,E4,other,,other,
+A13,E5,other,,other,
+A13,Negative,other,,other,
+A13,E6,other,,other,
+A13,E7,other,,other,
+A13,E8,other,,other,
+A13,E9a,other,,other,
+A13,E9b,other,,other,
+A13,E10,other,,other,
+A13,E11,other,,other,
+A13,E12,other,,other,
+A13,E13,other,,other,
+A13,E14,other,,other,
+A16,E0,other,,other,
+A16,E3,other,,other,
+A16,E4,other,,other,
+A16,E5,other,,other,
+A16,Negative,other,,other,
+A16,E6,other,,other,
+A16,E7,other,,other,
+A16,E8,other,,other,
+A16,E9a,other,,other,
+A16,E9b,other,,other,
+A16,E10,other,,other,
+A16,E11,other,,other,
+A16,E12,other,,other,
+A16,E13,other,,other,
+A16,E14,other,,other,
+A18,E0,other,,other,
+A18,E3,other,,other,
+A18,E4,other,,other,
+A18,E5,other,,other,
+A18,Negative,other,,other,
+A18,E6,other,,other,
+A18,E7,other,,other,
+A18,E8,other,,other,
+A18,E9a,other,,other,
+A18,E9b,other,,other,
+A18,E10,other,,other,
+A18,E11,other,,other,
+A18,E12,other,,other,
+A18,E13,other,,other,
+A18,E14,other,,other,
+A19,E0,other,,other,
+A19,E3,other,,other,
+A19,E4,other,,other,
+A19,E5,other,,other,
+A19,Negative,other,,other,
+A19,E6,other,,other,
+A19,E7,other,,other,
+A19,E8,other,,other,
+A19,E9a,other,,other,
+A19,E9b,other,,other,
+A19,E10,other,,other,
+A19,E11,other,,other,
+A19,E12,other,,other,
+A19,E13,other,,other,
+A19,E14,other,,other,
+A20,E0,other,,other,
+A20,E3,other,,other,
+A20,E4,other,,other,
+A20,E5,other,,other,
+A20,Negative,other,,other,
+A20,E6,other,,other,
+A20,E7,other,,other,
+A20,E8,other,,other,
+A20,E9a,other,,other,
+A20,E9b,other,,other,
+A20,E10,other,,other,
+A20,E11,other,,other,
+A20,E12,other,,other,
+A20,E13,other,,other,
+A20,E14,other,,other,
+A22,E0,other,,other,
+A22,E3,other,,other,
+A22,E4,other,,other,
+A22,E5,other,,other,
+A22,Negative,other,,other,
+A22,E6,other,,other,
+A22,E7,other,,other,
+A22,E8,other,,other,
+A22,E9a,other,,other,
+A22,E9b,other,,other,
+A22,E10,other,,other,
+A22,E11,other,,other,
+A22,E12,other,,other,
+A22,E13,other,,other,
+A22,E14,other,,other,
+A24,E0,other,,other,
+A24,E3,other,,other,
+A24,E4,other,,other,
+A24,E5,other,,other,
+A24,Negative,other,,other,
+A24,E6,other,,other,
+A24,E7,other,,other,
+A24,E8,other,,other,
+A24,E9a,other,,other,
+A24,E9b,other,,other,
+A24,E10,other,,other,
+A24,E11,other,,other,
+A24,E12,other,,other,
+A24,E13,other,,other,
+A24,E14,other,,other,
+A26,E0,other,,other,
+A26,E3,other,,other,
+A26,E4,other,,other,
+A26,E5,other,,other,
+A26,Negative,other,,other,
+A26,E6,other,,other,
+A26,E7,other,,other,
+A26,E8,other,,other,
+A26,E9a,other,,other,
+A26,E9b,other,,other,
+A26,E10,other,,other,
+A26,E11,other,,other,
+A26,E12,other,,other,
+A26,E13,other,,other,
+A26,E14,other,,other,
+A28,E0,other,,other,
+A28,E3,other,,other,
+A28,E4,other,,other,
+A28,E5,other,,other,
+A28,Negative,other,,other,
+A28,E6,other,,other,
+A28,E7,other,,other,
+A28,E8,other,,other,
+A28,E9a,other,,other,
+A28,E9b,other,,other,
+A28,E10,other,,other,
+A28,E11,other,,other,
+A28,E12,other,,other,
+A28,E13,other,,other,
+A28,E14,other,,other,
+A30,E0,give_time,give_time,other,
+A30,E3,other,,other,
+A30,E4,give_time,give_time,other,
+A30,E5,other,,other,
+A30,Negative,other,,other,
+A30,E6,give_time,give_time,other,
+A30,E7,give_time,give_time,other,
+A30,E8,give_time,give_time,other,
+A30,E9a,give_time,give_time,other,
+A30,E9b,give_time,give_time,other,
+A30,E10,give_time,give_time,other,
+A30,E11,give_time,give_time,other,
+A30,E12,give_time,give_time,other,
+A30,E13,other,,other,
+A30,E14,give_time,give_time,other,
+A34,E0,other,,other,
+A34,E3,other,,other,
+A34,E4,other,,other,
+A34,E5,other,,other,
+A34,Negative,other,,other,
+A34,E6,other,,other,
+A34,E7,other,,other,
+A34,E8,other,,other,
+A34,E9a,other,,other,
+A34,E9b,other,,other,
+A34,E10,other,,other,
+A34,E11,other,,other,
+A34,E12,other,,other,
+A34,E13,other,,other,
+A34,E14,other,,other,
+A35,E0,other,,other,
+A35,E3,other,,other,
+A35,E4,other,,other,
+A35,E5,other,,other,
+A35,Negative,other,,other,
+A35,E6,other,,other,
+A35,E7,other,,other,
+A35,E8,other,,other,
+A35,E9a,other,,other,
+A35,E9b,other,,other,
+A35,E10,other,,other,
+A35,E11,other,,other,
+A35,E12,other,,other,
+A35,E13,other,,other,
+A35,E14,other,,other,
+A36,E0,other,,other,
+A36,E3,other,,other,
+A36,E4,other,,other,
+A36,E5,other,,other,
+A36,Negative,other,,other,
+A36,E6,other,,other,
+A36,E7,other,,other,
+A36,E8,other,,other,
+A36,E9a,other,,other,
+A36,E9b,other,,other,
+A36,E10,other,,other,
+A36,E11,other,,other,
+A36,E12,other,,other,
+A36,E13,other,,other,
+A36,E14,other,,other,
+A38,E0,other,,other,
+A38,E3,other,,other,
+A38,E4,other,,other,
+A38,E5,other,,other,
+A38,Negative,other,,other,
+A38,E6,other,,other,
+A38,E7,other,,other,
+A38,E8,other,,other,
+A38,E9a,other,,other,
+A38,E9b,other,,other,
+A38,E10,other,,other,
+A38,E11,other,,other,
+A38,E12,other,,other,
+A38,E13,other,,other,
+A38,E14,other,,other,
+A40,E0,other,,other,
+A40,E3,other,,other,
+A40,E4,other,,other,
+A40,E5,other,,other,
+A40,Negative,other,,other,
+A40,E6,other,,other,
+A40,E7,other,,other,
+A40,E8,other,,other,
+A40,E9a,other,,other,
+A40,E9b,other,,other,
+A40,E10,other,,other,
+A40,E11,other,,other,
+A40,E12,other,,other,
+A40,E13,other,,other,
+A40,E14,other,,other,
+A51,E0,other,,other,
+A51,E3,other,,other,
+A51,E4,other,,other,
+A51,E5,other,,other,
+A51,Negative,other,,other,
+A51,E6,other,,other,
+A51,E7,other,,other,
+A51,E8,other,,other,
+A51,E9a,other,,other,
+A51,E9b,other,,other,
+A51,E10,other,,other,
+A51,E11,other,,other,
+A51,E12,other,,other,
+A51,E13,other,,other,
+A51,E14,other,,other,
+A52,E0,other,,other,
+A52,E3,other,,other,
+A52,E4,other,,other,
+A52,E5,other,,other,
+A52,Negative,other,,other,
+A52,E6,other,,other,
+A52,E7,other,,other,
+A52,E8,other,,other,
+A52,E9a,other,,other,
+A52,E9b,other,,other,
+A52,E10,other,,other,
+A52,E11,other,,other,
+A52,E12,other,,other,
+A52,E13,other,,other,
+A52,E14,other,,other,
+A54,E0,other,,other,
+A54,E3,other,,other,
+A54,E4,other,,other,
+A54,E5,other,,other,
+A54,Negative,other,,other,
+A54,E6,other,,other,
+A54,E7,other,,other,
+A54,E8,other,,other,
+A54,E9a,other,,other,
+A54,E9b,other,,other,
+A54,E10,other,,other,
+A54,E11,other,,other,
+A54,E12,other,,other,
+A54,E13,other,,other,
+A54,E14,other,,other,
+A56,E0,other,,other,
+A56,E3,other,,other,
+A56,E4,other,,other,
+A56,E5,other,,other,
+A56,Negative,other,,other,
+A56,E6,other,,other,
+A56,E7,other,,other,
+A56,E8,other,,other,
+A56,E9a,other,,other,
+A56,E9b,other,,other,
+A56,E10,other,,other,
+A56,E11,other,,other,
+A56,E12,other,,other,
+A56,E13,other,,other,
+A56,E14,other,,other,
+A60,E0,other,,other,
+A60,E3,other,,other,
+A60,E4,other,,other,
+A60,E5,other,,other,
+A60,Negative,other,,other,
+A60,E6,other,,other,
+A60,E7,other,,other,
+A60,E8,other,,other,
+A60,E9a,other,,other,
+A60,E9b,other,,other,
+A60,E10,other,,other,
+A60,E11,other,,other,
+A60,E12,other,,other,
+A60,E13,other,,other,
+A60,E14,other,,other,
+A61,E0,other,,other,
+A61,E3,other,,other,
+A61,E4,other,,other,
+A61,E5,other,,other,
+A61,Negative,other,,other,
+A61,E6,other,,other,
+A61,E7,other,,other,
+A61,E8,other,,other,
+A61,E9a,other,,other,
+A61,E9b,other,,other,
+A61,E10,other,,other,
+A61,E11,other,,other,
+A61,E12,other,,other,
+A61,E13,other,,other,
+A61,E14,other,,other,
+A62,E0,other,,other,
+A62,E3,other,,other,
+A62,E4,other,,other,
+A62,E5,other,,other,
+A62,Negative,other,,other,
+A62,E6,other,,other,
+A62,E7,other,,other,
+A62,E8,other,,other,
+A62,E9a,other,,other,
+A62,E9b,other,,other,
+A62,E10,other,,other,
+A62,E11,other,,other,
+A62,E12,other,,other,
+A62,E13,other,,other,
+A62,E14,other,,other,
+A64,E0,other,,other,
+A64,E3,other,,other,
+A64,E4,other,,other,
+A64,E5,other,,other,
+A64,Negative,other,,other,
+A64,E6,other,,other,
+A64,E7,other,,other,
+A64,E8,other,,other,
+A64,E9a,other,,other,
+A64,E9b,other,,other,
+A64,E10,other,,other,
+A64,E11,other,,other,
+A64,E12,other,,other,
+A64,E13,other,,other,
+A64,E14,other,,other,
+N1.1,E0,ask_code,ask_code,ask_code,ask_code
+N1.1,E3,ask_code,ask_code,ask_code,ask_code
+N1.1,E4,ask_code,ask_code,ask_code,ask_code
+N1.1,E5,ask_code,ask_code,ask_code,ask_code
+N1.1,Negative,ask_code,ask_code,ask_code,ask_code
+N1.1,E6,ask_code,ask_code,ask_code,ask_code
+N1.1,E7,ask_code,ask_code,ask_code,ask_code
+N1.1,E8,ask_code,ask_code,ask_code,ask_code
+N1.1,E9a,ask_code,ask_code,ask_code,ask_code
+N1.1,E9b,ask_code,ask_code,ask_code,ask_code
+N1.1,E10,ask_code,ask_code,ask_code,ask_code
+N1.1,E11,ask_code,ask_code,ask_code,ask_code
+N1.1,E12,ask_code,ask_code,ask_code,ask_code
+N1.1,E13,ask_code,ask_code,ask_code,ask_code
+N1.1,E14,ask_code,ask_code,ask_code,ask_code
+N1.2,E0,give_code,give_code,give_code,give_code
+N1.2,E3,give_code,give_code,give_code,give_code
+N1.2,E4,give_code,give_code,give_code,give_code
+N1.2,E5,give_code,give_code,give_code,give_code
+N1.2,Negative,give_code,give_code,give_code,give_code
+N1.2,E6,give_code,give_code,give_code,give_code
+N1.2,E7,give_code,give_code,give_code,give_code
+N1.2,E8,give_code,give_code,give_code,give_code
+N1.2,E9a,give_code,give_code,give_code,give_code
+N1.2,E9b,give_code,give_code,give_code,give_code
+N1.2,E10,give_code,give_code,give_code,give_code
+N1.2,E11,give_code,give_code,give_code,give_code
+N1.2,E12,give_code,give_code,give_code,give_code
+N1.2,E13,give_code,give_code,give_code,give_code
+N1.2,E14,give_code,give_code,give_code,give_code
+N1.3,E0,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E3,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E4,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E5,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,Negative,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E6,other,,ask_lead,ask_lead
+N1.3,E7,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E8,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E9a,other,,ask_lead,ask_lead
+N1.3,E9b,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E10,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E11,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E12,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E13,ask_lead,ask_lead,ask_lead,ask_lead
+N1.3,E14,other,,ask_lead,ask_lead
+N1.4,E0,give_lead,give_lead,give_lead,give_lead
+N1.4,E3,give_lead,give_lead,give_lead,give_lead
+N1.4,E4,give_lead,give_lead,give_lead,give_lead
+N1.4,E5,give_lead,give_lead,give_lead,give_lead
+N1.4,Negative,give_lead,give_lead,give_lead,give_lead
+N1.4,E6,give_lead,give_lead,give_lead,give_lead
+N1.4,E7,give_lead,give_lead,give_lead,give_lead
+N1.4,E8,give_lead,give_lead,give_lead,give_lead
+N1.4,E9a,give_lead,give_lead,give_lead,give_lead
+N1.4,E9b,other,,give_lead,give_lead
+N1.4,E10,give_lead,give_lead,give_lead,give_lead
+N1.4,E11,give_lead,give_lead,give_lead,give_lead
+N1.4,E12,give_lead,give_lead,give_lead,give_lead
+N1.4,E13,give_lead,give_lead,give_lead,give_lead
+N1.4,E14,give_lead,give_lead,give_lead,give_lead
+N2.1,E0,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E3,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E4,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E5,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,Negative,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E6,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E7,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E8,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E9a,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E9b,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E10,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E11,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E12,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E13,give_time,ask_place give_time,give_time,ask_place give_time
+N2.1,E14,ask_place,ask_place give_time,give_time,ask_place give_time
+N2.2,E0,give_place,give_place,give_place,give_place
+N2.2,E3,give_place,give_place,give_place,give_place
+N2.2,E4,give_place,give_place,give_place,give_place
+N2.2,E5,give_place,give_place,give_place,give_place
+N2.2,Negative,give_place,give_place,give_place,give_place
+N2.2,E6,give_place,give_place,give_place,give_place
+N2.2,E7,give_place,give_place,give_place,give_place
+N2.2,E8,give_place,give_place,give_place,give_place
+N2.2,E9a,give_place,give_place,give_place,give_place
+N2.2,E9b,give_place,give_place,give_place,give_place
+N2.2,E10,give_place,give_place,give_place,give_place
+N2.2,E11,give_place,give_place,give_place,give_place
+N2.2,E12,give_place,give_place,give_place,give_place
+N2.2,E13,give_place,give_place,give_place,give_place
+N2.2,E14,give_place,give_place,give_place,give_place
+N2.3,E0,give_place,give_place,ask_place,ask_place
+N2.3,E3,other,,ask_place,ask_place
+N2.3,E4,other,,ask_place,ask_place
+N2.3,E5,other,,ask_place,ask_place
+N2.3,Negative,other,,ask_place,ask_place
+N2.3,E6,other,,ask_place,ask_place
+N2.3,E7,other,,ask_place,ask_place
+N2.3,E8,other,,ask_place,ask_place
+N2.3,E9a,other,,ask_place,ask_place
+N2.3,E9b,other,,ask_place,ask_place
+N2.3,E10,other,,ask_place,ask_place
+N2.3,E11,other,,ask_place,ask_place
+N2.3,E12,other,,ask_place,ask_place
+N2.3,E13,other,,ask_place,ask_place
+N2.3,E14,other,,ask_place,ask_place
+N2.4,E0,give_place,give_place,give_place,give_place
+N2.4,E3,other,,give_place,give_place
+N2.4,E4,other,,give_place,give_place
+N2.4,E5,other,,give_place,give_place
+N2.4,Negative,other,,give_place,give_place
+N2.4,E6,other,,give_place,give_place
+N2.4,E7,other,,give_place,give_place
+N2.4,E8,other,,give_place,give_place
+N2.4,E9a,other,,give_place,give_place
+N2.4,E9b,other,,give_place,give_place
+N2.4,E10,other,,give_place,give_place
+N2.4,E11,other,,give_place,give_place
+N2.4,E12,other,,give_place,give_place
+N2.4,E13,other,,give_place,give_place
+N2.4,E14,other,,give_place,give_place
+N3.1,E0,ask_code,ask_code,other,
+N3.1,E3,give_code,give_code,other,
+N3.1,E4,give_code,give_code,other,
+N3.1,E5,give_code,give_code,other,
+N3.1,Negative,other,,other,
+N3.1,E6,other,,other,
+N3.1,E7,give_code,give_code,other,
+N3.1,E8,other,,other,
+N3.1,E9a,other,,other,
+N3.1,E9b,other,,other,
+N3.1,E10,give_code,give_code,other,
+N3.1,E11,other,,other,
+N3.1,E12,give_code,give_code,other,
+N3.1,E13,other,,other,
+N3.1,E14,other,,other,
+N3.2,E0,other,,other,
+N3.2,E3,other,,other,
+N3.2,E4,other,,other,
+N3.2,E5,other,,other,
+N3.2,Negative,other,,other,
+N3.2,E6,other,,other,
+N3.2,E7,other,,other,
+N3.2,E8,other,,other,
+N3.2,E9a,other,,other,
+N3.2,E9b,other,,other,
+N3.2,E10,other,,other,
+N3.2,E11,other,,other,
+N3.2,E12,other,,other,
+N3.2,E13,other,,other,
+N3.2,E14,other,,other,
+N3.3,E0,other,,other,
+N3.3,E3,other,,other,
+N3.3,E4,other,,other,
+N3.3,E5,other,,other,
+N3.3,Negative,other,,other,
+N3.3,E6,other,,other,
+N3.3,E7,other,,other,
+N3.3,E8,other,,other,
+N3.3,E9a,other,,other,
+N3.3,E9b,other,,other,
+N3.3,E10,other,,other,
+N3.3,E11,other,,other,
+N3.3,E12,other,,other,
+N3.3,E13,other,,other,
+N3.3,E14,other,,other,
+N3.4,E0,other,,other,
+N3.4,E3,other,,other,
+N3.4,E4,other,,other,
+N3.4,E5,other,,other,
+N3.4,Negative,other,,other,
+N3.4,E6,other,,other,
+N3.4,E7,other,,other,
+N3.4,E8,other,,other,
+N3.4,E9a,other,,other,
+N3.4,E9b,other,,other,
+N3.4,E10,other,,other,
+N3.4,E11,other,,other,
+N3.4,E12,other,,other,
+N3.4,E13,other,,other,
+N3.4,E14,other,,other,
+N4.1,E0,ask_time,ask_time,ask_time,ask_time
+N4.1,E3,ask_time,ask_time,ask_time,ask_time
+N4.1,E4,ask_time,ask_time,ask_time,ask_time
+N4.1,E5,ask_time,ask_time,ask_time,ask_time
+N4.1,Negative,ask_time,ask_time,ask_time,ask_time
+N4.1,E6,ask_time,ask_time,ask_time,ask_time
+N4.1,E7,ask_time,ask_time,ask_time,ask_time
+N4.1,E8,ask_time,ask_time,ask_time,ask_time
+N4.1,E9a,ask_time,ask_time,ask_time,ask_time
+N4.1,E9b,ask_time,ask_time,ask_time,ask_time
+N4.1,E10,ask_time,ask_time,ask_time,ask_time
+N4.1,E11,ask_time,ask_time,ask_time,ask_time
+N4.1,E12,ask_time,ask_time,ask_time,ask_time
+N4.1,E13,ask_time,ask_time,ask_time,ask_time
+N4.1,E14,ask_time,ask_time,ask_time,ask_time
+N4.2,E0,give_time,give_time,other,
+N4.2,E3,give_time,give_time,other,
+N4.2,E4,give_time,give_time,other,
+N4.2,E5,give_time,give_time,other,
+N4.2,Negative,give_time,give_time,other,
+N4.2,E6,give_time,give_time,other,
+N4.2,E7,give_time,give_time,other,
+N4.2,E8,give_time,give_time,other,
+N4.2,E9a,give_time,give_time,other,
+N4.2,E9b,give_time,give_time,other,
+N4.2,E10,give_time,give_time,other,
+N4.2,E11,give_time,give_time,other,
+N4.2,E12,give_time,give_time,other,
+N4.2,E13,give_time,give_time,other,
+N4.2,E14,give_time,give_time,other,
+N4.3,E0,give_time,give_time,give_time,give_time
+N4.3,E3,other,,give_time,give_time
+N4.3,E4,give_time,give_time,give_time,give_time
+N4.3,E5,other,,give_time,give_time
+N4.3,Negative,other,,give_time,give_time
+N4.3,E6,other,,give_time,give_time
+N4.3,E7,other,,give_time,give_time
+N4.3,E8,other,,give_time,give_time
+N4.3,E9a,other,,give_time,give_time
+N4.3,E9b,other,,give_time,give_time
+N4.3,E10,other,,give_time,give_time
+N4.3,E11,other,,give_time,give_time
+N4.3,E12,other,,give_time,give_time
+N4.3,E13,other,,give_time,give_time
+N4.3,E14,other,,give_time,give_time
+N4.4,E0,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E3,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E4,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E5,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,Negative,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E6,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E7,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E8,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E9a,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E9b,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E10,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E11,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E12,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E13,ask_lead,ask_lead,ask_lead,ask_lead
+N4.4,E14,ask_lead,ask_lead,ask_lead,ask_lead
+N5.1,E0,ask_lead,ask_lead,give_lead,give_lead
+N5.1,E3,give_lead,give_lead,give_lead,give_lead
+N5.1,E4,give_lead,give_lead,give_lead,give_lead
+N5.1,E5,give_lead,give_lead,give_lead,give_lead
+N5.1,Negative,give_lead,give_lead,give_lead,give_lead
+N5.1,E6,give_lead,give_lead,give_lead,give_lead
+N5.1,E7,give_lead,give_lead,give_lead,give_lead
+N5.1,E8,give_lead,give_lead,give_lead,give_lead
+N5.1,E9a,give_lead,give_lead,give_lead,give_lead
+N5.1,E9b,give_lead,give_lead,give_lead,give_lead
+N5.1,E10,give_lead,give_lead,give_lead,give_lead
+N5.1,E11,give_lead,give_lead,give_lead,give_lead
+N5.1,E12,give_lead,give_lead,give_lead,give_lead
+N5.1,E13,give_lead,give_lead,give_lead,give_lead
+N5.1,E14,give_lead,give_lead,give_lead,give_lead
+N5.2,E0,ask_code,ask_code,ask_code,ask_code
+N5.2,E3,ask_code,ask_code,ask_code,ask_code
+N5.2,E4,ask_code,ask_code,ask_code,ask_code
+N5.2,E5,ask_code,ask_code,ask_code,ask_code
+N5.2,Negative,ask_code,ask_code,ask_code,ask_code
+N5.2,E6,ask_code,ask_code,ask_code,ask_code
+N5.2,E7,ask_code,ask_code,ask_code,ask_code
+N5.2,E8,ask_code,ask_code,ask_code,ask_code
+N5.2,E9a,ask_code,ask_code,ask_code,ask_code
+N5.2,E9b,ask_code,ask_code,ask_code,ask_code
+N5.2,E10,ask_code,ask_code,ask_code,ask_code
+N5.2,E11,ask_code,ask_code,ask_code,ask_code
+N5.2,E12,ask_code,ask_code,ask_code,ask_code
+N5.2,E13,ask_code,ask_code,ask_code,ask_code
+N5.2,E14,ask_code,ask_code,ask_code,ask_code
+N5.3,E0,give_code,give_code,give_code,give_code
+N5.3,E3,give_code,give_code,give_code,give_code
+N5.3,E4,other,,give_code,give_code
+N5.3,E5,give_code,give_code,give_code,give_code
+N5.3,Negative,give_code,give_code,give_code,give_code
+N5.3,E6,other,,give_code,give_code
+N5.3,E7,other,,give_code,give_code
+N5.3,E8,give_code,give_code,give_code,give_code
+N5.3,E9a,give_code,give_code,give_code,give_code
+N5.3,E9b,other,,give_code,give_code
+N5.3,E10,give_code,give_code,give_code,give_code
+N5.3,E11,other,,give_code,give_code
+N5.3,E12,other,,give_code,give_code
+N5.3,E13,give_code,give_code,give_code,give_code
+N5.3,E14,give_code,give_code,give_code,give_code
+N5.4,E0,other,,other,
+N5.4,E3,other,,other,
+N5.4,E4,other,,other,
+N5.4,E5,other,,other,
+N5.4,Negative,other,,other,
+N5.4,E6,other,,other,
+N5.4,E7,other,,other,
+N5.4,E8,other,,other,
+N5.4,E9a,other,,other,
+N5.4,E9b,other,,other,
+N5.4,E10,other,,other,
+N5.4,E11,other,,other,
+N5.4,E12,other,,other,
+N5.4,E13,other,,other,
+N5.4,E14,other,,other,
+N6.1,E0,ask_place,ask_place,ask_place,ask_place
+N6.1,E3,ask_place,ask_place,ask_place,ask_place
+N6.1,E4,ask_place,ask_place,ask_place,ask_place
+N6.1,E5,ask_place,ask_place,ask_place,ask_place
+N6.1,Negative,ask_place,ask_place,ask_place,ask_place
+N6.1,E6,ask_place,ask_place,ask_place,ask_place
+N6.1,E7,ask_place,ask_place,ask_place,ask_place
+N6.1,E8,ask_place,ask_place,ask_place,ask_place
+N6.1,E9a,ask_place,ask_place,ask_place,ask_place
+N6.1,E9b,ask_place,ask_place,ask_place,ask_place
+N6.1,E10,ask_place,ask_place,ask_place,ask_place
+N6.1,E11,ask_place,ask_place,ask_place,ask_place
+N6.1,E12,ask_place,ask_place,ask_place,ask_place
+N6.1,E13,ask_place,ask_place,ask_place,ask_place
+N6.1,E14,ask_place,ask_place,ask_place,ask_place
+N6.2,E0,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,E3,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,E4,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,E5,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,Negative,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,E6,ask_time,ask_time give_place,give_place,ask_time give_place
+N6.2,E7,ask_time,ask_time give_place,give_place,ask_time give_place
+N6.2,E8,ask_time,ask_time give_place,give_place,ask_time give_place
+N6.2,E9a,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,E9b,ask_time,ask_time give_place,give_place,ask_time give_place
+N6.2,E10,ask_time,ask_time give_place,give_place,ask_time give_place
+N6.2,E11,ask_time,ask_time give_place,give_place,ask_time give_place
+N6.2,E12,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,E13,give_place,ask_time give_place,give_place,ask_time give_place
+N6.2,E14,give_place,ask_time give_place,give_place,ask_time give_place
+N6.3,E0,give_time,give_time,give_time,give_time
+N6.3,E3,give_time,give_time,give_time,give_time
+N6.3,E4,give_time,give_time,give_time,give_time
+N6.3,E5,give_time,give_time,give_time,give_time
+N6.3,Negative,give_time,give_time,give_time,give_time
+N6.3,E6,give_time,give_time,give_time,give_time
+N6.3,E7,give_time,give_time,give_time,give_time
+N6.3,E8,give_time,give_time,give_time,give_time
+N6.3,E9a,give_time,give_time,give_time,give_time
+N6.3,E9b,give_time,give_time,give_time,give_time
+N6.3,E10,give_time,give_time,give_time,give_time
+N6.3,E11,give_time,give_time,give_time,give_time
+N6.3,E12,give_time,give_time,give_time,give_time
+N6.3,E13,give_time,give_time,give_time,give_time
+N6.3,E14,give_time,give_time,give_time,give_time
+N6.4,E0,other,,other,
+N6.4,E3,other,,other,
+N6.4,E4,other,,other,
+N6.4,E5,other,,other,
+N6.4,Negative,other,,other,
+N6.4,E6,other,,other,
+N6.4,E7,other,,other,
+N6.4,E8,other,,other,
+N6.4,E9a,other,,other,
+N6.4,E9b,other,,other,
+N6.4,E10,other,,other,
+N6.4,E11,other,,other,
+N6.4,E12,other,,other,
+N6.4,E13,other,,other,
+N6.4,E14,other,,other,

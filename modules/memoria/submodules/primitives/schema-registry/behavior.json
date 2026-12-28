@@ -1,0 +1,95 @@
+{
+  "version": 2,
+  "sectors": {
+    "behavior": {"residency":"on_demand","searchable":true,"prompt_slot":"behavior"}
+  },
+  "templates": {
+    "behavior.root": {
+      "abstract": true,
+      "extends": "memory.root",
+      "memory_system": {
+        "sector_id":"behavior","searchable":true,"allow_extra_fields":true,
+        "epistemic_enabled":false
+      },
+      "fields": {
+        "metadata": {
+          "schema_version":{"type":"int","min":1,"max":1,"default":1},
+          "profile_id":{"type":"string","required":true,"min_length":1},
+          "scope":{"values":["global"],"default":"global"},
+          "activation":{"values":["manual"],"default":"manual"},
+          "inject_to_llm":{"default":false},
+          "language":{"type":"string","required":true,"min_length":1},
+          "base_weight":{"type":"float","min":0,"default":1},
+          "cooldown_turns":{"type":"int","min":0},
+          "situation_tags":{"type":"string_array","default":[]},
+          "required_tags":{"type":"string_array","default":[]},
+          "blocked_tags":{"type":"string_array","default":[]},
+          "personality":{"type":"object","default":{}},
+          "emotion":{"type":"object","default":{}},
+          "pad":{"type":"object","default":{}},
+          "vigilance":{"type":"object","default":{}}
+        },
+        "llm_content": {
+          "situation":{"type":"string","required":true,"min_length":1},
+          "tone":{"type":"string_array","default":[]}
+        }
+      }
+    },
+    "behavior.pattern": {
+      "extends":"behavior.root",
+      "memory_system":{
+        "id_prefix":"BP-",
+        "embed_fields":["llm_content.situation","llm_content.description"],
+        "search_index_fields":["metadata.profile_id","metadata.pattern_id","metadata.family","metadata.strategy","metadata.language"]
+      },
+      "fields":{
+        "metadata":{
+          "pattern_id":{"type":"string","required":true,"min_length":1},
+          "family":{"type":"string","required":true,"min_length":1},
+          "strategy":{"type":"string","required":true,"min_length":1},
+          "expression_regulation":{"type":"object","default":{}},
+          "dimensions":{"type":"object","default":{}},
+          "cooldown_turns":{"default":2}
+        },
+        "llm_content":{
+          "name":{"type":"string","required":true,"min_length":1},
+          "description":{"type":"string","required":true,"min_length":1},
+          "expression":{"type":"string","required":true,"min_length":1}
+        }
+      }
+    },
+    "behavior.compatibility": {
+      "extends":"behavior.root",
+      "memory_system":{"id_prefix":"BC-","searchable":false},
+      "fields":{"metadata":{
+        "source":{"type":"string","required":true,"min_length":1},
+        "target":{"type":"string","required":true,"min_length":1},
+        "source_kind":{"type":"enum","values":["pattern","family"],"default":"pattern"},
+        "target_kind":{"type":"enum","values":["pattern","family"],"default":"pattern"},
+        "relation":{"type":"enum","required":true,"values":["reinforces","complements","neutral","conflicts","excludes"]},
+        "symmetric":{"type":"bool","default":false},
+        "priority":{"type":"int","default":0}
+      },"llm_content":{"composition_hint":{"type":"string","default":""}}}
+    },
+    "behavior.exemplar": {
+      "extends":"behavior.root",
+      "memory_system":{
+        "id_prefix":"BE-",
+        "embed_fields":["llm_content.situation","llm_content.input"],
+        "search_index_fields":["metadata.profile_id","metadata.exemplar_id","metadata.primary_pattern","metadata.language"]
+      },
+      "fields":{
+        "metadata":{
+          "exemplar_id":{"type":"string","required":true,"min_length":1},
+          "primary_pattern":{"type":"string","required":true,"min_length":1},
+          "expressed_emotion":{"type":"object","default":{}},
+          "secondary_patterns":{"type":"object","default":{}}
+        },
+        "llm_content":{
+          "input":{"type":"string","required":true,"min_length":1},
+          "response":{"type":"string","required":true,"min_length":1}
+        }
+      }
+    }
+  }
+}

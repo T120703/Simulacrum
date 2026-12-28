@@ -1,0 +1,19 @@
+code	ask	requested	ask_code	ID proyek Rajut berapa ya?
+code	inform	unknown	other	Saya tidak tahu ID proyek Rajut.
+code	request	requested	ask_code	Tolong cek lagi kode proyeknya.
+code	inform	available	give_code	Kode proyek Rajut ternyata RJ-82.
+
+time	ask	requested	ask_time	Kapan kita rapat soal pameran?
+time	inform	uncertain	other	Mungkin Sabtu siang, belum pasti.
+time	confirm	requested	ask_time	Jadi rapat hari Sabtu, betul?
+time	inform	available	give_time	Rapatnya fix Sabtu jam tiga.
+
+place	request	requested	ask_place	Kirim lokasi pertemuan tim kurator dong.
+place	inform	unknown	other	Tempat pertemuan belum diketahui.
+place	prohibit	restricted	other	Jangan sebar lokasi rapat ke luar tim.
+none	inform	available	other	Siap, aku simpan sendiri.
+
+lead	ask	requested	ask_lead	Siapa PIC proyek Rakit sekarang?
+lead	inform	available	give_lead	Penanggung jawabnya Bu Ratna.
+lead	confirm	requested	ask_lead	Bu Ratna yang memimpin, ya?
+lead	confirm	available	give_lead	Iya, benar.

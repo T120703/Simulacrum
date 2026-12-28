@@ -1,0 +1,4 @@
+#pragma once
+namespace simulacrum::memoria {
+constexpr char behavior_schema[] = R"BEHAVIOR(@BEHAVIOR_JSON@)BEHAVIOR";
+}

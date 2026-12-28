@@ -1,0 +1,29 @@
+ask_code|Untuk proyek Lentera, nomor identifikasinya apa ya?
+give_code|ID proyek Lentera LTR-64.
+ask_lead|Siapa yang memimpin tim itu sekarang?
+give_lead|Mbak Ayu yang pegang.
+
+give_time ask_place|Jam rapat berubah ke pukul 16.00. Di mana kita bertemu?
+give_place|Lokasinya di ruang Kenanga.
+ask_place|Di gedung lama atau baru?
+give_place|Gedung baru, lantai tiga.
+
+other|Kode verifikasi akun saya kedaluwarsa.
+other|Mau saya bantu kirim ulang?
+other|Boleh, emailnya masih sama.
+other|Silakan periksa kotak masuk.
+
+ask_time|Kapan pertemuan panitia bazar dimulai?
+other|Saya belum mendapat jadwal resminya.
+give_time|Barusan dapat kabar, rapatnya besok jam sepuluh.
+ask_lead|Siapa penanggung jawab bazar kali ini?
+
+give_lead|Ketua proyek Pandan sekarang Arif.
+ask_code|Boleh minta kode proyek Pandan juga?
+give_code|Pakai PD-708 untuk formulirnya.
+other|Oke, sudah saya catat.
+
+ask_place|Ruang rapat untuk sesi mentoring di mana?
+give_place ask_time|Di aula utara. Mulainya jam berapa?
+give_time|Pukul dua belas lewat lima.
+other|Terima kasih, sampai ketemu.

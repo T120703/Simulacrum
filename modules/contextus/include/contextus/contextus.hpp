@@ -49,6 +49,14 @@ struct SourceRule {
     bool use_memoria = false;
 };
 
+enum class IntentStrategy { Native, Discretio };
+
+struct IntentPipelineConfig {
+    IntentStrategy strategy = IntentStrategy::Native;
+    std::string model_path;
+    std::string negative_template;
+};
+
 struct Profile {
     std::string name;
     std::size_t token_budget = 0;
@@ -59,6 +67,7 @@ struct Profile {
     Phase intent_phase = Phase::Input;
     Phase memoria_phase = Phase::Input;
     bool memoria_enabled = true;
+    IntentPipelineConfig pipeline{};
 };
 
 struct Assembly {

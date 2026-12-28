@@ -1,0 +1,41 @@
+case,pairs
+1,give_code
+2,give_code give_lead give_place give_time
+3,give_place give_time
+4,give_lead give_place give_time
+5,give_code
+6,give_time
+7,give_place
+8,give_lead
+9,
+10,give_time
+11,ask_place
+12,ask_lead
+13,give_code
+14,give_time
+15,give_code give_lead give_place give_time
+16,give_code give_lead give_place give_time
+17,give_code
+18,
+19,give_code give_lead
+20,give_code give_lead
+21,give_code give_lead give_place give_time
+22,give_place give_time
+23,give_place give_time
+24,give_code give_lead
+25,ask_time give_code
+26,give_place give_time
+27,give_code give_lead give_place give_time
+28,give_code give_lead give_place give_time
+29,ask_place
+30,
+31,ask_code give_place give_time
+32,give_code give_place give_time
+33,ask_code give_code
+34,give_time
+35,give_place
+36,give_code
+37,give_code give_place give_time
+38,give_time
+39,ask_code give_place
+40,ask_time

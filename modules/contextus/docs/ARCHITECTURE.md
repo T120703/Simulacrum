@@ -56,11 +56,16 @@ Runtime runtime(profile, config);
 auto turn = runtime.run_turn(context, now, input, generate);
 ```
 
+The example uses the default native strategy. See [Discretio](intent-integration.md)
+for the optional E25 pipeline, its dedicated sectors and session handling.
+Both strategies expose accepted decisions in `turn.input_intents` and
+`turn.output_intents` before the assembly budget is applied.
+
 Use your own schema and populated store. The profile directory overrides
 config.storage_dir. The runtime owns one store per instance and reuses it across
 turns. Supply optional IntentDefinitionSet and embedding adapter as the third
 and fourth constructor arguments. With no definitions, configured packs use
-one main hybrid gate. The runtime reads existing pack records without seeding
+one main hybrid gate. The native strategy reads existing pack records without seeding
 or replacing them. Template sector IDs must match the profile.
 
 The generator takes the input string and input Assembly and returns the output
@@ -264,3 +269,201 @@ they lack component labels. Of the 63 remaining examples, the two stages
 matched 60 acts and 55 topics. Question cues improved topic matches to 57.
 Keep other in overall accuracy. This is a retrospective test using previously
 seen texts and frozen scores, with three model follow-ups and no new training.
+
+## Unknown and multi-topic replay
+
+Run `python3 -B modules/contextus/tests/score_unknown_multi.py` to reproduce
+[intent_unknown_multi.csv](intent_unknown_multi.csv). Metrics go to stderr.
+The script verifies all 80 previous focused predictions. Eight scripted questions
+are controls and excluded from the 72 main predictions.
+
+Unknown maps to the existing other label. Reject if the best accepted priority
+is below 650000 or an output contains a nonanswer or placeholder cue. The lowest
+observed maximum was 710758. Only text cues fired (5 TP, 1 FP, 4 FN).
+Case 4 contains a valid answer and a disclaimer that triggered rejection.
+
+The topic extension collects lexical mentions across the utterance. If none
+match, retain the prior topic. If the focused topic lacks support and there are
+hits, rank only the hits by paired score. Rejection overrides primary intent
+but preserves topic mentions. This predicts a set of topics and one primary
+intent, without assigning a separate act to each topic.
+
+[Output topic annotations](output_topics.csv) were manually assigned to the
+40 frozen replies before running the new rules. Include substantive mentions
+even in nonanswers or incorrect statements. Ignore incidental phrases such as
+today when unrelated to scheduling. Inputs and scripted controls use the
+original single topic. Annotations and rules share the same reviewer and seen
+data. This measures retrospective fit, not held-out generalization.
+
+| Variant | Input | Output | Total |
+|---|---:|---:|---:|
+| Focused | 32/32 | 23/40 | 55/72 |
+| Unknown | 32/32 | 27/40 | 59/72 |
+| Multiple topics | 32/32 | 24/40 | 56/72 |
+| Combined | 32/32 | 28/40 | 60/72 |
+
+Exact output topic sets improved from 19/40 to 34/40. Micro-F1 across output
+topic mentions improved from 0.638 to 0.961. The single-topic comparator can
+never exactly match the 19 multi-topic replies. Exact input sets fell from
+32/32 to 31/32. The combined model retained 55/63 known primary intents,
+losing case 4 and recovering case 35 relative to the focused baseline.
+
+## Clause replay
+
+Run `python3 -B modules/contextus/tests/score_clauses.py` to reproduce
+[intent_clauses.csv](intent_clauses.csv). The trace records evidence spans.
+[Manual annotations](output_acts.csv) list unique ask/give and topic pairs
+per reply, irrespective of factual accuracy. Repeated questions answered by
+the speaker are not fresh requests. Indirect requests count (31 and 39).
+Generic offers and placeholders alone do not count. A primary other can still
+contain informative clauses. Inputs and scripted controls reuse their labels.
+These are utterance-level sets, not annotated boundaries or ordered acts.
+
+The previous method is projected to pairs by applying its one act to each
+predicted topic, or no pairs for other. The unsplit control applies the new
+extraction rules to a whole text. The clause variant splits on sentence ends,
+line breaks, selected contrastive conjunctions and punctuation before questions.
+It reuses lexical topic and speech-act cues locally, skips nonanswer spans and
+unions pairs. If none are found it falls back to the previous known intent.
+Only a unique pair can replace a known primary. Rejection remains in force for
+the primary. No clause embeddings are recomputed.
+
+Across 40 model outputs the previous and unsplit methods both scored 23 exact
+sets and micro-F1 0.7704. Splitting scored 26 and 0.8758 (67 TP, 13 FP, 6 FN).
+Gains on 12, 23, 25, 32, 33 and losses on 5, 15 leave a net gain of three.
+Among the six previously rejected replies exact sets rose from 1 to 4. Among
+the remaining 34 both scored 22. Mixed acts were correctly detected on 25 and
+33, missed on 31 and 39 and falsely detected on 4, 5, 15 and 20. Primary
+accuracy remained 60/72. Eight separate scripted controls passed. This small
+retrospective evaluation uses a single annotator and only four mixed replies.
+
+## Live clause embeddings
+
+With the benchmark target and CONTEXTUS_EMBEDDING_CONFIG configured above,
+run from the repository root:
+
+```sh
+python3 -B modules/contextus/tests/score_embeddings.py prepare > /tmp/contextus-spans.jsonl
+build/modules/contextus/contextus-intent-benchmark embed < /tmp/contextus-spans.jsonl > /tmp/contextus-scores.jsonl
+python3 -B modules/contextus/tests/score_embeddings.py /tmp/contextus-scores.jsonl
+```
+
+Use [saved scores](clause_scores.jsonl) instead of the temporary score file to
+reproduce [the paired results](intent_embeddings.csv) without loading the model.
+Index 0 is the normalized whole utterance. Positive indices enumerate the
+previous splitter's nonempty spans, including list fragments. Machina ran
+EmbeddingGemma-2 Q8_0 with 768 dimensions on 80 utterances, 228 spans and
+16 original example strings. Each score is maximum cosine similarity to the
+two examples of a label. The LLM responses and annotations were frozen.
+
+All spans were embedded before applying the previous gates. Eleven spans
+matched nonanswer cues and 82 more lacked topic markers. The remaining 135
+were eligible for classification. Rules reproduces the prior lexical method.
+Whole and local compare ask versus give for each lexically detected topic
+using utterance and span scores respectively. Hybrid adds 0.05 to the local
+score for the rule-preferred act. Nearest selects one of eight labels from
+each eligible span. All retain the previous fallback and primary policy.
+The comparison tests cosine ranking, not a new production retrieval pipeline.
+
+| Method | Primary input | Primary output | Exact output sets | Output pair micro-F1 |
+|---|---:|---:|---:|---:|
+| Rules | 32/32 | 28/40 | 26/40 | 0.8758 |
+| Whole | 26/32 | 24/40 | 15/40 | 0.4054 |
+| Local | 26/32 | 28/40 | 17/40 | 0.6154 |
+| Hybrid | 32/32 | 28/40 | 25/40 | 0.8701 |
+| Nearest | 25/32 | 26/40 | 11/40 | 0.5481 |
+
+All methods matched eight separate controls. Local detected three of four
+mixed outputs but flagged 17 additional outputs. Hybrid introduced a false
+ask_code in case 21. The sample is too small for general claims about mixed acts.
+
+## Conditional clause embedding
+
+With the embedding configuration and benchmark binary above, run
+
+```sh
+python3 -B modules/contextus/tests/benchmark_conditional.py \
+  build/modules/contextus/contextus-intent-benchmark > /tmp/conditional.csv
+python3 -B modules/contextus/tests/report_conditional.py /tmp/conditional.csv
+```
+
+[Recorded timings](intent_conditional.csv) are one sequential pass per mode.
+Each embedding mode starts a new process and warms the model and 16 references
+before timing. Per-text wall time includes segmentation, gates, worker I/O,
+cosine ranking and aggregation. It excludes loading, warm-up, the prior
+utterance decision (replayed), generation and recall. Calls count requests to
+the adapter, not hardware executions. Index numbers start at one within each text.
+Compare timings as local observations, not service latency guarantees.
+
+Rules uses the previous linguistic decision. Full encodes every span before
+filtering. Eligible encodes only spans passing the same topic and nonanswer
+gates. Hybrid uses eligible calls with the previous 0.05 linguistic bonus.
+Conditional uses one embedding per eligible span with no act marker or with
+both declarative and question cues. Cosine similarity selects ask/give inside
+each detected topic for ambiguous spans. Other spans keep their linguistic act.
+The prior primary decision is preserved for ambiguous sets and rejected texts.
+The reporter separates exact primary matches from pair-level errors and mixed
+act detections. Main excludes eight scripted controls. All includes them.
+
+## Conditional disagreement resolution
+
+Run the same warmed worker on both policies, alternating order across trials.
+Set CONTEXTUS_EMBEDDING_CONFIG as above. From the repository root:
+
+```sh
+binary=build/modules/contextus/contextus-intent-benchmark
+python3 -B modules/contextus/tests/benchmark_conditional.py "$binary" conditional resolved > trial1.csv
+python3 -B modules/contextus/tests/benchmark_conditional.py "$binary" resolved conditional > trial2.csv
+python3 -B modules/contextus/tests/benchmark_conditional.py "$binary" conditional resolved > trial3.csv
+python3 -B modules/contextus/tests/report_resolution.py trial1.csv trial2.csv trial3.csv
+```
+
+The resolved mode uses the same ambiguous spans as conditional. Per topic, keep
+the linguistic act unless the competing cosine score is at least 0.70 and
+leads by at least 0.02. Cosine similarity is not a calibrated probability.
+The thresholds were chosen before this comparison on previously seen data.
+The reporter verifies identical calls, stable predictions and the previous
+conditional baseline. It counts quality once and pools times across trials.
+
+## Calibration replay
+
+Run `python3 -B modules/contextus/tests/calibrate_resolution.py` to regenerate
+[paired predictions](resolution/calibration.csv). Each threshold pair is stored
+as integer hundredths, cosine minimum first and margin second. The script
+replays saved clause scores and verifies the previous live resolved predictions.
+The grid uses 60 through 90 and 1 through 15 inclusive, step one. Minimize
+pair FP + FN after aggregation. Break ties by squared distance to (70,2),
+then lexicographic order. A group with no evidence retains the default.
+Independent group minimization is valid here because every disagreement
+proposes ask, and topic errors add independently.
+
+Each of 32 distinct input texts holds out all its rows together. Scripted
+controls never contribute to tuning. Modes with suffix _fit instead reuse
+all main labels and are descriptive only. On held-out rows all three policies
+matched linguistic-only pair predictions. Main intent accuracy was 60/72.
+Output pair counts were 67 TP, 13 FP, 6 FN versus 66/18/7 for fixed resolution.
+Mixed recall fell from 4/4 to 2/4. The fold containing outputs 31 and 39
+selected (70,7) globally instead of (78,2), losing both indirect requests.
+Only 20 disagreements occurred (16 code, 2 lead, 1 place, 1 time), none
+proposing give. Avoid inferring a stable advantage for finer-grained settings.
+No inference or timing was repeated.
+
+## Multi-objective calibration
+
+Run `python3 -B modules/contextus/tests/calibrate_multi.py` to reproduce
+[metrics](resolution/multi_metrics.csv) and [predictions](resolution/multi_objective.csv).
+Use full_fit=False for grouped validation. Full fits only describe training data.
+Each of the same 32 splits excludes one input with all associated replies.
+The eight scripted controls never enter fitting. Within each training split
+collapse grid settings with identical override decisions, retaining the nearest
+to the default. Search the joint product across groups because mixed acts can
+span topics. Require zero missed mixed replies in training, maximize pair
+micro-F1 on all training texts and break ties by fewer pair FP, fewer mixed FP,
+then distance to the fixed policy and numerical order.
+
+All three strategies reproduce the earlier single-objective predictions on
+all 80 rows. On 40 model replies, F1 is 0.8758 with 13 pair FP and mixed
+recall 2/4. The fixed policy scores 0.8408 with 18 pair FP and mixed recall
+4/4. Cases 31 and 39 share an input, leaving only two positive examples in
+that training fold. Training recall does not guarantee held-out recall.
+No new inference or latency measurement was performed.

@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "emotions": [
+    {
+      "id": "joy",
+      "pad": {
+        "direction": [
+          4,
+          3,
+          1
+        ]
+      },
+      "vigilance": {
+        "modulation": -0.1,
+        "contribution": -0.2
+      }
+    },
+    {
+      "id": "relief",
+      "pad": {
+        "direction": [
+          4,
+          -2,
+          1
+        ]
+      },
+      "dynamics": {
+        "decay_seconds": 10
+      },
+      "vigilance": {
+        "modulation": 0.2,
+        "contribution": -0.75
+      }
+    },
+    {
+      "id": "fear",
+      "pad": {
+        "direction": [
+          -3,
+          3,
+          -3
+        ]
+      },
+      "dynamics": {
+        "decay_seconds": 12
+      },
+      "vigilance": {
+        "modulation": 0.5,
+        "contribution": 0.9
+      },
+      "intensity_labels": [
+        {
+          "min": 0,
+          "label": "apprehension"
+        },
+        {
+          "min": 0.3,
+          "label": "fear"
+        },
+        {
+          "min": 0.7,
+          "label": "panic"
+        },
+        {
+          "min": 0.9,
+          "label": "terror"
+        }
+      ]
+    },
+    {
+      "id": "anger",
+      "pad": {
+        "direction": [
+          -3,
+          3,
+          3
+        ]
+      },
+      "dynamics": {
+        "decay_seconds": 9
+      },
+      "vigilance": {
+        "modulation": 0.15,
+        "contribution": 0.35
+      }
+    }
+  ]
+}

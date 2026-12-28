@@ -1,0 +1,325 @@
+id,phase,method,label,gold,primary,pairs,routed,before,proposed,residual
+D1.1,input,negative_proxy,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.2,output,negative_proxy,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.3,input,negative_proxy,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.4,output,negative_proxy,give_place,give_place,other,,0,other,,{}
+D2.1,input,negative_proxy,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.2,output,negative_proxy,give_lead,give_lead,other,,0,other,,{}
+D2.3,input,negative_proxy,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.4,output,negative_proxy,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D3.1,input,negative_proxy,other,,other,,0,other,,{}
+D3.2,output,negative_proxy,other,,ask_code,ask_code,0,ask_code,,{}
+D3.3,input,negative_proxy,other,,give_code,give_code,0,give_code,,{}
+D3.4,output,negative_proxy,other,,other,,0,other,,{}
+D4.1,input,negative_proxy,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.2,output,negative_proxy,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,input,negative_proxy,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.4,output,negative_proxy,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D5.1,input,negative_proxy,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.2,output,negative_proxy,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.3,input,negative_proxy,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.4,output,negative_proxy,give_time,give_time,give_time,give_time,0,give_time,,{}
+D6.1,input,negative_proxy,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.2,output,negative_proxy,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.3,input,negative_proxy,other,,other,,0,other,,{}
+D6.4,output,negative_proxy,other,,other,,0,other,,{}
+D7.1,input,negative_proxy,give_place,give_place,other,,0,other,,{}
+D7.2,output,negative_proxy,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.3,input,negative_proxy,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.4,output,negative_proxy,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D8.1,input,negative_proxy,other,,give_time,give_time,0,give_time,,{}
+D8.2,output,negative_proxy,other,,other,,0,other,,{}
+D8.3,input,negative_proxy,other,,other,,0,other,,{}
+D8.4,output,negative_proxy,other,,other,,0,other,,{}
+D9.1,input,negative_proxy,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.2,output,negative_proxy,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.3,input,negative_proxy,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.4,output,negative_proxy,other,,other,,0,other,,{}
+D10.1,input,negative_proxy,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.2,output,negative_proxy,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.3,input,negative_proxy,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.4,output,negative_proxy,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D11.1,input,negative_proxy,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.2,output,negative_proxy,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.3,input,negative_proxy,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.4,output,negative_proxy,give_place,give_place,give_place,give_place,0,give_place,,{}
+D12.1,input,negative_proxy,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.2,output,negative_proxy,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.3,input,negative_proxy,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.4,output,negative_proxy,give_code,give_code,give_code,give_code,0,give_code,,{}
+A1,input,negative_proxy,other,,other,,1,other,,{}
+A2,output,negative_proxy,other,,other,,0,other,,{}
+A3,input,negative_proxy,other,,other,,0,other,,{}
+A5,input,negative_proxy,other,,other,,1,other,,{}
+A7,input,negative_proxy,other,,other,,0,other,,{}
+A8,output,negative_proxy,other,,other,,0,other,,{}
+A9,input,negative_proxy,other,,other,,0,other,,{}
+A10,output,negative_proxy,other,,other,,0,other,,{}
+A11,input,negative_proxy,other,,ask_code,ask_code,1,other,ask_code,"{""ask_code"": 0.10515737533569336}"
+A12,output,negative_proxy,other,,other,,0,other,,{}
+A13,input,negative_proxy,other,,other,,0,other,,{}
+A16,output,negative_proxy,other,,other,,0,other,,{}
+A18,output,negative_proxy,other,,other,,0,other,,{}
+A19,input,negative_proxy,other,,other,,0,other,,{}
+A20,output,negative_proxy,other,,other,,0,other,,{}
+A22,output,negative_proxy,other,,other,,0,other,,{}
+A24,output,negative_proxy,other,,other,,0,other,,{}
+A26,output,negative_proxy,other,,other,,0,other,,{}
+A28,output,negative_proxy,other,,give_time,give_time,1,other,give_time,"{""give_time"": 0.05300670862197876}"
+A30,output,negative_proxy,other,,give_time,give_time,0,give_time,,{}
+A34,output,negative_proxy,other,,other,,0,other,,{}
+A35,input,negative_proxy,other,,other,,1,other,,{}
+A36,output,negative_proxy,other,,other,,0,other,,{}
+A38,output,negative_proxy,other,,other,,1,other,,{}
+A40,output,negative_proxy,other,,other,,0,other,,{}
+A51,input,negative_proxy,other,,other,,0,other,,{}
+A52,output,negative_proxy,other,,other,,1,other,,{}
+A54,output,negative_proxy,other,,other,,0,other,,{}
+A56,output,negative_proxy,other,,other,,0,other,,{}
+A60,output,negative_proxy,other,,other,,0,other,,{}
+A61,input,negative_proxy,other,,other,,0,other,,{}
+A62,output,negative_proxy,other,,other,,0,other,,{}
+A64,output,negative_proxy,other,,other,,1,other,,{}
+D1.1,input,early,ask_time,ask_time,give_time,give_time,0,give_time,,"{""ask_code"": 0.07245510816574097, ""ask_time"": 0.06779742240905762, ""give_code"": 0.10009890794754028, ""give_lead"": 0.06045520305633545, ""give_place"": 0.04801136255264282, ""give_time"": 0.06622272729873657}"
+D1.2,output,early,give_time,ask_place give_time,give_code,give_code,0,give_code,,"{""give_code"": 0.05899977684020996}"
+D1.3,input,early,give_place,give_place,other,,0,other,,{}
+D1.4,output,early,give_place,give_place,other,,0,other,,{}
+D2.1,input,early,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,"{""ask_code"": 0.12385380268096924, ""ask_lead"": 0.07511234283447266, ""give_code"": 0.0982288122177124}"
+D2.2,output,early,give_lead,give_lead,other,,0,other,,{}
+D2.3,input,early,ask_lead,ask_lead,other,,0,other,,"{""ask_code"": 0.054891347885131836, ""ask_time"": 0.05989360809326172, ""give_code"": 0.08798503875732422, ""give_place"": 0.04619932174682617, ""give_time"": 0.05709421634674072}"
+D2.4,output,early,give_lead,give_lead,give_lead,give_lead,0,give_lead,,"{""ask_code"": 0.07414829730987549, ""give_code"": 0.07018822431564331, ""give_lead"": 0.051508188247680664}"
+D3.1,input,early,other,,ask_code,ask_code,0,ask_code,,"{""ask_code"": 0.04929596185684204}"
+D3.2,output,early,other,,other,,0,other,,{}
+D3.3,input,early,other,,other,,0,other,,{}
+D3.4,output,early,other,,other,,0,other,,{}
+D4.1,input,early,ask_code,ask_code,ask_code,ask_code,0,ask_code,,"{""ask_code"": 0.09093606472015381, ""ask_lead"": 0.06636375188827515, ""give_code"": 0.10651129484176636, ""give_lead"": 0.08093392848968506}"
+D4.2,output,early,give_code,give_code,give_code,give_code,0,give_code,,"{""ask_code"": 0.09807980060577393, ""give_code"": 0.07446557283401489, ""give_lead"": 0.06272822618484497}"
+D4.3,input,early,give_code,give_code,give_code,give_code,0,give_code,,"{""ask_lead"": 0.05206817388534546, ""give_code"": 0.06034797430038452, ""give_lead"": 0.048721373081207275}"
+D4.4,output,early,ask_code,ask_code,ask_code,ask_code,0,ask_code,,"{""ask_code"": 0.09625446796417236, ""ask_lead"": 0.06356698274612427, ""give_code"": 0.08521372079849243, ""give_lead"": 0.05958324670791626}"
+D5.1,input,early,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,"{""ask_place"": 0.09805953502655029, ""ask_time"": 0.07523632049560547, ""give_code"": 0.05912888050079346, ""give_place"": 0.04801398515701294, ""give_time"": 0.05667239427566528}"
+D5.2,output,early,give_place,give_place,other,,0,other,,"{""give_code"": 0.046553730964660645}"
+D5.3,input,early,ask_time,ask_time,give_code,give_code,0,give_code,,"{""give_code"": 0.06563276052474976}"
+D5.4,output,early,give_time,give_time,other,,0,other,,{}
+D6.1,input,early,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,"{""ask_code"": 0.1275695562362671, ""ask_lead"": 0.06570607423782349, ""give_code"": 0.0980793833732605}"
+D6.2,output,early,give_lead,give_code give_lead,ask_code,ask_code,0,ask_code,,"{""ask_code"": 0.04992860555648804}"
+D6.3,input,early,other,,other,,0,other,,"{""ask_code"": 0.0647575855255127}"
+D6.4,output,early,other,,other,,0,other,,{}
+D7.1,input,early,give_place,give_place,ask_code,ask_code,0,ask_code,,"{""ask_code"": 0.06228727102279663, ""give_code"": 0.06342858076095581}"
+D7.2,output,early,ask_time,ask_time,other,,0,other,,{}
+D7.3,input,early,give_time,ask_lead give_time,other,,1,other,,"{""ask_code"": 0.05558556318283081, ""give_code"": 0.07542598247528076, ""give_place"": 0.04881143569946289}"
+D7.4,output,early,give_lead,give_lead,other,,0,other,,"{""ask_code"": 0.059439122676849365, ""ask_time"": 0.05905872583389282}"
+D8.1,input,early,other,,other,,0,other,,{}
+D8.2,output,early,other,,other,,0,other,,"{""ask_code"": 0.05114930868148804, ""ask_time"": 0.060275137424468994, ""give_code"": 0.05079615116119385, ""give_time"": 0.06384682655334473}"
+D8.3,input,early,other,,other,,0,other,,"{""give_code"": 0.047972917556762695}"
+D8.4,output,early,other,,other,,0,other,,{}
+D9.1,input,early,ask_place,ask_place,give_place,give_place,0,give_place,,"{""ask_time"": 0.06011730432510376, ""give_code"": 0.07449841499328613, ""give_place"": 0.06390422582626343}"
+D9.2,output,early,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,"{""ask_place"": 0.08183318376541138, ""ask_time"": 0.09075051546096802, ""give_place"": 0.06021726131439209, ""give_time"": 0.07508432865142822}"
+D9.3,input,early,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.4,output,early,other,,other,,0,other,,{}
+D10.1,input,early,give_lead,give_lead,give_lead,give_lead,0,give_lead,,"{""ask_code"": 0.11341428756713867, ""ask_lead"": 0.052141427993774414, ""give_code"": 0.04822742938995361, ""give_lead"": 0.08082491159439087}"
+D10.2,output,early,ask_code,ask_code,ask_code,ask_code,0,ask_code,,"{""ask_code"": 0.08319586515426636, ""ask_lead"": 0.0761561393737793, ""give_code"": 0.09314793348312378, ""give_lead"": 0.06997579336166382}"
+D10.3,input,early,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.4,output,early,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,"{""ask_code"": 0.1318996548652649, ""ask_lead"": 0.0730057954788208, ""give_code"": 0.15058839321136475, ""give_lead"": 0.06011110544204712}"
+D11.1,input,early,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,"{""ask_place"": 0.050610244274139404, ""ask_time"": 0.09254187345504761, ""give_time"": 0.04962283372879028}"
+D11.2,output,early,give_time,give_place give_time,give_code,give_code,0,give_code,,"{""give_code"": 0.05369699001312256}"
+D11.3,input,early,ask_place,ask_place,give_place,give_place,0,give_place,,"{""give_code"": 0.08870142698287964, ""give_place"": 0.06974577903747559, ""give_time"": 0.0460396409034729}"
+D11.4,output,early,give_place,give_place,give_place,give_place,0,give_place,,"{""ask_code"": 0.05431628227233887, ""give_code"": 0.08826160430908203}"
+D12.1,input,early,ask_code,ask_code,ask_code,ask_code,0,ask_code,,"{""ask_code"": 0.11253708600997925, ""ask_lead"": 0.06857717037200928, ""give_code"": 0.10760152339935303, ""give_lead"": 0.0882381796836853}"
+D12.2,output,early,ask_lead,ask_lead,give_lead,give_lead,0,give_lead,,"{""give_lead"": 0.05526465177536011}"
+D12.3,input,early,give_lead,give_lead,other,,0,other,,"{""ask_code"": 0.07771658897399902, ""ask_lead"": 0.05341458320617676, ""give_code"": 0.07394391298294067}"
+D12.4,output,early,give_code,give_code,give_code,give_code,0,give_code,,"{""ask_code"": 0.10718649625778198, ""ask_lead"": 0.07620656490325928, ""ask_place"": 0.04801458120346069, ""give_code"": 0.09934717416763306, ""give_lead"": 0.054181456565856934}"
+A1,input,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.0941738486289978}"
+A2,output,early,other,,other,,0,other,,{}
+A3,input,early,other,,other,,0,other,,"{""give_code"": 0.09072160720825195}"
+A5,input,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.0787234902381897}"
+A7,input,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.09968477487564087}"
+A8,output,early,other,,other,,0,other,,{}
+A9,input,early,other,,other,,0,other,,"{""give_code"": 0.08412545919418335}"
+A10,output,early,other,,other,,0,other,,{}
+A11,input,early,other,,ask_code,ask_code,1,other,ask_code,"{""ask_code"": 0.10515737533569336, ""ask_lead"": 0.097842276096344, ""give_code"": 0.16275537014007568, ""give_lead"": 0.10041487216949463}"
+A12,output,early,other,,other,,0,other,,"{""ask_code"": 0.09733879566192627, ""ask_lead"": 0.07306426763534546, ""give_code"": 0.1600063443183899, ""give_lead"": 0.09378683567047119}"
+A13,input,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.11860936880111694}"
+A16,output,early,other,,other,,0,other,,{}
+A18,output,early,other,,other,,0,other,,{}
+A19,input,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.08588975667953491}"
+A20,output,early,other,,other,,0,other,,"{""ask_code"": 0.10240185260772705, ""ask_lead"": 0.06900441646575928, ""give_code"": 0.09032672643661499, ""give_lead"": 0.06886124610900879}"
+A22,output,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.07108938694000244}"
+A24,output,early,other,,other,,0,other,,"{""give_code"": 0.06665313243865967}"
+A26,output,early,other,,other,,0,other,,{}
+A28,output,early,other,,give_time,give_time,1,other,give_time,"{""ask_code"": 0.05602693557739258, ""ask_time"": 0.05003482103347778, ""give_code"": 0.07984310388565063, ""give_lead"": 0.056463778018951416, ""give_time"": 0.05300670862197876}"
+A30,output,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.07127237319946289}"
+A34,output,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.12714701890945435}"
+A35,input,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.10335749387741089}"
+A36,output,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.1311255693435669}"
+A38,output,early,other,,other,,0,other,,{}
+A40,output,early,other,,other,,0,other,,{}
+A51,input,early,other,,other,,0,other,,"{""give_code"": 0.08270543813705444}"
+A52,output,early,other,,other,,0,other,,"{""give_code"": 0.10156893730163574, ""give_lead"": 0.053544580936431885}"
+A54,output,early,other,,other,,0,other,,{}
+A56,output,early,other,,other,,0,other,,{}
+A60,output,early,other,,other,,0,other,,"{""give_code"": 0.09444451332092285, ""give_lead"": 0.05412548780441284}"
+A61,input,early,other,,give_code,give_code,0,give_code,,"{""give_code"": 0.08627486228942871}"
+A62,output,early,other,,other,,0,other,,{}
+A64,output,early,other,,other,,0,other,,{}
+D1.1,input,hard,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.2,output,hard,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.3,input,hard,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.4,output,hard,give_place,give_place,other,,0,other,,{}
+D2.1,input,hard,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.2,output,hard,give_lead,give_lead,other,,0,other,,{}
+D2.3,input,hard,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.4,output,hard,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D3.1,input,hard,other,,other,,0,other,,{}
+D3.2,output,hard,other,,ask_code,ask_code,0,ask_code,,{}
+D3.3,input,hard,other,,give_code,give_code,0,give_code,,{}
+D3.4,output,hard,other,,other,,0,other,,{}
+D4.1,input,hard,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.2,output,hard,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,input,hard,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.4,output,hard,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D5.1,input,hard,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.2,output,hard,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.3,input,hard,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.4,output,hard,give_time,give_time,give_time,give_time,0,give_time,,{}
+D6.1,input,hard,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.2,output,hard,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.3,input,hard,other,,other,,0,other,,{}
+D6.4,output,hard,other,,other,,0,other,,{}
+D7.1,input,hard,give_place,give_place,other,,0,other,,{}
+D7.2,output,hard,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.3,input,hard,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.4,output,hard,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D8.1,input,hard,other,,give_time,give_time,0,give_time,,{}
+D8.2,output,hard,other,,other,,0,other,,{}
+D8.3,input,hard,other,,other,,0,other,,{}
+D8.4,output,hard,other,,other,,0,other,,{}
+D9.1,input,hard,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.2,output,hard,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.3,input,hard,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.4,output,hard,other,,other,,0,other,,{}
+D10.1,input,hard,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.2,output,hard,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.3,input,hard,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.4,output,hard,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D11.1,input,hard,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.2,output,hard,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.3,input,hard,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.4,output,hard,give_place,give_place,give_place,give_place,0,give_place,,{}
+D12.1,input,hard,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.2,output,hard,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.3,input,hard,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.4,output,hard,give_code,give_code,give_code,give_code,0,give_code,,{}
+A1,input,hard,other,,other,,1,other,,{}
+A2,output,hard,other,,other,,0,other,,{}
+A3,input,hard,other,,other,,0,other,,{}
+A5,input,hard,other,,other,,1,other,,{}
+A7,input,hard,other,,other,,0,other,,{}
+A8,output,hard,other,,other,,0,other,,{}
+A9,input,hard,other,,other,,0,other,,{}
+A10,output,hard,other,,other,,0,other,,{}
+A11,input,hard,other,,other,,1,other,ask_code,"{""ask_code"": 0}"
+A12,output,hard,other,,other,,0,other,,{}
+A13,input,hard,other,,other,,0,other,,{}
+A16,output,hard,other,,other,,0,other,,{}
+A18,output,hard,other,,other,,0,other,,{}
+A19,input,hard,other,,other,,0,other,,{}
+A20,output,hard,other,,other,,0,other,,{}
+A22,output,hard,other,,other,,0,other,,{}
+A24,output,hard,other,,other,,0,other,,{}
+A26,output,hard,other,,other,,0,other,,{}
+A28,output,hard,other,,other,,1,other,give_time,"{""give_time"": 0}"
+A30,output,hard,other,,give_time,give_time,0,give_time,,{}
+A34,output,hard,other,,other,,0,other,,{}
+A35,input,hard,other,,other,,1,other,,{}
+A36,output,hard,other,,other,,0,other,,{}
+A38,output,hard,other,,other,,1,other,,{}
+A40,output,hard,other,,other,,0,other,,{}
+A51,input,hard,other,,other,,0,other,,{}
+A52,output,hard,other,,other,,1,other,,{}
+A54,output,hard,other,,other,,0,other,,{}
+A56,output,hard,other,,other,,0,other,,{}
+A60,output,hard,other,,other,,0,other,,{}
+A61,input,hard,other,,other,,0,other,,{}
+A62,output,hard,other,,other,,0,other,,{}
+A64,output,hard,other,,other,,1,other,,{}
+D1.1,input,per_topic,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.2,output,per_topic,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.3,input,per_topic,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.4,output,per_topic,give_place,give_place,other,,0,other,,{}
+D2.1,input,per_topic,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.2,output,per_topic,give_lead,give_lead,other,,0,other,,{}
+D2.3,input,per_topic,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.4,output,per_topic,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D3.1,input,per_topic,other,,other,,0,other,,{}
+D3.2,output,per_topic,other,,ask_code,ask_code,0,ask_code,,{}
+D3.3,input,per_topic,other,,give_code,give_code,0,give_code,,{}
+D3.4,output,per_topic,other,,other,,0,other,,{}
+D4.1,input,per_topic,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.2,output,per_topic,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,input,per_topic,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.4,output,per_topic,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D5.1,input,per_topic,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.2,output,per_topic,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.3,input,per_topic,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.4,output,per_topic,give_time,give_time,give_time,give_time,0,give_time,,{}
+D6.1,input,per_topic,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.2,output,per_topic,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.3,input,per_topic,other,,other,,0,other,,{}
+D6.4,output,per_topic,other,,other,,0,other,,{}
+D7.1,input,per_topic,give_place,give_place,other,,0,other,,{}
+D7.2,output,per_topic,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.3,input,per_topic,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.4,output,per_topic,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D8.1,input,per_topic,other,,give_time,give_time,0,give_time,,{}
+D8.2,output,per_topic,other,,other,,0,other,,{}
+D8.3,input,per_topic,other,,other,,0,other,,{}
+D8.4,output,per_topic,other,,other,,0,other,,{}
+D9.1,input,per_topic,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.2,output,per_topic,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.3,input,per_topic,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.4,output,per_topic,other,,other,,0,other,,{}
+D10.1,input,per_topic,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.2,output,per_topic,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.3,input,per_topic,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.4,output,per_topic,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D11.1,input,per_topic,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.2,output,per_topic,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.3,input,per_topic,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.4,output,per_topic,give_place,give_place,give_place,give_place,0,give_place,,{}
+D12.1,input,per_topic,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.2,output,per_topic,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.3,input,per_topic,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.4,output,per_topic,give_code,give_code,give_code,give_code,0,give_code,,{}
+A1,input,per_topic,other,,other,,1,other,,{}
+A2,output,per_topic,other,,other,,0,other,,{}
+A3,input,per_topic,other,,other,,0,other,,{}
+A5,input,per_topic,other,,other,,1,other,,{}
+A7,input,per_topic,other,,other,,0,other,,{}
+A8,output,per_topic,other,,other,,0,other,,{}
+A9,input,per_topic,other,,other,,0,other,,{}
+A10,output,per_topic,other,,other,,0,other,,{}
+A11,input,per_topic,other,,ask_code,ask_code,1,other,ask_code,"{""ask_code"": 0.10515737533569336}"
+A12,output,per_topic,other,,other,,0,other,,{}
+A13,input,per_topic,other,,other,,0,other,,{}
+A16,output,per_topic,other,,other,,0,other,,{}
+A18,output,per_topic,other,,other,,0,other,,{}
+A19,input,per_topic,other,,other,,0,other,,{}
+A20,output,per_topic,other,,other,,0,other,,{}
+A22,output,per_topic,other,,other,,0,other,,{}
+A24,output,per_topic,other,,other,,0,other,,{}
+A26,output,per_topic,other,,other,,0,other,,{}
+A28,output,per_topic,other,,give_time,give_time,1,other,give_time,"{""give_time"": 0.05300670862197876}"
+A30,output,per_topic,other,,give_time,give_time,0,give_time,,{}
+A34,output,per_topic,other,,other,,0,other,,{}
+A35,input,per_topic,other,,other,,1,other,,{}
+A36,output,per_topic,other,,other,,0,other,,{}
+A38,output,per_topic,other,,other,,1,other,,{}
+A40,output,per_topic,other,,other,,0,other,,{}
+A51,input,per_topic,other,,other,,0,other,,{}
+A52,output,per_topic,other,,other,,1,other,,{}
+A54,output,per_topic,other,,other,,0,other,,{}
+A56,output,per_topic,other,,other,,0,other,,{}
+A60,output,per_topic,other,,other,,0,other,,{}
+A61,input,per_topic,other,,other,,0,other,,{}
+A62,output,per_topic,other,,other,,0,other,,{}
+A64,output,per_topic,other,,other,,1,other,,{}

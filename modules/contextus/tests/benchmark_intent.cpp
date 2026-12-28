@@ -2,6 +2,8 @@
 #include "machina/machina.hpp"
 #include "memoria/runtime/machina_embedding_adapter.hpp"
 #include <cstdlib>
+#include <cmath>
+#include <numeric>
 
 int main(int argc, char** argv) try {
     const std::string mode = argc >= 2 ? argv[1] : "live";
@@ -10,8 +12,8 @@ int main(int argc, char** argv) try {
     const bool live = mode == "live" || reverse;
     const bool input_only = mode == "input" || mode == "combo-input";
     const bool output_only = mode == "output" || mode == "combo-output";
-    require(argc == 1 || (argc == 2 && reverse) || (argc == 3 && (mode == "baseline" || mode == "contrast" ||
-            input_only || output_only)), "usage: benchmark [reverse | guided | (baseline|contrast|input|output|combo-input|combo-output) dataset]");
+    require(argc == 1 || (argc == 2 && (reverse || mode == "embed")) || (argc == 3 && (mode == "baseline" || mode == "contrast" ||
+            input_only || output_only)), "usage: benchmark [embed | reverse | guided | (baseline|contrast|input|output|combo-input|combo-output) dataset]");
     const char* embedding = std::getenv("CONTEXTUS_EMBEDDING_CONFIG");
     const char* llm = std::getenv("CONTEXTUS_LLM_MODEL");
     if (!embedding || (live && !llm)) {
@@ -39,6 +41,33 @@ int main(int argc, char** argv) try {
         {"ask_lead", {"Siapa ketua proyek Melati?", "Siapa penanggung jawab Cemara?"}},
         {"give_lead", {"Ketua proyek Melati adalah Nina.", "Cemara dipimpin oleh Bima."}}
     };
+    if (mode == "embed") {
+        auto encode = [&](const std::string& text) {
+            auto v = embedder->embed(text);
+            require(v.size() == vector.size(), "inconsistent embedding dimension");
+            const double norm = std::sqrt(std::inner_product(v.begin(), v.end(), v.begin(), 0.0));
+            require(std::isfinite(norm) && norm > 0, "invalid vector");
+            for (auto& x : v) x /= norm;
+            return v;
+        };
+        std::map<std::string, std::vector<std::vector<float>>> references;
+        for (const auto& [label, texts] : examples)
+            for (const auto& text : texts) references[label].push_back(encode(text));
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            auto row = memoria::Json::parse(line);
+            auto v = encode(row.at("text").get<std::string>());
+            for (const auto& [label, vectors] : references) {
+                double best = -1;
+                for (const auto& ref : vectors)
+                    best = std::max(best, std::inner_product(v.begin(), v.end(), ref.begin(), 0.0));
+                row["scores"][label] = best;
+            }
+            row["dimension"] = v.size();
+            std::cout << row.dump() << std::endl;
+        }
+        return 0;
+    }
     if (mode == "contrast" || mode.rfind("combo-", 0) == 0) {
         examples = {
             {"ask_code", {"Apa kode proyek Melati?", "ID proyek Cemara itu apa?"}},

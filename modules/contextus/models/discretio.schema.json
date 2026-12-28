@@ -1,0 +1,99 @@
+{
+  "version": 2,
+  "sectors": {
+    "intent": {
+      "residency": "on_demand",
+      "searchable": true
+    },
+    "contrast": {
+      "residency": "on_demand",
+      "searchable": true
+    }
+  },
+  "templates": {
+    "chat.intent": {
+      "memory_system": {
+        "sector_id": "intent",
+        "id_prefix": "IA-",
+        "searchable": true,
+        "embed_fields": [
+          "llm_content.text"
+        ],
+        "search_index_fields": [
+          "metadata.intent_key"
+        ]
+      },
+      "fields": {
+        "metadata": {
+          "intent_key": {
+            "type": "string",
+            "required": true
+          },
+          "intent_pack": {
+            "type": "string",
+            "required": true
+          },
+          "intent_threshold": {
+            "type": "float",
+            "required": true
+          },
+          "intent_metadata": {
+            "type": "string",
+            "required": true
+          }
+        },
+        "llm_content": {
+          "text": {
+            "type": "string",
+            "required": true
+          }
+        }
+      },
+      "render": {
+        "compact": "{llm_content.text}"
+      }
+    },
+    "chat.negative": {
+      "memory_system": {
+        "sector_id": "contrast",
+        "id_prefix": "IN-",
+        "searchable": true,
+        "embed_fields": [
+          "llm_content.text"
+        ],
+        "search_index_fields": [
+          "metadata.intent_key"
+        ]
+      },
+      "fields": {
+        "metadata": {
+          "intent_key": {
+            "type": "string",
+            "required": true
+          },
+          "intent_pack": {
+            "type": "string",
+            "required": true
+          },
+          "intent_threshold": {
+            "type": "float",
+            "required": true
+          },
+          "intent_metadata": {
+            "type": "string",
+            "required": true
+          }
+        },
+        "llm_content": {
+          "text": {
+            "type": "string",
+            "required": true
+          }
+        }
+      },
+      "render": {
+        "compact": "{llm_content.text}"
+      }
+    }
+  }
+}

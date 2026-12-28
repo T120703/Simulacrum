@@ -1,0 +1,12 @@
+{
+  "storage_dir": "data/lam/agent-m1",
+  "runtime": "config/agent-m1/runtime.cognitive_exp.json",
+  "profile": "config/persona/profiles/lam.json",
+  "thinking_ttl_hours": 24,
+  "stimuli": {
+    "chat.chitchat": {
+      "id": "amusement",
+      "strength": 0.1
+    }
+  }
+}

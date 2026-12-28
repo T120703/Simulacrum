@@ -71,6 +71,13 @@ int main() try {
                 "independent switches");
     }
     profile.intent_enabled = profile.memoria_enabled = false;
+    profile.pipeline = {IntentStrategy::Discretio, "unused", "unused"};
+    profile.intent_enabled = true;
+    bool rejected = false;
+    try { Runtime invalid(profile, config); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    require(rejected, "missing Discretio embedder accepted");
+    profile.intent_enabled = false;
     profile.memoria_storage_dir.clear();
     Runtime disabled(profile, {});
     auto turn = disabled.run_turn(context, 3, "hello friend", generate);

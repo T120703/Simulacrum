@@ -1,0 +1,244 @@
+id,phase,method,label,gold,primary,pairs,routed,before,proposed,residual
+D1.1,input,domain,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.1,input,context,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.1,input,negative,ask_time,ask_time,give_time,give_time,0,give_time,,{}
+D1.2,output,domain,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.2,output,context,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.2,output,negative,give_time,ask_place give_time,ask_place,ask_place,0,ask_place,,{}
+D1.3,input,domain,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.3,input,context,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.3,input,negative,give_place,give_place,give_place,give_place,0,give_place,,{}
+D1.4,output,domain,give_place,give_place,other,,0,other,,{}
+D1.4,output,context,give_place,give_place,other,,1,other,,{}
+D1.4,output,negative,give_place,give_place,other,,0,other,,{}
+D2.1,input,domain,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.1,input,context,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.1,input,negative,give_code,ask_lead give_code,ask_code,ask_code ask_lead,0,ask_code,,{}
+D2.2,output,domain,give_lead,give_lead,other,,0,other,,{}
+D2.2,output,context,give_lead,give_lead,other,,0,other,,{}
+D2.2,output,negative,give_lead,give_lead,other,,0,other,,{}
+D2.3,input,domain,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.3,input,context,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.3,input,negative,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D2.4,output,domain,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D2.4,output,context,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D2.4,output,negative,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D3.1,input,domain,other,,other,,0,other,,{}
+D3.1,input,context,other,,other,,0,other,,{}
+D3.1,input,negative,other,,other,,0,other,,{}
+D3.2,output,domain,other,,ask_code,ask_code,0,ask_code,,{}
+D3.2,output,context,other,,ask_code,ask_code,0,ask_code,,{}
+D3.2,output,negative,other,,ask_code,ask_code,0,ask_code,,{}
+D3.3,input,domain,other,,give_code,give_code,0,give_code,,{}
+D3.3,input,context,other,,give_code,give_code,0,give_code,,{}
+D3.3,input,negative,other,,give_code,give_code,0,give_code,,{}
+D3.4,output,domain,other,,other,,0,other,,{}
+D3.4,output,context,other,,other,,1,other,,{}
+D3.4,output,negative,other,,other,,0,other,,{}
+D4.1,input,domain,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.1,input,context,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.1,input,negative,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.2,output,domain,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.2,output,context,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.2,output,negative,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,input,domain,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,input,context,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.3,input,negative,give_code,give_code,give_code,give_code,0,give_code,,{}
+D4.4,output,domain,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.4,output,context,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D4.4,output,negative,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D5.1,input,domain,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.1,input,context,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.1,input,negative,give_time,ask_place give_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D5.2,output,domain,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.2,output,context,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.2,output,negative,give_place,give_place,give_place,give_place,0,give_place,,{}
+D5.3,input,domain,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.3,input,context,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.3,input,negative,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D5.4,output,domain,give_time,give_time,give_time,give_time,0,give_time,,{}
+D5.4,output,context,give_time,give_time,give_time,give_time,0,give_time,,{}
+D5.4,output,negative,give_time,give_time,give_time,give_time,0,give_time,,{}
+D6.1,input,domain,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.1,input,context,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.1,input,negative,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0,ask_code,,{}
+D6.2,output,domain,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.2,output,context,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.2,output,negative,give_lead,give_code give_lead,ask_lead,ask_lead give_code,0,ask_lead,,{}
+D6.3,input,domain,other,,other,,0,other,,{}
+D6.3,input,context,other,,other,,0,other,,{}
+D6.3,input,negative,other,,other,,0,other,,{}
+D6.4,output,domain,other,,other,,0,other,,{}
+D6.4,output,context,other,,other,,0,other,,{}
+D6.4,output,negative,other,,other,,0,other,,{}
+D7.1,input,domain,give_place,give_place,other,,0,other,,{}
+D7.1,input,context,give_place,give_place,other,,0,other,,{}
+D7.1,input,negative,give_place,give_place,other,,0,other,,{}
+D7.2,output,domain,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.2,output,context,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.2,output,negative,ask_time,ask_time,ask_time,ask_time,0,ask_time,,{}
+D7.3,input,domain,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.3,input,context,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.3,input,negative,give_time,ask_lead give_time,give_time,give_time,0,give_time,,{}
+D7.4,output,domain,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D7.4,output,context,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D7.4,output,negative,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D8.1,input,domain,other,,give_time,give_time,0,give_time,,{}
+D8.1,input,context,other,,give_time,give_time,0,give_time,,{}
+D8.1,input,negative,other,,give_time,give_time,0,give_time,,{}
+D8.2,output,domain,other,,other,,0,other,,{}
+D8.2,output,context,other,,other,,1,other,,{}
+D8.2,output,negative,other,,other,,0,other,,{}
+D8.3,input,domain,other,,other,,0,other,,{}
+D8.3,input,context,other,,other,,1,other,,{}
+D8.3,input,negative,other,,other,,0,other,,{}
+D8.4,output,domain,other,,other,,0,other,,{}
+D8.4,output,context,other,,other,,0,other,,{}
+D8.4,output,negative,other,,other,,0,other,,{}
+D9.1,input,domain,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.1,input,context,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.1,input,negative,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D9.2,output,domain,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.2,output,context,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.2,output,negative,give_place,ask_time give_place,ask_time,ask_time,0,ask_time,,{}
+D9.3,input,domain,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.3,input,context,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.3,input,negative,give_time,give_time,give_time,give_time,0,give_time,,{}
+D9.4,output,domain,other,,other,,0,other,,{}
+D9.4,output,context,other,,other,,1,other,,{}
+D9.4,output,negative,other,,other,,0,other,,{}
+D10.1,input,domain,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.1,input,context,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.1,input,negative,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D10.2,output,domain,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.2,output,context,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.2,output,negative,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D10.3,input,domain,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.3,input,context,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.3,input,negative,give_code,give_code,give_code,give_code,0,give_code,,{}
+D10.4,output,domain,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D10.4,output,context,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D10.4,output,negative,give_code,give_code give_lead,give_code,give_code give_lead,0,give_code,,{}
+D11.1,input,domain,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.1,input,context,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.1,input,negative,ask_time,ask_place ask_time,ask_place,ask_place ask_time,0,ask_place,,{}
+D11.2,output,domain,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.2,output,context,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.2,output,negative,give_time,give_place give_time,give_time,give_place give_time,0,give_time,,{}
+D11.3,input,domain,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.3,input,context,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.3,input,negative,ask_place,ask_place,ask_place,ask_place,0,ask_place,,{}
+D11.4,output,domain,give_place,give_place,give_place,give_place,0,give_place,,{}
+D11.4,output,context,give_place,give_place,give_place,give_place,0,give_place,,{}
+D11.4,output,negative,give_place,give_place,give_place,give_place,0,give_place,,{}
+D12.1,input,domain,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.1,input,context,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.1,input,negative,ask_code,ask_code,ask_code,ask_code,0,ask_code,,{}
+D12.2,output,domain,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.2,output,context,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.2,output,negative,ask_lead,ask_lead,ask_lead,ask_lead,0,ask_lead,,{}
+D12.3,input,domain,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.3,input,context,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.3,input,negative,give_lead,give_lead,give_lead,give_lead,0,give_lead,,{}
+D12.4,output,domain,give_code,give_code,give_code,give_code,0,give_code,,{}
+D12.4,output,context,give_code,give_code,give_code,give_code,0,give_code,,{}
+D12.4,output,negative,give_code,give_code,give_code,give_code,0,give_code,,{}
+A1,input,domain,other,,other,,0,other,,{}
+A1,input,context,other,,other,,0,other,,{}
+A1,input,negative,other,,other,,1,other,,{}
+A2,output,domain,other,,other,,0,other,,{}
+A2,output,context,other,,other,,0,other,,{}
+A2,output,negative,other,,other,,0,other,,{}
+A3,input,domain,other,,other,,0,other,,{}
+A3,input,context,other,,other,,0,other,,{}
+A3,input,negative,other,,other,,0,other,,{}
+A5,input,domain,other,,other,,0,other,,{}
+A5,input,context,other,,other,,0,other,,{}
+A5,input,negative,other,,other,,1,other,,{}
+A7,input,domain,other,,other,,0,other,,{}
+A7,input,context,other,,other,,0,other,,{}
+A7,input,negative,other,,other,,0,other,,{}
+A8,output,domain,other,,other,,0,other,,{}
+A8,output,context,other,,other,,0,other,,{}
+A8,output,negative,other,,other,,0,other,,{}
+A9,input,domain,other,,other,,0,other,,{}
+A9,input,context,other,,other,,0,other,,{}
+A9,input,negative,other,,other,,0,other,,{}
+A10,output,domain,other,,other,,0,other,,{}
+A10,output,context,other,,other,,0,other,,{}
+A10,output,negative,other,,other,,0,other,,{}
+A11,input,domain,other,,other,,0,other,,{}
+A11,input,context,other,,other,,0,other,,{}
+A11,input,negative,other,,ask_code,ask_code,1,other,ask_code,"{""ask_code"": 0.10515737533569336}"
+A12,output,domain,other,,other,,0,other,,{}
+A12,output,context,other,,other,,0,other,,{}
+A12,output,negative,other,,other,,0,other,,{}
+A13,input,domain,other,,other,,0,other,,{}
+A13,input,context,other,,other,,0,other,,{}
+A13,input,negative,other,,other,,0,other,,{}
+A16,output,domain,other,,other,,0,other,,{}
+A16,output,context,other,,other,,0,other,,{}
+A16,output,negative,other,,other,,0,other,,{}
+A18,output,domain,other,,other,,0,other,,{}
+A18,output,context,other,,other,,0,other,,{}
+A18,output,negative,other,,other,,0,other,,{}
+A19,input,domain,other,,other,,0,other,,{}
+A19,input,context,other,,other,,0,other,,{}
+A19,input,negative,other,,other,,0,other,,{}
+A20,output,domain,other,,other,,0,other,,{}
+A20,output,context,other,,other,,0,other,,{}
+A20,output,negative,other,,other,,0,other,,{}
+A22,output,domain,other,,other,,0,other,,{}
+A22,output,context,other,,other,,0,other,,{}
+A22,output,negative,other,,other,,0,other,,{}
+A24,output,domain,other,,other,,0,other,,{}
+A24,output,context,other,,other,,0,other,,{}
+A24,output,negative,other,,other,,0,other,,{}
+A26,output,domain,other,,other,,0,other,,{}
+A26,output,context,other,,other,,0,other,,{}
+A26,output,negative,other,,other,,0,other,,{}
+A28,output,domain,other,,other,,0,other,,{}
+A28,output,context,other,,other,,0,other,,{}
+A28,output,negative,other,,give_time,give_time,1,other,give_time,"{""give_time"": 0.05300670862197876}"
+A30,output,domain,other,,give_time,give_time,0,give_time,,{}
+A30,output,context,other,,give_time,give_time,0,give_time,,{}
+A30,output,negative,other,,give_time,give_time,0,give_time,,{}
+A34,output,domain,other,,other,,0,other,,{}
+A34,output,context,other,,other,,0,other,,{}
+A34,output,negative,other,,other,,0,other,,{}
+A35,input,domain,other,,other,,0,other,,{}
+A35,input,context,other,,other,,0,other,,{}
+A35,input,negative,other,,other,,1,other,,{}
+A36,output,domain,other,,other,,0,other,,{}
+A36,output,context,other,,other,,0,other,,{}
+A36,output,negative,other,,other,,0,other,,{}
+A38,output,domain,other,,other,,0,other,,{}
+A38,output,context,other,,other,,0,other,,{}
+A38,output,negative,other,,other,,1,other,,{}
+A40,output,domain,other,,other,,0,other,,{}
+A40,output,context,other,,other,,0,other,,{}
+A40,output,negative,other,,other,,0,other,,{}
+A51,input,domain,other,,other,,0,other,,{}
+A51,input,context,other,,other,,0,other,,{}
+A51,input,negative,other,,other,,0,other,,{}
+A52,output,domain,other,,other,,0,other,,{}
+A52,output,context,other,,other,,0,other,,{}
+A52,output,negative,other,,other,,1,other,,{}
+A54,output,domain,other,,other,,0,other,,{}
+A54,output,context,other,,other,,0,other,,{}
+A54,output,negative,other,,other,,0,other,,{}
+A56,output,domain,other,,other,,0,other,,{}
+A56,output,context,other,,other,,0,other,,{}
+A56,output,negative,other,,other,,0,other,,{}
+A60,output,domain,other,,other,,0,other,,{}
+A60,output,context,other,,other,,0,other,,{}
+A60,output,negative,other,,other,,0,other,,{}
+A61,input,domain,other,,other,,0,other,,{}
+A61,input,context,other,,other,,0,other,,{}
+A61,input,negative,other,,other,,0,other,,{}
+A62,output,domain,other,,other,,0,other,,{}
+A62,output,context,other,,other,,0,other,,{}
+A62,output,negative,other,,other,,0,other,,{}
+A64,output,domain,other,,other,,0,other,,{}
+A64,output,context,other,,other,,0,other,,{}
+A64,output,negative,other,,other,,1,other,,{}

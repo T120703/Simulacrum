@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "packs": [
+    {
+      "schema_version": 1,
+      "pack_id": "check",
+      "triggers": {
+        "derived": [
+          {
+            "key": "evidence",
+            "when": {
+              "conditions": [
+                {
+                  "key": "code",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "time",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "place",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "lead",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "ask",
+                  "op": "exists",
+                  "source": "state"
+                }
+              ],
+              "match": "any"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "route",
+      "triggers": {
+        "derived": [
+          {
+            "key": "uncertain",
+            "when": {
+              "conditions": [
+                {
+                  "key": "primary",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "other"
+                },
+                {
+                  "key": "block",
+                  "op": "not_exists",
+                  "source": "state"
+                },
+                {
+                  "key": "evidence",
+                  "op": "active",
+                  "source": "intent"
+                },
+                {
+                  "key": "best",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.68
+                },
+                {
+                  "key": "gap",
+                  "op": "ge",
+                  "source": "state",
+                  "value": 0.01
+                },
+                {
+                  "key": "gap",
+                  "op": "lt",
+                  "source": "state",
+                  "value": 0.03
+                }
+              ],
+              "match": "all"
+            }
+          },
+          {
+            "key": "resolved",
+            "when": {
+              "conditions": [
+                {
+                  "key": "primary",
+                  "op": "ne",
+                  "source": "state",
+                  "value": "other"
+                }
+              ],
+              "match": "all"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "reject",
+      "triggers": {
+        "derived": [
+          {
+            "key": "unknown",
+            "when": {
+              "conditions": [
+                {
+                  "key": "primary",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "other"
+                },
+                {
+                  "key": "uncertain",
+                  "op": "not_active",
+                  "source": "intent"
+                }
+              ],
+              "match": "all"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "gates": [
+    {
+      "schema_version": 1,
+      "depth": 0,
+      "lane": "check",
+      "mode": "trigger_only",
+      "packs": [
+        "check"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "depth": 1,
+      "lane": "route",
+      "mode": "trigger_only",
+      "packs": [
+        "route"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "depth": 2,
+      "lane": "reject",
+      "mode": "trigger_only",
+      "packs": [
+        "reject"
+      ]
+    }
+  ]
+}

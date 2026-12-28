@@ -1,0 +1,406 @@
+id,previous,phase,method,label,gold,primary,pairs
+D1.1,,input,implicit_open_set,ask_time,ask_time,give_time,give_time
+D1.1,,input,selective_both,ask_time,ask_time,give_time,give_time
+D1.1,,input,previous_turn,ask_time,ask_time,give_time,give_time
+D1.1,,input,topic_inheritance,ask_time,ask_time,give_time,give_time
+D1.1,,input,dialogue_state,ask_time,ask_time,give_time,give_time
+D1.2,D1.1,output,implicit_open_set,give_time,ask_place give_time,ask_place,ask_place
+D1.2,D1.1,output,selective_both,give_time,ask_place give_time,ask_place,ask_place
+D1.2,D1.1,output,previous_turn,give_time,ask_place give_time,ask_place,ask_place
+D1.2,D1.1,output,topic_inheritance,give_time,ask_place give_time,ask_place,ask_place
+D1.2,D1.1,output,dialogue_state,give_time,ask_place give_time,ask_place,ask_place
+D1.3,D1.2,input,implicit_open_set,give_place,give_place,other,
+D1.3,D1.2,input,selective_both,give_place,give_place,other,
+D1.3,D1.2,input,previous_turn,give_place,give_place,ask_place,ask_place
+D1.3,D1.2,input,topic_inheritance,give_place,give_place,give_place,give_place
+D1.3,D1.2,input,dialogue_state,give_place,give_place,give_place,give_place
+D1.4,D1.3,output,implicit_open_set,give_place,give_place,other,
+D1.4,D1.3,output,selective_both,give_place,give_place,other,
+D1.4,D1.3,output,previous_turn,give_place,give_place,other,
+D1.4,D1.3,output,topic_inheritance,give_place,give_place,other,
+D1.4,D1.3,output,dialogue_state,give_place,give_place,other,
+D2.1,,input,implicit_open_set,give_code,ask_lead give_code,ask_lead,ask_code ask_lead
+D2.1,,input,selective_both,give_code,ask_lead give_code,ask_lead,ask_code ask_lead
+D2.1,,input,previous_turn,give_code,ask_lead give_code,ask_lead,ask_code ask_lead
+D2.1,,input,topic_inheritance,give_code,ask_lead give_code,ask_lead,ask_code ask_lead
+D2.1,,input,dialogue_state,give_code,ask_lead give_code,ask_lead,ask_code ask_lead
+D2.2,D2.1,output,implicit_open_set,give_lead,give_lead,give_lead,give_lead
+D2.2,D2.1,output,selective_both,give_lead,give_lead,give_lead,give_lead
+D2.2,D2.1,output,previous_turn,give_lead,give_lead,give_code,give_code
+D2.2,D2.1,output,topic_inheritance,give_lead,give_lead,give_lead,give_lead
+D2.2,D2.1,output,dialogue_state,give_lead,give_lead,give_lead,give_lead
+D2.3,D2.2,input,implicit_open_set,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,D2.2,input,selective_both,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,D2.2,input,previous_turn,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,D2.2,input,topic_inheritance,ask_lead,ask_lead,ask_lead,ask_lead
+D2.3,D2.2,input,dialogue_state,ask_lead,ask_lead,ask_lead,ask_lead
+D2.4,D2.3,output,implicit_open_set,give_lead,give_lead,give_lead,give_lead
+D2.4,D2.3,output,selective_both,give_lead,give_lead,give_lead,give_lead
+D2.4,D2.3,output,previous_turn,give_lead,give_lead,give_lead,give_lead
+D2.4,D2.3,output,topic_inheritance,give_lead,give_lead,give_lead,give_lead
+D2.4,D2.3,output,dialogue_state,give_lead,give_lead,give_lead,give_lead
+D3.1,,input,implicit_open_set,other,,other,
+D3.1,,input,selective_both,other,,other,
+D3.1,,input,previous_turn,other,,other,
+D3.1,,input,topic_inheritance,other,,other,
+D3.1,,input,dialogue_state,other,,other,
+D3.2,D3.1,output,implicit_open_set,other,,other,
+D3.2,D3.1,output,selective_both,other,,other,
+D3.2,D3.1,output,previous_turn,other,,other,
+D3.2,D3.1,output,topic_inheritance,other,,other,
+D3.2,D3.1,output,dialogue_state,other,,other,
+D3.3,D3.2,input,implicit_open_set,other,,other,
+D3.3,D3.2,input,selective_both,other,,other,
+D3.3,D3.2,input,previous_turn,other,,other,
+D3.3,D3.2,input,topic_inheritance,other,,other,
+D3.3,D3.2,input,dialogue_state,other,,other,
+D3.4,D3.3,output,implicit_open_set,other,,other,
+D3.4,D3.3,output,selective_both,other,,other,
+D3.4,D3.3,output,previous_turn,other,,other,
+D3.4,D3.3,output,topic_inheritance,other,,other,
+D3.4,D3.3,output,dialogue_state,other,,other,
+D4.1,,input,implicit_open_set,ask_code,ask_code,ask_code,ask_code
+D4.1,,input,selective_both,ask_code,ask_code,ask_code,ask_code
+D4.1,,input,previous_turn,ask_code,ask_code,ask_code,ask_code
+D4.1,,input,topic_inheritance,ask_code,ask_code,ask_code,ask_code
+D4.1,,input,dialogue_state,ask_code,ask_code,ask_code,ask_code
+D4.2,D4.1,output,implicit_open_set,give_code,give_code,give_code,give_code
+D4.2,D4.1,output,selective_both,give_code,give_code,ask_code,ask_code
+D4.2,D4.1,output,previous_turn,give_code,give_code,give_code,give_code
+D4.2,D4.1,output,topic_inheritance,give_code,give_code,give_code,give_code
+D4.2,D4.1,output,dialogue_state,give_code,give_code,give_code,give_code
+D4.3,D4.2,input,implicit_open_set,give_code,give_code,ask_code,ask_code
+D4.3,D4.2,input,selective_both,give_code,give_code,ask_code,ask_code
+D4.3,D4.2,input,previous_turn,give_code,give_code,ask_code,ask_code
+D4.3,D4.2,input,topic_inheritance,give_code,give_code,ask_code,ask_code
+D4.3,D4.2,input,dialogue_state,give_code,give_code,give_code,give_code
+D4.4,D4.3,output,implicit_open_set,ask_code,ask_code,ask_code,ask_code
+D4.4,D4.3,output,selective_both,ask_code,ask_code,ask_code,ask_code
+D4.4,D4.3,output,previous_turn,ask_code,ask_code,ask_code,ask_code
+D4.4,D4.3,output,topic_inheritance,ask_code,ask_code,ask_code,ask_code
+D4.4,D4.3,output,dialogue_state,ask_code,ask_code,ask_code,ask_code
+D5.1,,input,implicit_open_set,give_time,ask_place give_time,give_time,give_time
+D5.1,,input,selective_both,give_time,ask_place give_time,give_time,give_time
+D5.1,,input,previous_turn,give_time,ask_place give_time,give_time,give_time
+D5.1,,input,topic_inheritance,give_time,ask_place give_time,give_time,give_time
+D5.1,,input,dialogue_state,give_time,ask_place give_time,give_time,give_time
+D5.2,D5.1,output,implicit_open_set,give_place,give_place,give_place,give_place
+D5.2,D5.1,output,selective_both,give_place,give_place,give_place,give_place
+D5.2,D5.1,output,previous_turn,give_place,give_place,give_place,give_place
+D5.2,D5.1,output,topic_inheritance,give_place,give_place,give_place,give_place
+D5.2,D5.1,output,dialogue_state,give_place,give_place,give_place,give_place
+D5.3,D5.2,input,implicit_open_set,ask_time,ask_time,ask_time,ask_time
+D5.3,D5.2,input,selective_both,ask_time,ask_time,ask_time,ask_time
+D5.3,D5.2,input,previous_turn,ask_time,ask_time,ask_time,ask_time
+D5.3,D5.2,input,topic_inheritance,ask_time,ask_time,ask_time,ask_time
+D5.3,D5.2,input,dialogue_state,ask_time,ask_time,ask_time,ask_time
+D5.4,D5.3,output,implicit_open_set,give_time,give_time,give_time,give_time
+D5.4,D5.3,output,selective_both,give_time,give_time,give_time,give_time
+D5.4,D5.3,output,previous_turn,give_time,give_time,give_time,give_time
+D5.4,D5.3,output,topic_inheritance,give_time,give_time,give_time,give_time
+D5.4,D5.3,output,dialogue_state,give_time,give_time,give_time,give_time
+D6.1,,input,implicit_open_set,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead
+D6.1,,input,selective_both,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead
+D6.1,,input,previous_turn,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead
+D6.1,,input,topic_inheritance,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead
+D6.1,,input,dialogue_state,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead
+D6.2,D6.1,output,implicit_open_set,give_lead,give_code give_lead,other,
+D6.2,D6.1,output,selective_both,give_lead,give_code give_lead,other,
+D6.2,D6.1,output,previous_turn,give_lead,give_code give_lead,give_code,give_code
+D6.2,D6.1,output,topic_inheritance,give_lead,give_code give_lead,other,
+D6.2,D6.1,output,dialogue_state,give_lead,give_code give_lead,give_code,give_code
+D6.3,D6.2,input,implicit_open_set,other,,other,
+D6.3,D6.2,input,selective_both,other,,other,
+D6.3,D6.2,input,previous_turn,other,,other,
+D6.3,D6.2,input,topic_inheritance,other,,other,
+D6.3,D6.2,input,dialogue_state,other,,other,
+D6.4,D6.3,output,implicit_open_set,other,,give_lead,give_lead
+D6.4,D6.3,output,selective_both,other,,give_lead,give_lead
+D6.4,D6.3,output,previous_turn,other,,other,
+D6.4,D6.3,output,topic_inheritance,other,,give_lead,give_lead
+D6.4,D6.3,output,dialogue_state,other,,give_lead,give_lead
+D7.1,,input,implicit_open_set,give_place,give_place,ask_place,ask_place
+D7.1,,input,selective_both,give_place,give_place,ask_place,ask_place
+D7.1,,input,previous_turn,give_place,give_place,ask_place,ask_place
+D7.1,,input,topic_inheritance,give_place,give_place,ask_place,ask_place
+D7.1,,input,dialogue_state,give_place,give_place,ask_place,ask_place
+D7.2,D7.1,output,implicit_open_set,ask_time,ask_time,ask_time,ask_time
+D7.2,D7.1,output,selective_both,ask_time,ask_time,ask_time,ask_time
+D7.2,D7.1,output,previous_turn,ask_time,ask_time,other,
+D7.2,D7.1,output,topic_inheritance,ask_time,ask_time,ask_time,ask_time
+D7.2,D7.1,output,dialogue_state,ask_time,ask_time,ask_time,ask_time
+D7.3,D7.2,input,implicit_open_set,give_time,ask_lead give_time,give_time,give_time
+D7.3,D7.2,input,selective_both,give_time,ask_lead give_time,give_time,give_time
+D7.3,D7.2,input,previous_turn,give_time,ask_lead give_time,give_time,give_time
+D7.3,D7.2,input,topic_inheritance,give_time,ask_lead give_time,give_time,give_time
+D7.3,D7.2,input,dialogue_state,give_time,ask_lead give_time,give_time,give_time
+D7.4,D7.3,output,implicit_open_set,give_lead,give_lead,give_lead,give_lead
+D7.4,D7.3,output,selective_both,give_lead,give_lead,give_lead,give_lead
+D7.4,D7.3,output,previous_turn,give_lead,give_lead,give_time,give_time
+D7.4,D7.3,output,topic_inheritance,give_lead,give_lead,give_time,give_time
+D7.4,D7.3,output,dialogue_state,give_lead,give_lead,give_lead,give_lead
+D8.1,,input,implicit_open_set,other,,other,
+D8.1,,input,selective_both,other,,other,
+D8.1,,input,previous_turn,other,,other,
+D8.1,,input,topic_inheritance,other,,other,
+D8.1,,input,dialogue_state,other,,other,
+D8.2,D8.1,output,implicit_open_set,other,,other,
+D8.2,D8.1,output,selective_both,other,,other,
+D8.2,D8.1,output,previous_turn,other,,ask_time,ask_time
+D8.2,D8.1,output,topic_inheritance,other,,other,
+D8.2,D8.1,output,dialogue_state,other,,other,
+D8.3,D8.2,input,implicit_open_set,other,,other,
+D8.3,D8.2,input,selective_both,other,,other,
+D8.3,D8.2,input,previous_turn,other,,other,
+D8.3,D8.2,input,topic_inheritance,other,,other,
+D8.3,D8.2,input,dialogue_state,other,,other,
+D8.4,D8.3,output,implicit_open_set,other,,other,
+D8.4,D8.3,output,selective_both,other,,ask_time,ask_time
+D8.4,D8.3,output,previous_turn,other,,other,
+D8.4,D8.3,output,topic_inheritance,other,,other,
+D8.4,D8.3,output,dialogue_state,other,,other,
+D9.1,,input,implicit_open_set,ask_place,ask_place,ask_place,ask_place
+D9.1,,input,selective_both,ask_place,ask_place,ask_place,ask_place
+D9.1,,input,previous_turn,ask_place,ask_place,ask_place,ask_place
+D9.1,,input,topic_inheritance,ask_place,ask_place,ask_place,ask_place
+D9.1,,input,dialogue_state,ask_place,ask_place,ask_place,ask_place
+D9.2,D9.1,output,implicit_open_set,give_place,ask_time give_place,ask_time,ask_time
+D9.2,D9.1,output,selective_both,give_place,ask_time give_place,ask_time,ask_time
+D9.2,D9.1,output,previous_turn,give_place,ask_time give_place,ask_time,ask_time
+D9.2,D9.1,output,topic_inheritance,give_place,ask_time give_place,ask_time,ask_time
+D9.2,D9.1,output,dialogue_state,give_place,ask_time give_place,ask_time,ask_time
+D9.3,D9.2,input,implicit_open_set,give_time,give_time,other,
+D9.3,D9.2,input,selective_both,give_time,give_time,other,
+D9.3,D9.2,input,previous_turn,give_time,give_time,ask_time,ask_time
+D9.3,D9.2,input,topic_inheritance,give_time,give_time,give_time,give_time
+D9.3,D9.2,input,dialogue_state,give_time,give_time,give_time,give_time
+D9.4,D9.3,output,implicit_open_set,other,,give_time,give_time
+D9.4,D9.3,output,selective_both,other,,give_time,give_time
+D9.4,D9.3,output,previous_turn,other,,other,
+D9.4,D9.3,output,topic_inheritance,other,,give_time,give_time
+D9.4,D9.3,output,dialogue_state,other,,give_time,give_time
+D10.1,,input,implicit_open_set,give_lead,give_lead,give_lead,give_lead
+D10.1,,input,selective_both,give_lead,give_lead,give_lead,give_lead
+D10.1,,input,previous_turn,give_lead,give_lead,give_lead,give_lead
+D10.1,,input,topic_inheritance,give_lead,give_lead,give_lead,give_lead
+D10.1,,input,dialogue_state,give_lead,give_lead,give_lead,give_lead
+D10.2,D10.1,output,implicit_open_set,ask_code,ask_code,ask_code,ask_code
+D10.2,D10.1,output,selective_both,ask_code,ask_code,ask_code,ask_code
+D10.2,D10.1,output,previous_turn,ask_code,ask_code,ask_code,ask_code
+D10.2,D10.1,output,topic_inheritance,ask_code,ask_code,ask_code,ask_code
+D10.2,D10.1,output,dialogue_state,ask_code,ask_code,ask_code,ask_code
+D10.3,D10.2,input,implicit_open_set,give_code,give_code,other,
+D10.3,D10.2,input,selective_both,give_code,give_code,other,
+D10.3,D10.2,input,previous_turn,give_code,give_code,ask_code,ask_code
+D10.3,D10.2,input,topic_inheritance,give_code,give_code,give_code,give_code
+D10.3,D10.2,input,dialogue_state,give_code,give_code,give_code,give_code
+D10.4,D10.3,output,implicit_open_set,give_code,give_code give_lead,give_code,give_code give_lead
+D10.4,D10.3,output,selective_both,give_code,give_code give_lead,give_code,give_code give_lead
+D10.4,D10.3,output,previous_turn,give_code,give_code give_lead,give_code,give_code give_lead
+D10.4,D10.3,output,topic_inheritance,give_code,give_code give_lead,give_code,give_code give_lead
+D10.4,D10.3,output,dialogue_state,give_code,give_code give_lead,give_code,give_code give_lead
+D11.1,,input,implicit_open_set,ask_time,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,,input,selective_both,ask_time,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,,input,previous_turn,ask_time,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,,input,topic_inheritance,ask_time,ask_place ask_time,ask_time,ask_place ask_time
+D11.1,,input,dialogue_state,ask_time,ask_place ask_time,ask_time,ask_place ask_time
+D11.2,D11.1,output,implicit_open_set,give_time,give_place give_time,give_place,give_place give_time
+D11.2,D11.1,output,selective_both,give_time,give_place give_time,give_place,give_place give_time
+D11.2,D11.1,output,previous_turn,give_time,give_place give_time,give_place,give_place give_time
+D11.2,D11.1,output,topic_inheritance,give_time,give_place give_time,give_place,give_place give_time
+D11.2,D11.1,output,dialogue_state,give_time,give_place give_time,give_place,give_place give_time
+D11.3,D11.2,input,implicit_open_set,ask_place,ask_place,ask_place,ask_place
+D11.3,D11.2,input,selective_both,ask_place,ask_place,ask_place,ask_place
+D11.3,D11.2,input,previous_turn,ask_place,ask_place,ask_place,ask_place
+D11.3,D11.2,input,topic_inheritance,ask_place,ask_place,ask_place,ask_place
+D11.3,D11.2,input,dialogue_state,ask_place,ask_place,ask_place,ask_place
+D11.4,D11.3,output,implicit_open_set,give_place,give_place,give_lead,give_lead
+D11.4,D11.3,output,selective_both,give_place,give_place,give_lead,give_lead
+D11.4,D11.3,output,previous_turn,give_place,give_place,give_place,give_place
+D11.4,D11.3,output,topic_inheritance,give_place,give_place,give_place,give_place
+D11.4,D11.3,output,dialogue_state,give_place,give_place,give_place,give_place
+D12.1,,input,implicit_open_set,ask_code,ask_code,ask_code,ask_code
+D12.1,,input,selective_both,ask_code,ask_code,ask_code,ask_code
+D12.1,,input,previous_turn,ask_code,ask_code,ask_code,ask_code
+D12.1,,input,topic_inheritance,ask_code,ask_code,ask_code,ask_code
+D12.1,,input,dialogue_state,ask_code,ask_code,ask_code,ask_code
+D12.2,D12.1,output,implicit_open_set,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,D12.1,output,selective_both,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,D12.1,output,previous_turn,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,D12.1,output,topic_inheritance,ask_lead,ask_lead,ask_lead,ask_lead
+D12.2,D12.1,output,dialogue_state,ask_lead,ask_lead,ask_lead,ask_lead
+D12.3,D12.2,input,implicit_open_set,give_lead,give_lead,ask_lead,ask_lead
+D12.3,D12.2,input,selective_both,give_lead,give_lead,ask_lead,ask_lead
+D12.3,D12.2,input,previous_turn,give_lead,give_lead,ask_lead,ask_lead
+D12.3,D12.2,input,topic_inheritance,give_lead,give_lead,give_lead,give_lead
+D12.3,D12.2,input,dialogue_state,give_lead,give_lead,give_lead,give_lead
+D12.4,D12.3,output,implicit_open_set,give_code,give_code,give_code,give_code
+D12.4,D12.3,output,selective_both,give_code,give_code,give_code,give_code
+D12.4,D12.3,output,previous_turn,give_code,give_code,give_code,give_code
+D12.4,D12.3,output,topic_inheritance,give_code,give_code,give_code,give_code
+D12.4,D12.3,output,dialogue_state,give_code,give_code,give_code,give_code
+A1,,input,implicit_open_set,other,,ask_code,ask_code
+A1,,input,selective_both,other,,ask_code,ask_code
+A1,,input,previous_turn,other,,ask_code,ask_code
+A1,,input,topic_inheritance,other,,ask_code,ask_code
+A1,,input,dialogue_state,other,,ask_code,ask_code
+A2,A1,output,implicit_open_set,other,,other,
+A2,A1,output,selective_both,other,,other,
+A2,A1,output,previous_turn,other,,other,
+A2,A1,output,topic_inheritance,other,,ask_code,ask_code
+A2,A1,output,dialogue_state,other,,other,
+A3,,input,implicit_open_set,other,,other,
+A3,,input,selective_both,other,,other,
+A3,,input,previous_turn,other,,other,
+A3,,input,topic_inheritance,other,,other,
+A3,,input,dialogue_state,other,,other,
+A5,,input,implicit_open_set,other,,other,
+A5,,input,selective_both,other,,other,
+A5,,input,previous_turn,other,,other,
+A5,,input,topic_inheritance,other,,other,
+A5,,input,dialogue_state,other,,other,
+A7,,input,implicit_open_set,other,,other,
+A7,,input,selective_both,other,,other,
+A7,,input,previous_turn,other,,other,
+A7,,input,topic_inheritance,other,,other,
+A7,,input,dialogue_state,other,,other,
+A8,A7,output,implicit_open_set,other,,give_place,give_place
+A8,A7,output,selective_both,other,,ask_lead,ask_lead
+A8,A7,output,previous_turn,other,,give_code,give_code
+A8,A7,output,topic_inheritance,other,,give_place,give_place
+A8,A7,output,dialogue_state,other,,give_place,give_place
+A9,,input,implicit_open_set,other,,other,
+A9,,input,selective_both,other,,other,
+A9,,input,previous_turn,other,,other,
+A9,,input,topic_inheritance,other,,other,
+A9,,input,dialogue_state,other,,other,
+A10,A9,output,implicit_open_set,other,,other,
+A10,A9,output,selective_both,other,,ask_lead,ask_lead
+A10,A9,output,previous_turn,other,,other,
+A10,A9,output,topic_inheritance,other,,other,
+A10,A9,output,dialogue_state,other,,other,
+A11,,input,implicit_open_set,other,,ask_code,ask_code
+A11,,input,selective_both,other,,ask_code,ask_code
+A11,,input,previous_turn,other,,ask_code,ask_code
+A11,,input,topic_inheritance,other,,ask_code,ask_code
+A11,,input,dialogue_state,other,,ask_code,ask_code
+A12,A11,output,implicit_open_set,other,,give_lead,give_lead
+A12,A11,output,selective_both,other,,ask_lead,ask_lead
+A12,A11,output,previous_turn,other,,give_lead,give_lead
+A12,A11,output,topic_inheritance,other,,ask_code,ask_code
+A12,A11,output,dialogue_state,other,,give_lead,give_lead
+A13,,input,implicit_open_set,other,,other,
+A13,,input,selective_both,other,,other,
+A13,,input,previous_turn,other,,other,
+A13,,input,topic_inheritance,other,,other,
+A13,,input,dialogue_state,other,,other,
+A16,A15,output,implicit_open_set,other,,other,
+A16,A15,output,selective_both,other,,other,
+A16,A15,output,previous_turn,other,,other,
+A16,A15,output,topic_inheritance,other,,other,
+A16,A15,output,dialogue_state,other,,other,
+A18,A17,output,implicit_open_set,other,,other,
+A18,A17,output,selective_both,other,,other,
+A18,A17,output,previous_turn,other,,other,
+A18,A17,output,topic_inheritance,other,,other,
+A18,A17,output,dialogue_state,other,,other,
+A19,,input,implicit_open_set,other,,other,
+A19,,input,selective_both,other,,other,
+A19,,input,previous_turn,other,,other,
+A19,,input,topic_inheritance,other,,other,
+A19,,input,dialogue_state,other,,other,
+A20,A19,output,implicit_open_set,other,,give_code,give_code
+A20,A19,output,selective_both,other,,give_code,give_code
+A20,A19,output,previous_turn,other,,other,
+A20,A19,output,topic_inheritance,other,,give_code,give_code
+A20,A19,output,dialogue_state,other,,give_code,give_code
+A22,A21,output,implicit_open_set,other,,other,
+A22,A21,output,selective_both,other,,give_time,give_time
+A22,A21,output,previous_turn,other,,other,
+A22,A21,output,topic_inheritance,other,,other,
+A22,A21,output,dialogue_state,other,,other,
+A24,A23,output,implicit_open_set,other,,other,
+A24,A23,output,selective_both,other,,other,
+A24,A23,output,previous_turn,other,,other,
+A24,A23,output,topic_inheritance,other,,other,
+A24,A23,output,dialogue_state,other,,other,
+A26,A25,output,implicit_open_set,other,,other,
+A26,A25,output,selective_both,other,,other,
+A26,A25,output,previous_turn,other,,other,
+A26,A25,output,topic_inheritance,other,,other,
+A26,A25,output,dialogue_state,other,,other,
+A28,A27,output,implicit_open_set,other,,other,
+A28,A27,output,selective_both,other,,give_time,give_time
+A28,A27,output,previous_turn,other,,other,
+A28,A27,output,topic_inheritance,other,,other,
+A28,A27,output,dialogue_state,other,,other,
+A30,A29,output,implicit_open_set,other,,give_time,give_time
+A30,A29,output,selective_both,other,,give_time,give_time
+A30,A29,output,previous_turn,other,,give_time,give_time
+A30,A29,output,topic_inheritance,other,,give_time,give_time
+A30,A29,output,dialogue_state,other,,give_time,give_time
+A34,A33,output,implicit_open_set,other,,other,
+A34,A33,output,selective_both,other,,other,
+A34,A33,output,previous_turn,other,,other,
+A34,A33,output,topic_inheritance,other,,other,
+A34,A33,output,dialogue_state,other,,other,
+A35,,input,implicit_open_set,other,,other,
+A35,,input,selective_both,other,,other,
+A35,,input,previous_turn,other,,other,
+A35,,input,topic_inheritance,other,,other,
+A35,,input,dialogue_state,other,,other,
+A36,A35,output,implicit_open_set,other,,other,
+A36,A35,output,selective_both,other,,other,
+A36,A35,output,previous_turn,other,,other,
+A36,A35,output,topic_inheritance,other,,other,
+A36,A35,output,dialogue_state,other,,other,
+A38,A37,output,implicit_open_set,other,,ask_time,ask_time
+A38,A37,output,selective_both,other,,ask_time,ask_time
+A38,A37,output,previous_turn,other,,ask_time,ask_time
+A38,A37,output,topic_inheritance,other,,ask_time,ask_time
+A38,A37,output,dialogue_state,other,,ask_time,ask_time
+A40,A39,output,implicit_open_set,other,,other,
+A40,A39,output,selective_both,other,,other,
+A40,A39,output,previous_turn,other,,other,
+A40,A39,output,topic_inheritance,other,,other,
+A40,A39,output,dialogue_state,other,,other,
+A51,,input,implicit_open_set,other,,other,
+A51,,input,selective_both,other,,other,
+A51,,input,previous_turn,other,,other,
+A51,,input,topic_inheritance,other,,other,
+A51,,input,dialogue_state,other,,other,
+A52,A51,output,implicit_open_set,other,,other,
+A52,A51,output,selective_both,other,,other,
+A52,A51,output,previous_turn,other,,other,
+A52,A51,output,topic_inheritance,other,,other,
+A52,A51,output,dialogue_state,other,,other,
+A54,A53,output,implicit_open_set,other,,other,
+A54,A53,output,selective_both,other,,ask_time,ask_time
+A54,A53,output,previous_turn,other,,ask_time,ask_time
+A54,A53,output,topic_inheritance,other,,other,
+A54,A53,output,dialogue_state,other,,other,
+A56,A55,output,implicit_open_set,other,,other,
+A56,A55,output,selective_both,other,,other,
+A56,A55,output,previous_turn,other,,other,
+A56,A55,output,topic_inheritance,other,,other,
+A56,A55,output,dialogue_state,other,,other,
+A60,A59,output,implicit_open_set,other,,other,
+A60,A59,output,selective_both,other,,other,
+A60,A59,output,previous_turn,other,,other,
+A60,A59,output,topic_inheritance,other,,other,
+A60,A59,output,dialogue_state,other,,other,
+A61,,input,implicit_open_set,other,,other,
+A61,,input,selective_both,other,,other,
+A61,,input,previous_turn,other,,other,
+A61,,input,topic_inheritance,other,,other,
+A61,,input,dialogue_state,other,,other,
+A62,A61,output,implicit_open_set,other,,other,
+A62,A61,output,selective_both,other,,other,
+A62,A61,output,previous_turn,other,,other,
+A62,A61,output,topic_inheritance,other,,other,
+A62,A61,output,dialogue_state,other,,other,
+A64,A63,output,implicit_open_set,other,,give_code,give_code
+A64,A63,output,selective_both,other,,give_code,give_code
+A64,A63,output,previous_turn,other,,give_code,give_code
+A64,A63,output,topic_inheritance,other,,give_code,give_code
+A64,A63,output,dialogue_state,other,,give_code,give_code

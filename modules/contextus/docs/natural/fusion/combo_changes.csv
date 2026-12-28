@@ -1,0 +1,9 @@
+id,model,primary,pairs,expected,target,E4_primary,E4_pairs
+D3.2,E8,ask_code,ask_code,other,,other,
+D7.4,E8,give_lead,give_lead,give_lead,give_lead,give_lead,ask_lead give_lead
+D10.3,E8,give_code,give_code,give_code,give_code,other,
+D10.4,E8,give_lead,give_lead,give_code,give_code give_lead,give_lead,give_code give_lead
+N3.1,E8,other,,other,,give_code,give_code
+N4.3,E8,other,,give_time,give_time,give_time,give_time
+N5.3,E8,give_code,give_code,give_code,give_code,other,
+N6.2,E8,ask_time,ask_time give_place,give_place,ask_time give_place,give_place,ask_time give_place

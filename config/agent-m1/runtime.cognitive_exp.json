@@ -1,0 +1,16 @@
+{
+  "machina": {
+    "load_strategy": "sequential",
+    "execution_mode": "sequential",
+    "max_concurrency": 1,
+    "max_loaded_models": 2,
+    "session_cache_path": ".cache/llamaseed/cognitive-exp/session-cache",
+    "session": {
+      "default_session_id": "lam-chat",
+      "max_active_sessions": 4,
+      "idle_timeout_sec": 0,
+      "eviction": "lru"
+    },
+    "verbose": false
+  }
+}

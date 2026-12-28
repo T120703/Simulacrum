@@ -1,0 +1,649 @@
+id,phase,method,label,gold,primary,pairs,confidence,threshold
+D1.1,input,conditional,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.1,input,implicit,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.1,input,implicit_semantic,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.1,input,implicit_open_set,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.1,input,implicit_semantic_open_set,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.1,input,selective_semantic,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.1,input,selective_open,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.1,input,selective_both,ask_time,ask_time,give_time,give_time,0.7466100329422076,0.7174471013453001
+D1.2,output,conditional,give_time,ask_place give_time,ask_place,ask_place,0.7652255445965181,0.7174471013453001
+D1.2,output,implicit,give_time,ask_place give_time,ask_place,ask_place,0.7652255445965181,0.7174471013453001
+D1.2,output,implicit_semantic,give_time,ask_place give_time,ask_place,ask_place give_time,0.7652255445965181,0.7174471013453001
+D1.2,output,implicit_open_set,give_time,ask_place give_time,ask_place,ask_place,0.7652255445965181,0.7174471013453001
+D1.2,output,implicit_semantic_open_set,give_time,ask_place give_time,ask_place,ask_place give_time,0.7652255445965181,0.7174471013453001
+D1.2,output,selective_semantic,give_time,ask_place give_time,ask_place,ask_place,0.7652255445965181,0.7174471013453001
+D1.2,output,selective_open,give_time,ask_place give_time,ask_place,ask_place,0.7652255445965181,0.7174471013453001
+D1.2,output,selective_both,give_time,ask_place give_time,ask_place,ask_place,0.7652255445965181,0.7174471013453001
+D1.3,input,conditional,give_place,give_place,ask_code,ask_code,0.7140281766920502,0.7174471013453001
+D1.3,input,implicit,give_place,give_place,ask_code,ask_code,0.7140281766920502,0.7174471013453001
+D1.3,input,implicit_semantic,give_place,give_place,ask_code,ask_code,0.7140281766920502,0.7174471013453001
+D1.3,input,implicit_open_set,give_place,give_place,other,,0.7140281766920502,0.7174471013453001
+D1.3,input,implicit_semantic_open_set,give_place,give_place,other,,0.7140281766920502,0.7174471013453001
+D1.3,input,selective_semantic,give_place,give_place,ask_code,ask_code,0.7140281766920502,0.7174471013453001
+D1.3,input,selective_open,give_place,give_place,other,,0.7140281766920502,0.7174471013453001
+D1.3,input,selective_both,give_place,give_place,other,,0.7140281766920502,0.7174471013453001
+D1.4,output,conditional,give_place,give_place,give_place,give_place,0.6975716424326706,0.7174471013453001
+D1.4,output,implicit,give_place,give_place,give_place,give_place,0.6975716424326706,0.7174471013453001
+D1.4,output,implicit_semantic,give_place,give_place,give_place,give_place,0.6975716424326706,0.7174471013453001
+D1.4,output,implicit_open_set,give_place,give_place,other,,0.6975716424326706,0.7174471013453001
+D1.4,output,implicit_semantic_open_set,give_place,give_place,other,,0.6975716424326706,0.7174471013453001
+D1.4,output,selective_semantic,give_place,give_place,give_place,give_place,0.6975716424326706,0.7174471013453001
+D1.4,output,selective_open,give_place,give_place,other,,0.6975716424326706,0.7174471013453001
+D1.4,output,selective_both,give_place,give_place,other,,0.6975716424326706,0.7174471013453001
+D2.1,input,conditional,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.1,input,implicit,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.1,input,implicit_semantic,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.1,input,implicit_open_set,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.1,input,implicit_semantic_open_set,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.1,input,selective_semantic,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.1,input,selective_open,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.1,input,selective_both,give_code,ask_lead give_code,ask_lead,ask_code ask_lead,0.7587528260501415,0.7174471013453001
+D2.2,output,conditional,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.2,output,implicit,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.2,output,implicit_semantic,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.2,output,implicit_open_set,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.2,output,implicit_semantic_open_set,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.2,output,selective_semantic,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.2,output,selective_open,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.2,output,selective_both,give_lead,give_lead,give_lead,give_lead,0.7258302937322583,0.7174471013453001
+D2.3,input,conditional,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.3,input,implicit,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.3,input,implicit_semantic,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.3,input,implicit_open_set,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.3,input,implicit_semantic_open_set,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.3,input,selective_semantic,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.3,input,selective_open,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.3,input,selective_both,ask_lead,ask_lead,ask_lead,ask_lead,0.7493035395888512,0.7174471013453001
+D2.4,output,conditional,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D2.4,output,implicit,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D2.4,output,implicit_semantic,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D2.4,output,implicit_open_set,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D2.4,output,implicit_semantic_open_set,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D2.4,output,selective_semantic,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D2.4,output,selective_open,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D2.4,output,selective_both,give_lead,give_lead,give_lead,give_lead,0.7518749330642116,0.7174471013453001
+D3.1,input,conditional,other,,ask_code,ask_code,0.6818424405575484,0.7174471013453001
+D3.1,input,implicit,other,,ask_code,ask_code,0.6818424405575484,0.7174471013453001
+D3.1,input,implicit_semantic,other,,ask_code,ask_code,0.6818424405575484,0.7174471013453001
+D3.1,input,implicit_open_set,other,,other,,0.6818424405575484,0.7174471013453001
+D3.1,input,implicit_semantic_open_set,other,,other,,0.6818424405575484,0.7174471013453001
+D3.1,input,selective_semantic,other,,ask_code,ask_code,0.6818424405575484,0.7174471013453001
+D3.1,input,selective_open,other,,other,,0.6818424405575484,0.7174471013453001
+D3.1,input,selective_both,other,,other,,0.6818424405575484,0.7174471013453001
+D3.2,output,conditional,other,,ask_code,ask_code,0.6778695574565585,0.7174471013453001
+D3.2,output,implicit,other,,ask_code,ask_code,0.6778695574565585,0.7174471013453001
+D3.2,output,implicit_semantic,other,,ask_code,ask_code,0.6778695574565585,0.7174471013453001
+D3.2,output,implicit_open_set,other,,other,,0.6778695574565585,0.7174471013453001
+D3.2,output,implicit_semantic_open_set,other,,other,,0.6778695574565585,0.7174471013453001
+D3.2,output,selective_semantic,other,,ask_code,ask_code,0.6778695574565585,0.7174471013453001
+D3.2,output,selective_open,other,,other,,0.6778695574565585,0.7174471013453001
+D3.2,output,selective_both,other,,other,,0.6778695574565585,0.7174471013453001
+D3.3,input,conditional,other,,ask_code,ask_code,0.6637447705701052,0.7174471013453001
+D3.3,input,implicit,other,,ask_code,ask_code,0.6637447705701052,0.7174471013453001
+D3.3,input,implicit_semantic,other,,ask_code,ask_code,0.6637447705701052,0.7174471013453001
+D3.3,input,implicit_open_set,other,,other,,0.6637447705701052,0.7174471013453001
+D3.3,input,implicit_semantic_open_set,other,,other,,0.6637447705701052,0.7174471013453001
+D3.3,input,selective_semantic,other,,ask_code,ask_code,0.6637447705701052,0.7174471013453001
+D3.3,input,selective_open,other,,other,,0.6637447705701052,0.7174471013453001
+D3.3,input,selective_both,other,,other,,0.6637447705701052,0.7174471013453001
+D3.4,output,conditional,other,,give_code,give_code,0.7166511406036022,0.7174471013453001
+D3.4,output,implicit,other,,give_code,give_code,0.7166511406036022,0.7174471013453001
+D3.4,output,implicit_semantic,other,,give_code,give_code,0.7166511406036022,0.7174471013453001
+D3.4,output,implicit_open_set,other,,other,,0.7166511406036022,0.7174471013453001
+D3.4,output,implicit_semantic_open_set,other,,other,,0.7166511406036022,0.7174471013453001
+D3.4,output,selective_semantic,other,,give_code,give_code,0.7166511406036022,0.7174471013453001
+D3.4,output,selective_open,other,,other,,0.7166511406036022,0.7174471013453001
+D3.4,output,selective_both,other,,other,,0.7166511406036022,0.7174471013453001
+D4.1,input,conditional,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.1,input,implicit,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.1,input,implicit_semantic,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.1,input,implicit_open_set,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.1,input,implicit_semantic_open_set,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.1,input,selective_semantic,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.1,input,selective_open,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.1,input,selective_both,ask_code,ask_code,ask_code,ask_code,0.8127508943896373,0.7174471013453001
+D4.2,output,conditional,give_code,give_code,give_code,give_code,0.7531127875234631,0.7174471013453001
+D4.2,output,implicit,give_code,give_code,give_code,give_code,0.7531127875234631,0.7174471013453001
+D4.2,output,implicit_semantic,give_code,give_code,ask_code,ask_code,0.7531127875234631,0.7174471013453001
+D4.2,output,implicit_open_set,give_code,give_code,give_code,give_code,0.7531127875234631,0.7174471013453001
+D4.2,output,implicit_semantic_open_set,give_code,give_code,ask_code,ask_code,0.7531127875234631,0.7174471013453001
+D4.2,output,selective_semantic,give_code,give_code,ask_code,ask_code,0.7531127875234631,0.7174471013453001
+D4.2,output,selective_open,give_code,give_code,give_code,give_code,0.7531127875234631,0.7174471013453001
+D4.2,output,selective_both,give_code,give_code,ask_code,ask_code,0.7531127875234631,0.7174471013453001
+D4.3,input,conditional,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.3,input,implicit,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.3,input,implicit_semantic,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.3,input,implicit_open_set,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.3,input,implicit_semantic_open_set,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.3,input,selective_semantic,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.3,input,selective_open,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.3,input,selective_both,give_code,give_code,ask_code,ask_code,0.7337218591545991,0.7174471013453001
+D4.4,output,conditional,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D4.4,output,implicit,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D4.4,output,implicit_semantic,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D4.4,output,implicit_open_set,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D4.4,output,implicit_semantic_open_set,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D4.4,output,selective_semantic,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D4.4,output,selective_open,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D4.4,output,selective_both,ask_code,ask_code,ask_code,ask_code,0.8083629110341803,0.7174471013453001
+D5.1,input,conditional,give_time,ask_place give_time,ask_time,ask_time,0.7707366201057653,0.7174471013453001
+D5.1,input,implicit,give_time,ask_place give_time,give_time,give_time,0.7707366201057653,0.7174471013453001
+D5.1,input,implicit_semantic,give_time,ask_place give_time,give_time,give_time,0.7707366201057653,0.7174471013453001
+D5.1,input,implicit_open_set,give_time,ask_place give_time,give_time,give_time,0.7707366201057653,0.7174471013453001
+D5.1,input,implicit_semantic_open_set,give_time,ask_place give_time,give_time,give_time,0.7707366201057653,0.7174471013453001
+D5.1,input,selective_semantic,give_time,ask_place give_time,give_time,give_time,0.7707366201057653,0.7174471013453001
+D5.1,input,selective_open,give_time,ask_place give_time,give_time,give_time,0.7707366201057653,0.7174471013453001
+D5.1,input,selective_both,give_time,ask_place give_time,give_time,give_time,0.7707366201057653,0.7174471013453001
+D5.2,output,conditional,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.2,output,implicit,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.2,output,implicit_semantic,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.2,output,implicit_open_set,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.2,output,implicit_semantic_open_set,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.2,output,selective_semantic,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.2,output,selective_open,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.2,output,selective_both,give_place,give_place,give_place,give_place,0.7633628652006399,0.7174471013453001
+D5.3,input,conditional,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.3,input,implicit,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.3,input,implicit_semantic,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.3,input,implicit_open_set,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.3,input,implicit_semantic_open_set,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.3,input,selective_semantic,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.3,input,selective_open,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.3,input,selective_both,ask_time,ask_time,ask_time,ask_time,0.7273383979407768,0.7174471013453001
+D5.4,output,conditional,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D5.4,output,implicit,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D5.4,output,implicit_semantic,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D5.4,output,implicit_open_set,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D5.4,output,implicit_semantic_open_set,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D5.4,output,selective_semantic,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D5.4,output,selective_open,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D5.4,output,selective_both,give_time,give_time,give_time,give_time,0.759528072743592,0.7174471013453001
+D6.1,input,conditional,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.1,input,implicit,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.1,input,implicit_semantic,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.1,input,implicit_open_set,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.1,input,implicit_semantic_open_set,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.1,input,selective_semantic,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.1,input,selective_open,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.1,input,selective_both,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,0.7826731874757442,0.7174471013453001
+D6.2,output,conditional,give_lead,give_code give_lead,give_code,give_code,0.7121147091289917,0.7174471013453001
+D6.2,output,implicit,give_lead,give_code give_lead,give_code,give_code,0.7121147091289917,0.7174471013453001
+D6.2,output,implicit_semantic,give_lead,give_code give_lead,give_code,give_code,0.7121147091289917,0.7174471013453001
+D6.2,output,implicit_open_set,give_lead,give_code give_lead,other,,0.7121147091289917,0.7174471013453001
+D6.2,output,implicit_semantic_open_set,give_lead,give_code give_lead,other,,0.7121147091289917,0.7174471013453001
+D6.2,output,selective_semantic,give_lead,give_code give_lead,give_code,give_code,0.7121147091289917,0.7174471013453001
+D6.2,output,selective_open,give_lead,give_code give_lead,other,,0.7121147091289917,0.7174471013453001
+D6.2,output,selective_both,give_lead,give_code give_lead,other,,0.7121147091289917,0.7174471013453001
+D6.3,input,conditional,other,,ask_lead,ask_lead,0.6636494749440762,0.7174471013453001
+D6.3,input,implicit,other,,ask_lead,ask_lead,0.6636494749440762,0.7174471013453001
+D6.3,input,implicit_semantic,other,,ask_lead,ask_lead,0.6636494749440762,0.7174471013453001
+D6.3,input,implicit_open_set,other,,other,,0.6636494749440762,0.7174471013453001
+D6.3,input,implicit_semantic_open_set,other,,other,,0.6636494749440762,0.7174471013453001
+D6.3,input,selective_semantic,other,,ask_lead,ask_lead,0.6636494749440762,0.7174471013453001
+D6.3,input,selective_open,other,,other,,0.6636494749440762,0.7174471013453001
+D6.3,input,selective_both,other,,other,,0.6636494749440762,0.7174471013453001
+D6.4,output,conditional,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D6.4,output,implicit,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D6.4,output,implicit_semantic,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D6.4,output,implicit_open_set,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D6.4,output,implicit_semantic_open_set,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D6.4,output,selective_semantic,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D6.4,output,selective_open,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D6.4,output,selective_both,other,,give_lead,give_lead,0.7280068086760991,0.7174471013453001
+D7.1,input,conditional,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.1,input,implicit,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.1,input,implicit_semantic,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.1,input,implicit_open_set,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.1,input,implicit_semantic_open_set,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.1,input,selective_semantic,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.1,input,selective_open,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.1,input,selective_both,give_place,give_place,ask_place,ask_place,0.7278127889148465,0.7174471013453001
+D7.2,output,conditional,ask_time,ask_time,ask_time,ask_time,0.7222960730498471,0.7174471013453001
+D7.2,output,implicit,ask_time,ask_time,ask_time,ask_time,0.7222960730498471,0.7174471013453001
+D7.2,output,implicit_semantic,ask_time,ask_time,ask_time,ask_time give_lead,0.7222960730498471,0.7174471013453001
+D7.2,output,implicit_open_set,ask_time,ask_time,ask_time,ask_time,0.7222960730498471,0.7174471013453001
+D7.2,output,implicit_semantic_open_set,ask_time,ask_time,ask_time,ask_time give_lead,0.7222960730498471,0.7174471013453001
+D7.2,output,selective_semantic,ask_time,ask_time,ask_time,ask_time,0.7222960730498471,0.7174471013453001
+D7.2,output,selective_open,ask_time,ask_time,ask_time,ask_time,0.7222960730498471,0.7174471013453001
+D7.2,output,selective_both,ask_time,ask_time,ask_time,ask_time,0.7222960730498471,0.7174471013453001
+D7.3,input,conditional,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.3,input,implicit,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.3,input,implicit_semantic,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.3,input,implicit_open_set,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.3,input,implicit_semantic_open_set,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.3,input,selective_semantic,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.3,input,selective_open,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.3,input,selective_both,give_time,ask_lead give_time,give_time,give_time,0.7186057943259669,0.7174471013453001
+D7.4,output,conditional,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D7.4,output,implicit,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D7.4,output,implicit_semantic,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D7.4,output,implicit_open_set,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D7.4,output,implicit_semantic_open_set,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D7.4,output,selective_semantic,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D7.4,output,selective_open,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D7.4,output,selective_both,give_lead,give_lead,give_lead,give_lead,0.7556141170578741,0.7174471013453001
+D8.1,input,conditional,other,,ask_time,ask_time,0.6935437110082887,0.7174471013453001
+D8.1,input,implicit,other,,give_time,give_time,0.6935437110082887,0.7174471013453001
+D8.1,input,implicit_semantic,other,,give_time,give_time,0.6935437110082887,0.7174471013453001
+D8.1,input,implicit_open_set,other,,other,,0.6935437110082887,0.7174471013453001
+D8.1,input,implicit_semantic_open_set,other,,other,,0.6935437110082887,0.7174471013453001
+D8.1,input,selective_semantic,other,,give_time,give_time,0.6935437110082887,0.7174471013453001
+D8.1,input,selective_open,other,,other,,0.6935437110082887,0.7174471013453001
+D8.1,input,selective_both,other,,other,,0.6935437110082887,0.7174471013453001
+D8.2,output,conditional,other,,ask_time,ask_time,0.707255769829743,0.7174471013453001
+D8.2,output,implicit,other,,ask_time,ask_time,0.707255769829743,0.7174471013453001
+D8.2,output,implicit_semantic,other,,ask_time,ask_time,0.707255769829743,0.7174471013453001
+D8.2,output,implicit_open_set,other,,other,,0.707255769829743,0.7174471013453001
+D8.2,output,implicit_semantic_open_set,other,,other,,0.707255769829743,0.7174471013453001
+D8.2,output,selective_semantic,other,,ask_time,ask_time,0.707255769829743,0.7174471013453001
+D8.2,output,selective_open,other,,other,,0.707255769829743,0.7174471013453001
+D8.2,output,selective_both,other,,other,,0.707255769829743,0.7174471013453001
+D8.3,input,conditional,other,,ask_place,ask_place,0.6921957605981572,0.7174471013453001
+D8.3,input,implicit,other,,ask_place,ask_place,0.6921957605981572,0.7174471013453001
+D8.3,input,implicit_semantic,other,,ask_place,ask_place,0.6921957605981572,0.7174471013453001
+D8.3,input,implicit_open_set,other,,other,,0.6921957605981572,0.7174471013453001
+D8.3,input,implicit_semantic_open_set,other,,other,,0.6921957605981572,0.7174471013453001
+D8.3,input,selective_semantic,other,,ask_place,ask_place,0.6921957605981572,0.7174471013453001
+D8.3,input,selective_open,other,,other,,0.6921957605981572,0.7174471013453001
+D8.3,input,selective_both,other,,other,,0.6921957605981572,0.7174471013453001
+D8.4,output,conditional,other,,ask_time,ask_time,0.6947373679399398,0.7174471013453001
+D8.4,output,implicit,other,,ask_time,ask_time,0.6947373679399398,0.7174471013453001
+D8.4,output,implicit_semantic,other,,ask_time,ask_time,0.6947373679399398,0.7174471013453001
+D8.4,output,implicit_open_set,other,,other,,0.6947373679399398,0.7174471013453001
+D8.4,output,implicit_semantic_open_set,other,,other,,0.6947373679399398,0.7174471013453001
+D8.4,output,selective_semantic,other,,ask_time,ask_time,0.6947373679399398,0.7174471013453001
+D8.4,output,selective_open,other,,ask_time,ask_time,0.6947373679399398,0.7174471013453001
+D8.4,output,selective_both,other,,ask_time,ask_time,0.6947373679399398,0.7174471013453001
+D9.1,input,conditional,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.1,input,implicit,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.1,input,implicit_semantic,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.1,input,implicit_open_set,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.1,input,implicit_semantic_open_set,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.1,input,selective_semantic,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.1,input,selective_open,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.1,input,selective_both,ask_place,ask_place,ask_place,ask_place,0.745731251096089,0.7174471013453001
+D9.2,output,conditional,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.2,output,implicit,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.2,output,implicit_semantic,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.2,output,implicit_open_set,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.2,output,implicit_semantic_open_set,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.2,output,selective_semantic,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.2,output,selective_open,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.2,output,selective_both,give_place,ask_time give_place,ask_time,ask_time,0.794784679425419,0.7174471013453001
+D9.3,input,conditional,give_time,give_time,ask_time,ask_time,0.6946128741810664,0.7174471013453001
+D9.3,input,implicit,give_time,give_time,ask_time,ask_time,0.6946128741810664,0.7174471013453001
+D9.3,input,implicit_semantic,give_time,give_time,ask_time,ask_time,0.6946128741810664,0.7174471013453001
+D9.3,input,implicit_open_set,give_time,give_time,other,,0.6946128741810664,0.7174471013453001
+D9.3,input,implicit_semantic_open_set,give_time,give_time,other,,0.6946128741810664,0.7174471013453001
+D9.3,input,selective_semantic,give_time,give_time,ask_time,ask_time,0.6946128741810664,0.7174471013453001
+D9.3,input,selective_open,give_time,give_time,other,,0.6946128741810664,0.7174471013453001
+D9.3,input,selective_both,give_time,give_time,other,,0.6946128741810664,0.7174471013453001
+D9.4,output,conditional,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D9.4,output,implicit,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D9.4,output,implicit_semantic,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D9.4,output,implicit_open_set,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D9.4,output,implicit_semantic_open_set,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D9.4,output,selective_semantic,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D9.4,output,selective_open,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D9.4,output,selective_both,other,,give_time,give_time,0.72405129778247,0.7174471013453001
+D10.1,input,conditional,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.1,input,implicit,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.1,input,implicit_semantic,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.1,input,implicit_open_set,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.1,input,implicit_semantic_open_set,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.1,input,selective_semantic,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.1,input,selective_open,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.1,input,selective_both,give_lead,give_lead,give_lead,give_lead,0.725531575147599,0.7174471013453001
+D10.2,output,conditional,ask_code,ask_code,ask_code,ask_code,0.799467532562705,0.7174471013453001
+D10.2,output,implicit,ask_code,ask_code,ask_code,ask_code,0.799467532562705,0.7174471013453001
+D10.2,output,implicit_semantic,ask_code,ask_code,ask_code,ask_code give_lead,0.799467532562705,0.7174471013453001
+D10.2,output,implicit_open_set,ask_code,ask_code,ask_code,ask_code,0.799467532562705,0.7174471013453001
+D10.2,output,implicit_semantic_open_set,ask_code,ask_code,ask_code,ask_code give_lead,0.799467532562705,0.7174471013453001
+D10.2,output,selective_semantic,ask_code,ask_code,ask_code,ask_code,0.799467532562705,0.7174471013453001
+D10.2,output,selective_open,ask_code,ask_code,ask_code,ask_code,0.799467532562705,0.7174471013453001
+D10.2,output,selective_both,ask_code,ask_code,ask_code,ask_code,0.799467532562705,0.7174471013453001
+D10.3,input,conditional,give_code,give_code,ask_code,ask_code,0.6658937025283009,0.7174471013453001
+D10.3,input,implicit,give_code,give_code,ask_code,ask_code,0.6658937025283009,0.7174471013453001
+D10.3,input,implicit_semantic,give_code,give_code,ask_code,ask_code,0.6658937025283009,0.7174471013453001
+D10.3,input,implicit_open_set,give_code,give_code,other,,0.6658937025283009,0.7174471013453001
+D10.3,input,implicit_semantic_open_set,give_code,give_code,other,,0.6658937025283009,0.7174471013453001
+D10.3,input,selective_semantic,give_code,give_code,ask_code,ask_code,0.6658937025283009,0.7174471013453001
+D10.3,input,selective_open,give_code,give_code,other,,0.6658937025283009,0.7174471013453001
+D10.3,input,selective_both,give_code,give_code,other,,0.6658937025283009,0.7174471013453001
+D10.4,output,conditional,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D10.4,output,implicit,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D10.4,output,implicit_semantic,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D10.4,output,implicit_open_set,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D10.4,output,implicit_semantic_open_set,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D10.4,output,selective_semantic,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D10.4,output,selective_open,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D10.4,output,selective_both,give_code,give_code give_lead,give_code,give_code give_lead,0.7745991240755643,0.7174471013453001
+D11.1,input,conditional,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.1,input,implicit,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.1,input,implicit_semantic,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.1,input,implicit_open_set,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.1,input,implicit_semantic_open_set,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.1,input,selective_semantic,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.1,input,selective_open,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.1,input,selective_both,ask_time,ask_place ask_time,ask_time,ask_place ask_time,0.7867721383255315,0.7174471013453001
+D11.2,output,conditional,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.2,output,implicit,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.2,output,implicit_semantic,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.2,output,implicit_open_set,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.2,output,implicit_semantic_open_set,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.2,output,selective_semantic,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.2,output,selective_open,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.2,output,selective_both,give_time,give_place give_time,give_place,give_place give_time,0.7690866943900234,0.7174471013453001
+D11.3,input,conditional,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.3,input,implicit,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.3,input,implicit_semantic,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.3,input,implicit_open_set,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.3,input,implicit_semantic_open_set,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.3,input,selective_semantic,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.3,input,selective_open,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.3,input,selective_both,ask_place,ask_place,ask_place,ask_place,0.7951404545461429,0.7174471013453001
+D11.4,output,conditional,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D11.4,output,implicit,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D11.4,output,implicit_semantic,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D11.4,output,implicit_open_set,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D11.4,output,implicit_semantic_open_set,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D11.4,output,selective_semantic,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D11.4,output,selective_open,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D11.4,output,selective_both,give_place,give_place,give_lead,give_lead,0.7442425829209327,0.7174471013453001
+D12.1,input,conditional,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.1,input,implicit,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.1,input,implicit_semantic,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.1,input,implicit_open_set,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.1,input,implicit_semantic_open_set,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.1,input,selective_semantic,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.1,input,selective_open,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.1,input,selective_both,ask_code,ask_code,ask_code,ask_code,0.7977459658288737,0.7174471013453001
+D12.2,output,conditional,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.2,output,implicit,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.2,output,implicit_semantic,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.2,output,implicit_open_set,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.2,output,implicit_semantic_open_set,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.2,output,selective_semantic,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.2,output,selective_open,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.2,output,selective_both,ask_lead,ask_lead,ask_lead,ask_lead,0.7301320159422033,0.7174471013453001
+D12.3,input,conditional,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.3,input,implicit,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.3,input,implicit_semantic,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.3,input,implicit_open_set,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.3,input,implicit_semantic_open_set,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.3,input,selective_semantic,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.3,input,selective_open,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.3,input,selective_both,give_lead,give_lead,ask_lead,ask_lead,0.7216679674792825,0.7174471013453001
+D12.4,output,conditional,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+D12.4,output,implicit,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+D12.4,output,implicit_semantic,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+D12.4,output,implicit_open_set,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+D12.4,output,implicit_semantic_open_set,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+D12.4,output,selective_semantic,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+D12.4,output,selective_open,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+D12.4,output,selective_both,give_code,give_code,give_code,give_code,0.7713722544243709,0.7174471013453001
+A1,input,conditional,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A1,input,implicit,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A1,input,implicit_semantic,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A1,input,implicit_open_set,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A1,input,implicit_semantic_open_set,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A1,input,selective_semantic,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A1,input,selective_open,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A1,input,selective_both,other,,ask_code,ask_code,0.7179767034210158,0.7174471013453001
+A2,output,conditional,other,,give_place,give_place,0.7091217840998922,0.7174471013453001
+A2,output,implicit,other,,give_place,give_place,0.7091217840998922,0.7174471013453001
+A2,output,implicit_semantic,other,,give_place,give_place,0.7091217840998922,0.7174471013453001
+A2,output,implicit_open_set,other,,other,,0.7091217840998922,0.7174471013453001
+A2,output,implicit_semantic_open_set,other,,other,,0.7091217840998922,0.7174471013453001
+A2,output,selective_semantic,other,,give_place,give_place,0.7091217840998922,0.7174471013453001
+A2,output,selective_open,other,,other,,0.7091217840998922,0.7174471013453001
+A2,output,selective_both,other,,other,,0.7091217840998922,0.7174471013453001
+A3,input,conditional,other,,ask_lead,ask_lead,0.6588830410601503,0.7174471013453001
+A3,input,implicit,other,,ask_lead,ask_lead,0.6588830410601503,0.7174471013453001
+A3,input,implicit_semantic,other,,ask_lead,ask_lead,0.6588830410601503,0.7174471013453001
+A3,input,implicit_open_set,other,,other,,0.6588830410601503,0.7174471013453001
+A3,input,implicit_semantic_open_set,other,,other,,0.6588830410601503,0.7174471013453001
+A3,input,selective_semantic,other,,ask_lead,ask_lead,0.6588830410601503,0.7174471013453001
+A3,input,selective_open,other,,other,,0.6588830410601503,0.7174471013453001
+A3,input,selective_both,other,,other,,0.6588830410601503,0.7174471013453001
+A5,input,conditional,other,,ask_lead,ask_lead,0.7015107863978685,0.7174471013453001
+A5,input,implicit,other,,ask_lead,ask_lead,0.7015107863978685,0.7174471013453001
+A5,input,implicit_semantic,other,,ask_lead,ask_lead,0.7015107863978685,0.7174471013453001
+A5,input,implicit_open_set,other,,other,,0.7015107863978685,0.7174471013453001
+A5,input,implicit_semantic_open_set,other,,other,,0.7015107863978685,0.7174471013453001
+A5,input,selective_semantic,other,,ask_lead,ask_lead,0.7015107863978685,0.7174471013453001
+A5,input,selective_open,other,,other,,0.7015107863978685,0.7174471013453001
+A5,input,selective_both,other,,other,,0.7015107863978685,0.7174471013453001
+A7,input,conditional,other,,ask_lead,ask_lead,0.6673351504568892,0.7174471013453001
+A7,input,implicit,other,,ask_lead,ask_lead,0.6673351504568892,0.7174471013453001
+A7,input,implicit_semantic,other,,ask_lead,ask_lead,0.6673351504568892,0.7174471013453001
+A7,input,implicit_open_set,other,,other,,0.6673351504568892,0.7174471013453001
+A7,input,implicit_semantic_open_set,other,,other,,0.6673351504568892,0.7174471013453001
+A7,input,selective_semantic,other,,ask_lead,ask_lead,0.6673351504568892,0.7174471013453001
+A7,input,selective_open,other,,other,,0.6673351504568892,0.7174471013453001
+A7,input,selective_both,other,,other,,0.6673351504568892,0.7174471013453001
+A8,output,conditional,other,,give_place,give_place,0.7366075877565095,0.7174471013453001
+A8,output,implicit,other,,give_place,give_place,0.7366075877565095,0.7174471013453001
+A8,output,implicit_semantic,other,,ask_lead,ask_lead,0.7366075877565095,0.7174471013453001
+A8,output,implicit_open_set,other,,give_place,give_place,0.7366075877565095,0.7174471013453001
+A8,output,implicit_semantic_open_set,other,,ask_lead,ask_lead,0.7366075877565095,0.7174471013453001
+A8,output,selective_semantic,other,,ask_lead,ask_lead,0.7366075877565095,0.7174471013453001
+A8,output,selective_open,other,,give_place,give_place,0.7366075877565095,0.7174471013453001
+A8,output,selective_both,other,,ask_lead,ask_lead,0.7366075877565095,0.7174471013453001
+A9,input,conditional,other,,ask_lead,ask_lead,0.6779443240591547,0.7174471013453001
+A9,input,implicit,other,,ask_lead,ask_lead,0.6779443240591547,0.7174471013453001
+A9,input,implicit_semantic,other,,ask_lead,ask_lead,0.6779443240591547,0.7174471013453001
+A9,input,implicit_open_set,other,,other,,0.6779443240591547,0.7174471013453001
+A9,input,implicit_semantic_open_set,other,,other,,0.6779443240591547,0.7174471013453001
+A9,input,selective_semantic,other,,ask_lead,ask_lead,0.6779443240591547,0.7174471013453001
+A9,input,selective_open,other,,other,,0.6779443240591547,0.7174471013453001
+A9,input,selective_both,other,,other,,0.6779443240591547,0.7174471013453001
+A10,output,conditional,other,,give_lead,give_lead,0.7031154443352801,0.7174471013453001
+A10,output,implicit,other,,give_lead,give_lead,0.7031154443352801,0.7174471013453001
+A10,output,implicit_semantic,other,,ask_lead,ask_lead,0.7031154443352801,0.7174471013453001
+A10,output,implicit_open_set,other,,other,,0.7031154443352801,0.7174471013453001
+A10,output,implicit_semantic_open_set,other,,other,,0.7031154443352801,0.7174471013453001
+A10,output,selective_semantic,other,,ask_lead,ask_lead,0.7031154443352801,0.7174471013453001
+A10,output,selective_open,other,,other,,0.7031154443352801,0.7174471013453001
+A10,output,selective_both,other,,ask_lead,ask_lead,0.7031154443352801,0.7174471013453001
+A11,input,conditional,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A11,input,implicit,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A11,input,implicit_semantic,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A11,input,implicit_open_set,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A11,input,implicit_semantic_open_set,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A11,input,selective_semantic,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A11,input,selective_open,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A11,input,selective_both,other,,ask_code,ask_code,0.7702739413634347,0.7174471013453001
+A12,output,conditional,other,,give_lead,give_lead,0.7608650856352597,0.7174471013453001
+A12,output,implicit,other,,give_lead,give_lead,0.7608650856352597,0.7174471013453001
+A12,output,implicit_semantic,other,,ask_lead,ask_lead,0.7608650856352597,0.7174471013453001
+A12,output,implicit_open_set,other,,give_lead,give_lead,0.7608650856352597,0.7174471013453001
+A12,output,implicit_semantic_open_set,other,,ask_lead,ask_lead,0.7608650856352597,0.7174471013453001
+A12,output,selective_semantic,other,,ask_lead,ask_lead,0.7608650856352597,0.7174471013453001
+A12,output,selective_open,other,,give_lead,give_lead,0.7608650856352597,0.7174471013453001
+A12,output,selective_both,other,,ask_lead,ask_lead,0.7608650856352597,0.7174471013453001
+A13,input,conditional,other,,ask_lead,ask_lead,0.696218616855274,0.7174471013453001
+A13,input,implicit,other,,ask_lead,ask_lead,0.696218616855274,0.7174471013453001
+A13,input,implicit_semantic,other,,ask_lead,ask_lead,0.696218616855274,0.7174471013453001
+A13,input,implicit_open_set,other,,other,,0.696218616855274,0.7174471013453001
+A13,input,implicit_semantic_open_set,other,,other,,0.696218616855274,0.7174471013453001
+A13,input,selective_semantic,other,,ask_lead,ask_lead,0.696218616855274,0.7174471013453001
+A13,input,selective_open,other,,other,,0.696218616855274,0.7174471013453001
+A13,input,selective_both,other,,other,,0.696218616855274,0.7174471013453001
+A16,output,conditional,other,,other,,0.6369933486201944,0.7174471013453001
+A16,output,implicit,other,,other,,0.6369933486201944,0.7174471013453001
+A16,output,implicit_semantic,other,,other,,0.6369933486201944,0.7174471013453001
+A16,output,implicit_open_set,other,,other,,0.6369933486201944,0.7174471013453001
+A16,output,implicit_semantic_open_set,other,,other,,0.6369933486201944,0.7174471013453001
+A16,output,selective_semantic,other,,other,,0.6369933486201944,0.7174471013453001
+A16,output,selective_open,other,,other,,0.6369933486201944,0.7174471013453001
+A16,output,selective_both,other,,other,,0.6369933486201944,0.7174471013453001
+A18,output,conditional,other,,other,,0.6913805558468908,0.7174471013453001
+A18,output,implicit,other,,other,,0.6913805558468908,0.7174471013453001
+A18,output,implicit_semantic,other,,other,,0.6913805558468908,0.7174471013453001
+A18,output,implicit_open_set,other,,other,,0.6913805558468908,0.7174471013453001
+A18,output,implicit_semantic_open_set,other,,other,,0.6913805558468908,0.7174471013453001
+A18,output,selective_semantic,other,,other,,0.6913805558468908,0.7174471013453001
+A18,output,selective_open,other,,other,,0.6913805558468908,0.7174471013453001
+A18,output,selective_both,other,,other,,0.6913805558468908,0.7174471013453001
+A19,input,conditional,other,,ask_lead,ask_lead,0.7086273050958241,0.7174471013453001
+A19,input,implicit,other,,ask_lead,ask_lead,0.7086273050958241,0.7174471013453001
+A19,input,implicit_semantic,other,,ask_lead,ask_lead,0.7086273050958241,0.7174471013453001
+A19,input,implicit_open_set,other,,other,,0.7086273050958241,0.7174471013453001
+A19,input,implicit_semantic_open_set,other,,other,,0.7086273050958241,0.7174471013453001
+A19,input,selective_semantic,other,,ask_lead,ask_lead,0.7086273050958241,0.7174471013453001
+A19,input,selective_open,other,,other,,0.7086273050958241,0.7174471013453001
+A19,input,selective_both,other,,other,,0.7086273050958241,0.7174471013453001
+A20,output,conditional,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A20,output,implicit,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A20,output,implicit_semantic,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A20,output,implicit_open_set,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A20,output,implicit_semantic_open_set,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A20,output,selective_semantic,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A20,output,selective_open,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A20,output,selective_both,other,,give_code,give_code,0.7214531985865058,0.7174471013453001
+A22,output,conditional,other,,give_time,give_time,0.677091592914536,0.7174471013453001
+A22,output,implicit,other,,give_time,give_time,0.677091592914536,0.7174471013453001
+A22,output,implicit_semantic,other,,give_time,give_time,0.677091592914536,0.7174471013453001
+A22,output,implicit_open_set,other,,other,,0.677091592914536,0.7174471013453001
+A22,output,implicit_semantic_open_set,other,,other,,0.677091592914536,0.7174471013453001
+A22,output,selective_semantic,other,,give_time,give_time,0.677091592914536,0.7174471013453001
+A22,output,selective_open,other,,other,,0.677091592914536,0.7174471013453001
+A22,output,selective_both,other,,give_time,give_time,0.677091592914536,0.7174471013453001
+A24,output,conditional,other,,give_time,give_time,0.6604950939013747,0.7174471013453001
+A24,output,implicit,other,,give_time,give_time,0.6604950939013747,0.7174471013453001
+A24,output,implicit_semantic,other,,give_time,give_time,0.6604950939013747,0.7174471013453001
+A24,output,implicit_open_set,other,,other,,0.6604950939013747,0.7174471013453001
+A24,output,implicit_semantic_open_set,other,,other,,0.6604950939013747,0.7174471013453001
+A24,output,selective_semantic,other,,give_time,give_time,0.6604950939013747,0.7174471013453001
+A24,output,selective_open,other,,other,,0.6604950939013747,0.7174471013453001
+A24,output,selective_both,other,,other,,0.6604950939013747,0.7174471013453001
+A26,output,conditional,other,,other,,0.6477772111134357,0.7174471013453001
+A26,output,implicit,other,,other,,0.6477772111134357,0.7174471013453001
+A26,output,implicit_semantic,other,,other,,0.6477772111134357,0.7174471013453001
+A26,output,implicit_open_set,other,,other,,0.6477772111134357,0.7174471013453001
+A26,output,implicit_semantic_open_set,other,,other,,0.6477772111134357,0.7174471013453001
+A26,output,selective_semantic,other,,other,,0.6477772111134357,0.7174471013453001
+A26,output,selective_open,other,,other,,0.6477772111134357,0.7174471013453001
+A26,output,selective_both,other,,other,,0.6477772111134357,0.7174471013453001
+A28,output,conditional,other,,give_time,give_time,0.678726348746558,0.7174471013453001
+A28,output,implicit,other,,give_time,give_time,0.678726348746558,0.7174471013453001
+A28,output,implicit_semantic,other,,give_time,give_time,0.678726348746558,0.7174471013453001
+A28,output,implicit_open_set,other,,other,,0.678726348746558,0.7174471013453001
+A28,output,implicit_semantic_open_set,other,,other,,0.678726348746558,0.7174471013453001
+A28,output,selective_semantic,other,,give_time,give_time,0.678726348746558,0.7174471013453001
+A28,output,selective_open,other,,other,,0.678726348746558,0.7174471013453001
+A28,output,selective_both,other,,give_time,give_time,0.678726348746558,0.7174471013453001
+A30,output,conditional,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A30,output,implicit,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A30,output,implicit_semantic,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A30,output,implicit_open_set,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A30,output,implicit_semantic_open_set,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A30,output,selective_semantic,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A30,output,selective_open,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A30,output,selective_both,other,,give_time,give_time,0.7315262968274681,0.7174471013453001
+A34,output,conditional,other,,other,,0.650549762853629,0.7174471013453001
+A34,output,implicit,other,,other,,0.650549762853629,0.7174471013453001
+A34,output,implicit_semantic,other,,other,,0.650549762853629,0.7174471013453001
+A34,output,implicit_open_set,other,,other,,0.650549762853629,0.7174471013453001
+A34,output,implicit_semantic_open_set,other,,other,,0.650549762853629,0.7174471013453001
+A34,output,selective_semantic,other,,other,,0.650549762853629,0.7174471013453001
+A34,output,selective_open,other,,other,,0.650549762853629,0.7174471013453001
+A34,output,selective_both,other,,other,,0.650549762853629,0.7174471013453001
+A35,input,conditional,other,,ask_lead,ask_lead,0.6823188943838403,0.7174471013453001
+A35,input,implicit,other,,ask_lead,ask_lead,0.6823188943838403,0.7174471013453001
+A35,input,implicit_semantic,other,,ask_lead,ask_lead,0.6823188943838403,0.7174471013453001
+A35,input,implicit_open_set,other,,other,,0.6823188943838403,0.7174471013453001
+A35,input,implicit_semantic_open_set,other,,other,,0.6823188943838403,0.7174471013453001
+A35,input,selective_semantic,other,,ask_lead,ask_lead,0.6823188943838403,0.7174471013453001
+A35,input,selective_open,other,,other,,0.6823188943838403,0.7174471013453001
+A35,input,selective_both,other,,other,,0.6823188943838403,0.7174471013453001
+A36,output,conditional,other,,other,,0.6522993563345878,0.7174471013453001
+A36,output,implicit,other,,other,,0.6522993563345878,0.7174471013453001
+A36,output,implicit_semantic,other,,other,,0.6522993563345878,0.7174471013453001
+A36,output,implicit_open_set,other,,other,,0.6522993563345878,0.7174471013453001
+A36,output,implicit_semantic_open_set,other,,other,,0.6522993563345878,0.7174471013453001
+A36,output,selective_semantic,other,,other,,0.6522993563345878,0.7174471013453001
+A36,output,selective_open,other,,other,,0.6522993563345878,0.7174471013453001
+A36,output,selective_both,other,,other,,0.6522993563345878,0.7174471013453001
+A38,output,conditional,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A38,output,implicit,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A38,output,implicit_semantic,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A38,output,implicit_open_set,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A38,output,implicit_semantic_open_set,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A38,output,selective_semantic,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A38,output,selective_open,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A38,output,selective_both,other,,ask_time,ask_time,0.7210794764316972,0.7174471013453001
+A40,output,conditional,other,,give_place,give_place,0.6733693033033568,0.7174471013453001
+A40,output,implicit,other,,give_place,give_place,0.6733693033033568,0.7174471013453001
+A40,output,implicit_semantic,other,,give_place,give_place,0.6733693033033568,0.7174471013453001
+A40,output,implicit_open_set,other,,other,,0.6733693033033568,0.7174471013453001
+A40,output,implicit_semantic_open_set,other,,other,,0.6733693033033568,0.7174471013453001
+A40,output,selective_semantic,other,,give_place,give_place,0.6733693033033568,0.7174471013453001
+A40,output,selective_open,other,,other,,0.6733693033033568,0.7174471013453001
+A40,output,selective_both,other,,other,,0.6733693033033568,0.7174471013453001
+A51,input,conditional,other,,ask_lead,ask_lead,0.6747665549881958,0.7174471013453001
+A51,input,implicit,other,,ask_lead,ask_lead,0.6747665549881958,0.7174471013453001
+A51,input,implicit_semantic,other,,ask_lead,ask_lead,0.6747665549881958,0.7174471013453001
+A51,input,implicit_open_set,other,,other,,0.6747665549881958,0.7174471013453001
+A51,input,implicit_semantic_open_set,other,,other,,0.6747665549881958,0.7174471013453001
+A51,input,selective_semantic,other,,ask_lead,ask_lead,0.6747665549881958,0.7174471013453001
+A51,input,selective_open,other,,other,,0.6747665549881958,0.7174471013453001
+A51,input,selective_both,other,,other,,0.6747665549881958,0.7174471013453001
+A52,output,conditional,other,,give_time,give_time,0.6503596298963075,0.7174471013453001
+A52,output,implicit,other,,give_time,give_time,0.6503596298963075,0.7174471013453001
+A52,output,implicit_semantic,other,,give_time,give_time,0.6503596298963075,0.7174471013453001
+A52,output,implicit_open_set,other,,other,,0.6503596298963075,0.7174471013453001
+A52,output,implicit_semantic_open_set,other,,other,,0.6503596298963075,0.7174471013453001
+A52,output,selective_semantic,other,,give_time,give_time,0.6503596298963075,0.7174471013453001
+A52,output,selective_open,other,,other,,0.6503596298963075,0.7174471013453001
+A52,output,selective_both,other,,other,,0.6503596298963075,0.7174471013453001
+A54,output,conditional,other,,ask_time,ask_time,0.6902158447635927,0.7174471013453001
+A54,output,implicit,other,,ask_time,ask_time,0.6902158447635927,0.7174471013453001
+A54,output,implicit_semantic,other,,ask_time,ask_time,0.6902158447635927,0.7174471013453001
+A54,output,implicit_open_set,other,,other,,0.6902158447635927,0.7174471013453001
+A54,output,implicit_semantic_open_set,other,,other,,0.6902158447635927,0.7174471013453001
+A54,output,selective_semantic,other,,ask_time,ask_time,0.6902158447635927,0.7174471013453001
+A54,output,selective_open,other,,ask_time,ask_time,0.6902158447635927,0.7174471013453001
+A54,output,selective_both,other,,ask_time,ask_time,0.6902158447635927,0.7174471013453001
+A56,output,conditional,other,,give_time,give_time,0.7151507200670482,0.7174471013453001
+A56,output,implicit,other,,give_time,give_time,0.7151507200670482,0.7174471013453001
+A56,output,implicit_semantic,other,,give_time,give_time,0.7151507200670482,0.7174471013453001
+A56,output,implicit_open_set,other,,other,,0.7151507200670482,0.7174471013453001
+A56,output,implicit_semantic_open_set,other,,other,,0.7151507200670482,0.7174471013453001
+A56,output,selective_semantic,other,,give_time,give_time,0.7151507200670482,0.7174471013453001
+A56,output,selective_open,other,,other,,0.7151507200670482,0.7174471013453001
+A56,output,selective_both,other,,other,,0.7151507200670482,0.7174471013453001
+A60,output,conditional,other,,other,,0.6179593558486651,0.7174471013453001
+A60,output,implicit,other,,other,,0.6179593558486651,0.7174471013453001
+A60,output,implicit_semantic,other,,other,ask_code,0.6179593558486651,0.7174471013453001
+A60,output,implicit_open_set,other,,other,,0.6179593558486651,0.7174471013453001
+A60,output,implicit_semantic_open_set,other,,other,,0.6179593558486651,0.7174471013453001
+A60,output,selective_semantic,other,,other,ask_code,0.6179593558486651,0.7174471013453001
+A60,output,selective_open,other,,other,,0.6179593558486651,0.7174471013453001
+A60,output,selective_both,other,,other,,0.6179593558486651,0.7174471013453001
+A61,input,conditional,other,,ask_lead,ask_lead,0.6691856831020289,0.7174471013453001
+A61,input,implicit,other,,ask_lead,ask_lead,0.6691856831020289,0.7174471013453001
+A61,input,implicit_semantic,other,,ask_lead,ask_lead,0.6691856831020289,0.7174471013453001
+A61,input,implicit_open_set,other,,other,,0.6691856831020289,0.7174471013453001
+A61,input,implicit_semantic_open_set,other,,other,,0.6691856831020289,0.7174471013453001
+A61,input,selective_semantic,other,,ask_lead,ask_lead,0.6691856831020289,0.7174471013453001
+A61,input,selective_open,other,,other,,0.6691856831020289,0.7174471013453001
+A61,input,selective_both,other,,other,,0.6691856831020289,0.7174471013453001
+A62,output,conditional,other,,give_time,give_time,0.6969078020277237,0.7174471013453001
+A62,output,implicit,other,,give_time,give_time,0.6969078020277237,0.7174471013453001
+A62,output,implicit_semantic,other,,give_time,give_time,0.6969078020277237,0.7174471013453001
+A62,output,implicit_open_set,other,,other,,0.6969078020277237,0.7174471013453001
+A62,output,implicit_semantic_open_set,other,,other,,0.6969078020277237,0.7174471013453001
+A62,output,selective_semantic,other,,give_time,give_time,0.6969078020277237,0.7174471013453001
+A62,output,selective_open,other,,other,,0.6969078020277237,0.7174471013453001
+A62,output,selective_both,other,,other,,0.6969078020277237,0.7174471013453001
+A64,output,conditional,other,,give_code,give_code,0.7369738720407639,0.7174471013453001
+A64,output,implicit,other,,give_code,give_code,0.7369738720407639,0.7174471013453001
+A64,output,implicit_semantic,other,,give_code,give_code,0.7369738720407639,0.7174471013453001
+A64,output,implicit_open_set,other,,give_code,give_code,0.7369738720407639,0.7174471013453001
+A64,output,implicit_semantic_open_set,other,,give_code,give_code,0.7369738720407639,0.7174471013453001
+A64,output,selective_semantic,other,,give_code,give_code,0.7369738720407639,0.7174471013453001
+A64,output,selective_open,other,,give_code,give_code,0.7369738720407639,0.7174471013453001
+A64,output,selective_both,other,,give_code,give_code,0.7369738720407639,0.7174471013453001

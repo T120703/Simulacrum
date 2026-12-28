@@ -1,0 +1,59 @@
+ask_time|eh besok briefing relawan jadi jam brp ya
+give_time ask_place|Mulai setengah delapan pagi. Kamu sudah tahu titik kumpulnya di mana?
+give_place|di parkiran timur kan, aku kemarin udah survei
+give_place|Pindah sedikit, sekarang di depan pos satpam.
+
+give_code ask_lead|Kode proyek Layar udah keluar, LY-28. Btw siapa PIC-nya?
+give_lead|Yang pegang Layar sekarang Teh Mita.
+ask_lead|kirain masih Danu, jadi ketuanya Mita ya?
+give_lead|Iya, Danu cuma bantu bagian desain. Mita yang memimpin timnya.
+
+other|aku gagal masuk aplikasi lagi :(
+other|Ada pesan error yang muncul?
+other|kode error 403, padahal password bener
+other|Coba pakai akun kantor dulu.
+
+ask_code|kolom id proyek di kuitansi ini diisi apa sih
+give_code|Pakai AKN-09 buat proyek Akun.
+give_code|eh salah deng, di suratnya tertulis kode proyek AKN-90
+ask_code|Boleh pastikan lagi ID proyeknya yang mana sebelum aku revisi?
+
+give_time ask_place|Rapatnya diundur ke Jumat sore, tempatnya masih di lantai dua?
+give_place|Iya, ruang kaca di ujung lorong.
+ask_time|sore tuh abis asar atau jam lima?
+give_time|Jam empat lewat seperempat, biar nggak kemalaman.
+
+ask_lead ask_code|mau bikin tiket nih, butuh nama penanggung jawab sama kode proyek Suling
+give_lead give_code|Penanggung jawabnya Bang Yus, kodenya SLG42.
+other|sip makasih, aku terusin ke finance
+other|Siap, kabari kalau ada yang kurang.
+
+give_place|buat evaluasi nanti kita numpang di studio sebelah kantin aja
+ask_time|Oke. Kapan aku harus pesan studionya?
+give_time ask_lead|selasa jam 2 siang. yg mimpin evaluasi siapa btw?
+give_lead|Bu Risma yang pimpin, aku bantu catat.
+
+other|jam tanganku ketinggalan di kantor
+other|Mau kubantu tulis pesan ke grup?
+other|boleh, warnanya biru tua
+other|Teman-teman, ada yang lihat jam tangan biru tua?
+
+ask_place|aku dah sampe lobi, pada ngumpul di mana nih?
+give_place ask_time|Kami di teras belakang. Rapat lanjutannya mulai jam berapa?
+give_time|habis makan siang, sekitar setengah satu
+other|Oke, aku ambil makan dulu kalau begitu.
+
+give_lead|utk renovasi kios, PIC sekarang Nisa bukan Bayu
+ask_code|Dicatat. Apa kode proyek renovasinya juga berubah?
+give_code|nggak, tetap RK-5
+give_code give_lead|Jadi ID proyeknya RK-5 dan PIC-nya Nisa.
+
+ask_time ask_place|undangannya kehapus, rapat kapan dan di mana ya?
+give_time give_place|Besok pukul 11 di aula kecil dekat lift.
+ask_place|aula yg seberang musala itu bukan?
+give_place|Betul, persis di seberang musala.
+
+ask_code|aku lupa nomor proyek buat pengadaan kamera
+ask_lead|Siapa yang bertanggung jawab atas pengadaan itu?
+give_lead|koordinatornya Mas Eko, anak dokumentasi
+give_code|Ketemu. Kode proyek pengadaan kamera KMR-17.

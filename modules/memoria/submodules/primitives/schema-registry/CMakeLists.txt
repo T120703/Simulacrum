@@ -24,3 +24,9 @@ if(MEMORIA_BUILD_TESTS)
     )
     add_test(NAME memoria_schema_registry_tests COMMAND memoria_schema_registry_tests)
 endif()
+
+# Preserve the built-in templates when no external schema_paths are configured.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS behavior.json)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/behavior.json" BEHAVIOR_JSON)
+configure_file(src/behavior_schema.hpp.in behavior_schema.hpp @ONLY)
+target_include_directories(memoria-schema-registry PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

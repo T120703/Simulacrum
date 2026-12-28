@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "analytical",
+  "extends": "default",
+  "traits": {
+    "optimism": 0.65, "curiosity": 0.90, "warmth": 0.55, "patience": 0.80,
+    "courage": 0.60, "caution": 0.75, "resilience": 0.70, "emotionality": 0.45,
+    "composure": 0.80, "persistence": 0.60
+  },
+  "temperament": {
+    "positive": {"mass": 1.0, "spring": 36, "damping_ratio": 0.85},
+    "negative": {"mass": 1.3, "spring": 30, "damping_ratio": 0.95}
+  }
+}

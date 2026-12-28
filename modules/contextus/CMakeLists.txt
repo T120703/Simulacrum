@@ -30,7 +30,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 if(TARGET Simulacrum::Consilium::MemoriaAdapter)
-    add_library(contextus-runtime src/runtime.cpp)
+    add_library(contextus-runtime src/runtime.cpp src/discretio.cpp)
     add_library(Simulacrum::ContextusRuntime ALIAS contextus-runtime)
     target_link_libraries(contextus-runtime PUBLIC Simulacrum::Contextus
         Simulacrum::Consilium::MemoriaAdapter)
@@ -51,7 +51,17 @@ if(CONTEXTUS_BUILD_TESTS AND TARGET contextus-runtime AND MACHINA_ENABLE_LLAMA_C
 endif()
 
 if(TARGET contextus-live-tests)
+    add_executable(contextus-native-intent EXCLUDE_FROM_ALL tests/native_intent.cpp)
+    target_link_libraries(contextus-native-intent PRIVATE Simulacrum::ContextusRuntime
+        Simulacrum::Memoria::MachinaAdapter Simulacrum::Machina)
     add_executable(contextus-intent-benchmark EXCLUDE_FROM_ALL tests/benchmark_intent.cpp)
     target_link_libraries(contextus-intent-benchmark PRIVATE Simulacrum::ContextusRuntime
         Simulacrum::Memoria::MachinaAdapter Simulacrum::Machina)
+
+    add_executable(contextus-discretio-tests tests/test_discretio.cpp)
+    target_link_libraries(contextus-discretio-tests PRIVATE Simulacrum::ContextusRuntime
+        Simulacrum::Memoria::MachinaAdapter)
+    add_test(NAME contextus-discretio-tests COMMAND contextus-discretio-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/models/discretio.json")
+    set_tests_properties(contextus-discretio-tests PROPERTIES SKIP_RETURN_CODE 77)
 endif()

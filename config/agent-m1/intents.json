@@ -1,0 +1,661 @@
+{
+  "schema_version": 1,
+  "profile": "lam",
+  "gates": [
+    {
+      "schema_version": 1,
+      "depth": 0,
+      "lane": 0,
+      "mode": "lexical",
+      "packs": [
+        "lam"
+      ],
+      "scoring": {
+        "threshold": 0.42,
+        "top_k": 5
+      }
+    },
+    {
+      "schema_version": 1,
+      "depth": 0,
+      "lane": 1,
+      "mode": "lexical",
+      "packs": [
+        "tool"
+      ],
+      "scoring": {
+        "threshold": 0.38,
+        "top_k": 3
+      }
+    }
+  ],
+  "packs": [
+    {
+      "schema_version": 1,
+      "pack_id": "lam",
+      "enrich": {
+        "task.delegate": {
+          "cognitive.spawn_goal": "true"
+        },
+        "task.plan": {
+          "cognitive.spawn_goal": "true",
+          "cognitive.needs_plan": "true"
+        },
+        "mem.remember": {
+          "memory.remember": "true"
+        },
+        "mem.expand.episode": {
+          "memory.expand.episode": "true"
+        },
+        "mem.expand.document": {
+          "memory.expand.document": "true"
+        },
+        "mem.expand.neighbors": {
+          "memory.expand.neighbors": "true"
+        },
+        "mem.expand.superseded": {
+          "memory.expand.superseded": "true"
+        },
+        "mem.expand.conflict": {
+          "memory.expand.conflict": "true"
+        }
+      },
+      "defaults": {
+        "threshold": 0.42
+      },
+      "emit_rules": [
+        {
+          "name": "answer",
+          "kind": "reply",
+          "summary": "Respond to user",
+          "when": {
+            "match": "any",
+            "conditions": [
+              {
+                "source": "intent",
+                "key": "chat.direct",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "chat.reason",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "task.delegate",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "task.plan",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "chat.chitchat",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "mem.remember",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "mem.expand.episode",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "mem.expand.document",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "mem.expand.neighbors",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "mem.expand.superseded",
+                "op": "active"
+              },
+              {
+                "source": "intent",
+                "key": "mem.expand.conflict",
+                "op": "active"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "tool",
+      "enrich": {
+        "tool.fs_read": {
+          "dispatch.tier": "3",
+          "tool.name": "fs_read",
+          "tool.arg_mode": "path_range",
+          "return.default": "tier1"
+        },
+        "tool.fs_list": {
+          "dispatch.tier": "3",
+          "tool.name": "fs_list",
+          "tool.arg_mode": "dir_path",
+          "return.default": "tier1"
+        },
+        "tool.fs_grep": {
+          "dispatch.tier": "3",
+          "tool.name": "fs_grep",
+          "tool.arg_mode": "pattern",
+          "return.default": "tier1"
+        },
+        "tool.fs_write": {
+          "dispatch.tier": "3",
+          "tool.name": "fs_write",
+          "tool.arg_mode": "write_file",
+          "return.default": "tier1"
+        },
+        "tool.memory_recall": {
+          "dispatch.tier": "3",
+          "tool.name": "memory_recall",
+          "tool.arg_mode": "query",
+          "return.default": "tier1"
+        },
+        "tool.memory_note": {
+          "dispatch.tier": "3",
+          "tool.name": "memory_note",
+          "tool.arg_mode": "topic_note",
+          "return.default": "tier1"
+        },
+        "route.reasoning": {
+          "dispatch.tier": "2",
+          "reasoning.mode": "analyze",
+          "return.default": "tier1"
+        },
+        "route.plan": {
+          "dispatch.tier": "2",
+          "reasoning.mode": "plan",
+          "return.default": "tier1"
+        }
+      },
+      "defaults": {
+        "threshold": 0.38
+      },
+      "triggers": {
+        "guards": {
+          "tool.fs_read": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "has_workspace",
+                "op": "ne",
+                "value": "false"
+              }
+            ],
+            "match": "all"
+          },
+          "tool.fs_list": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "has_workspace",
+                "op": "ne",
+                "value": "false"
+              }
+            ],
+            "match": "all"
+          },
+          "tool.fs_grep": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "has_workspace",
+                "op": "ne",
+                "value": "false"
+              }
+            ],
+            "match": "all"
+          },
+          "tool.fs_write": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "has_workspace",
+                "op": "ne",
+                "value": "false"
+              }
+            ],
+            "match": "all"
+          },
+          "tool.memory_recall": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "memory_enabled",
+                "op": "ne",
+                "value": "false"
+              }
+            ],
+            "match": "all"
+          },
+          "tool.memory_note": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "memory_enabled",
+                "op": "ne",
+                "value": "false"
+              }
+            ],
+            "match": "all"
+          },
+          "route.reasoning": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "origin_tier",
+                "op": "ne",
+                "value": "tier2"
+              }
+            ],
+            "match": "all"
+          },
+          "route.plan": {
+            "conditions": [
+              {
+                "source": "state",
+                "key": "origin_tier",
+                "op": "ne",
+                "value": "tier2"
+              }
+            ],
+            "match": "all"
+          }
+        }
+      }
+    }
+  ],
+  "records": [
+    {
+      "key": "chat.direct",
+      "examples": [
+        "ringkas paragraf ini",
+        "terjemahkan kalimat ini ke bahasa Inggris",
+        "jawab pertanyaan singkat ini"
+      ],
+      "metadata": {
+        "role": "action"
+      },
+      "patterns": [
+        "ringkas paragraf ini",
+        "terjemahkan kalimat ini ke bahasa Inggris",
+        "jawab pertanyaan singkat ini"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "chat.reason",
+      "examples": [
+        "bandingkan dua usulan ini dan pilih satu",
+        "pertimbangkan kelebihan dan kekurangan kedua pilihan ini"
+      ],
+      "metadata": {
+        "role": "action"
+      },
+      "patterns": [
+        "bandingkan dua usulan ini dan pilih satu",
+        "pertimbangkan kelebihan dan kekurangan kedua pilihan ini"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "task.delegate",
+      "examples": [
+        "tolong kerjakan ini",
+        "periksa file di repo lalu perbaiki",
+        "cek kenapa build gagal",
+        "audit kode modul ini"
+      ],
+      "metadata": {
+        "role": "action"
+      },
+      "patterns": [
+        "tolong kerjakan ini",
+        "periksa file di repo lalu perbaiki",
+        "cek kenapa build gagal",
+        "audit kode modul ini",
+        "periksa file di repo"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "task.plan",
+      "examples": [
+        "buat rencana perbaikan lalu terapkan",
+        "pecah tugas ini menjadi beberapa langkah",
+        "investigasi, perbaiki, lalu verifikasi",
+        "tulis laporan beberapa bab",
+        "susun buku multi-bab beserta kesimpulan"
+      ],
+      "metadata": {
+        "role": "action"
+      },
+      "patterns": [
+        "buat rencana perbaikan lalu terapkan",
+        "pecah tugas ini menjadi beberapa langkah",
+        "investigasi, perbaiki, lalu verifikasi",
+        "tulis laporan beberapa bab",
+        "susun buku multi-bab beserta kesimpulan",
+        "buat rencana perbaikan",
+        "investigasi"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "chat.chitchat",
+      "threshold": 0.5,
+      "examples": [
+        "halo",
+        "hai",
+        "hello",
+        "hi",
+        "ok",
+        "oke siap",
+        "terima kasih",
+        "makasih banyak"
+      ],
+      "metadata": {
+        "role": "action"
+      },
+      "patterns": [
+        "halo",
+        "hai",
+        "hello",
+        "hi",
+        "ok",
+        "oke siap",
+        "terima kasih",
+        "makasih banyak"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "mem.remember",
+      "examples": [
+        "ingat bahwa saya",
+        "tolong ingat ini",
+        "catat keputusan ini",
+        "remember that I prefer"
+      ],
+      "metadata": {
+        "role": "action"
+      },
+      "patterns": [
+        "ingat bahwa saya",
+        "tolong ingat ini",
+        "catat keputusan ini",
+        "remember that I prefer"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "mem.expand.episode",
+      "examples": [
+        "kenapa dulu kita memutuskan ini",
+        "ceritakan kronologi kejadian kemarin",
+        "apa latar belakang diskusi sebelumnya"
+      ],
+      "metadata": {
+        "role": "domain"
+      },
+      "patterns": [
+        "kenapa dulu kita memutuskan ini",
+        "ceritakan kronologi kejadian kemarin",
+        "apa latar belakang diskusi sebelumnya"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "mem.expand.document",
+      "examples": [
+        "kutip isi dokumen aslinya",
+        "lihat detail dari dokumen sumber",
+        "bagian dokumen mana yang menjelaskan ini"
+      ],
+      "metadata": {
+        "role": "domain"
+      },
+      "patterns": [
+        "kutip isi dokumen aslinya",
+        "lihat detail dari dokumen sumber",
+        "bagian dokumen mana yang menjelaskan ini"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "mem.expand.neighbors",
+      "examples": [
+        "apa saja yang terkait dan terdampak",
+        "bagaimana hubungannya dengan komponen lain",
+        "jelaskan keterkaitan proyek ini"
+      ],
+      "metadata": {
+        "role": "domain"
+      },
+      "patterns": [
+        "apa saja yang terkait dan terdampak",
+        "bagaimana hubungannya dengan komponen lain",
+        "jelaskan keterkaitan proyek ini"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "mem.expand.superseded",
+      "examples": [
+        "apa riwayat perubahannya dari versi lama",
+        "sebelumnya keputusannya seperti apa",
+        "bagaimana evolusi aturan ini"
+      ],
+      "metadata": {
+        "role": "domain"
+      },
+      "patterns": [
+        "apa riwayat perubahannya dari versi lama",
+        "sebelumnya keputusannya seperti apa",
+        "bagaimana evolusi aturan ini"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "mem.expand.conflict",
+      "examples": [
+        "jelaskan konflik yang bertentangan",
+        "kenapa ada tanda konflik di memori",
+        "bandingkan dua pendapat yang berbeda"
+      ],
+      "metadata": {
+        "role": "domain"
+      },
+      "patterns": [
+        "jelaskan konflik yang bertentangan",
+        "kenapa ada tanda konflik di memori",
+        "bandingkan dua pendapat yang berbeda"
+      ],
+      "pack_id": "lam"
+    },
+    {
+      "key": "tool.fs_read",
+      "examples": [
+        "baca isi file",
+        "lihat isi berkas config atau kode",
+        "periksa baris di dalam file",
+        "read file contents"
+      ],
+      "negative_examples": [
+        "tulis atau ubah file baru",
+        "daftar folder direktori"
+      ],
+      "metadata": {
+        "role": "tool"
+      },
+      "patterns": [
+        "baca isi file",
+        "lihat isi berkas config atau kode",
+        "periksa baris di dalam file",
+        "read file contents"
+      ],
+      "pack_id": "tool"
+    },
+    {
+      "key": "tool.fs_list",
+      "examples": [
+        "lihat daftar file di folder",
+        "cek isi direktori workspace",
+        "list files in directory"
+      ],
+      "metadata": {
+        "role": "tool"
+      },
+      "patterns": [
+        "lihat daftar file di folder",
+        "cek isi direktori workspace",
+        "list files in directory"
+      ],
+      "pack_id": "tool"
+    },
+    {
+      "key": "tool.fs_grep",
+      "examples": [
+        "cari teks atau simbol di repo",
+        "grep fungsi atau variabel di kode",
+        "search pattern across workspace files"
+      ],
+      "metadata": {
+        "role": "tool"
+      },
+      "patterns": [
+        "cari teks atau simbol di repo",
+        "grep fungsi atau variabel di kode",
+        "search pattern across workspace files"
+      ],
+      "pack_id": "tool"
+    },
+    {
+      "key": "tool.fs_write",
+      "threshold": 0.45,
+      "examples": [
+        "tulis file baru ke workspace",
+        "simpan perubahan ke berkas",
+        "edit atau buat file kode"
+      ],
+      "metadata": {
+        "role": "tool"
+      },
+      "patterns": [
+        "tulis file baru ke workspace",
+        "simpan perubahan ke berkas",
+        "edit atau buat file kode"
+      ],
+      "pack_id": "tool"
+    },
+    {
+      "key": "tool.memory_recall",
+      "examples": [
+        "cari di memori jangka panjang",
+        "ingat kembali keputusan atau fakta sebelumnya",
+        "recall memory about topic"
+      ],
+      "metadata": {
+        "role": "tool"
+      },
+      "patterns": [
+        "cari di memori jangka panjang",
+        "ingat kembali keputusan atau fakta sebelumnya",
+        "recall memory about topic"
+      ],
+      "pack_id": "tool"
+    },
+    {
+      "key": "tool.memory_note",
+      "threshold": 0.45,
+      "examples": [
+        "catat observasi penting ke memori",
+        "simpan catatan fakta baru ke memory",
+        "save observation note to memory"
+      ],
+      "metadata": {
+        "role": "tool"
+      },
+      "patterns": [
+        "catat observasi penting ke memori",
+        "simpan catatan fakta baru ke memory",
+        "save observation note to memory"
+      ],
+      "pack_id": "tool"
+    },
+    {
+      "key": "route.reasoning",
+      "examples": [
+        "butuh analisis dan penalaran mendalam",
+        "bandingkan dan simpulkan dengan memori proyek",
+        "pikirkan secara mendalam sebelum menjawab"
+      ],
+      "metadata": {
+        "role": "route"
+      },
+      "patterns": [
+        "butuh analisis dan penalaran mendalam",
+        "bandingkan dan simpulkan dengan memori proyek",
+        "pikirkan secara mendalam sebelum menjawab"
+      ],
+      "pack_id": "tool"
+    },
+    {
+      "key": "route.plan",
+      "examples": [
+        "buat rencana kerja multi-langkah",
+        "pecah tugas kompleks menjadi beberapa sub-tugas",
+        "susun rencana investigasi dan verifikasi"
+      ],
+      "metadata": {
+        "role": "route"
+      },
+      "patterns": [
+        "buat rencana kerja multi-langkah",
+        "pecah tugas kompleks menjadi beberapa sub-tugas",
+        "susun rencana investigasi dan verifikasi"
+      ],
+      "pack_id": "tool"
+    }
+  ],
+  "emit": {
+    "max_per_run": 1
+  },
+  "preprocess": {
+    "split": {
+      "enabled": true,
+      "delimiters": [
+        ";",
+        ".",
+        "?",
+        "!",
+        "\n",
+        ","
+      ],
+      "connectors": [
+        "lalu",
+        "kemudian",
+        "terus",
+        "serta",
+        "then",
+        "also"
+      ],
+      "min_clause_chars": 2,
+      "max_clauses": 6
+    }
+  }
+}

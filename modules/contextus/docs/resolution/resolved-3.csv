@@ -1,0 +1,161 @@
+mode,case,group,label,gold,primary,pairs,calls,indices,ms
+conditional,1,input,ask_code,ask_code,ask_code,ask_code,0,,1.077965
+conditional,1,output,give_code,give_code,give_code,ask_code give_code,3,1 3 5,725.609914
+conditional,2,input,ask_time,ask_time,ask_time,ask_time,0,,0.047249
+conditional,2,output,give_time,give_code give_lead give_place give_time,give_time,give_code give_lead give_place give_time,0,,0.116954
+conditional,3,input,ask_place,ask_place,ask_place,ask_place,0,,0.034708
+conditional,3,output,give_place,give_place give_time,give_time,give_place give_time,0,,0.058623
+conditional,4,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.032958
+conditional,4,output,give_lead,give_lead give_place give_time,other,ask_lead give_lead give_place give_time,0,,0.321407
+conditional,5,input,ask_code,ask_code,ask_code,ask_code,0,,0.027707
+conditional,5,output,give_code,give_code,give_code,ask_code give_code,1,3,106.796999
+conditional,6,input,ask_time,ask_time,ask_time,ask_time,0,,0.086622
+conditional,6,output,give_time,give_time,give_time,give_time,2,1 2,307.022896
+conditional,7,input,ask_place,ask_place,ask_place,ask_place,0,,0.146121
+conditional,7,output,give_place,give_place,give_place,ask_place give_place,2,1 2,441.937115
+conditional,8,input,ask_lead,ask_lead,ask_lead,ask_lead,1,1,118.2078
+conditional,8,output,give_lead,give_lead,give_lead,give_lead,0,,0.093331
+conditional,9,input,ask_code,ask_code,ask_code,ask_code,0,,0.038498
+conditional,9,output,other,,ask_code,ask_code,0,,0.084873
+conditional,10,input,ask_time,ask_time,ask_time,ask_time,0,,0.03529
+conditional,10,output,give_time,give_time,give_time,give_time,6,3 6 11 14 19 22,675.480782
+conditional,11,input,ask_place,ask_place,ask_place,ask_place,0,,0.055707
+conditional,11,output,ask_place,ask_place,ask_place,ask_place,0,,0.063581
+conditional,12,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.037624
+conditional,12,output,other,ask_lead,other,ask_lead,0,,0.074956
+conditional,13,input,ask_code,ask_code,ask_code,ask_code,0,,0.03179
+conditional,13,output,give_code,give_code,give_code,give_code give_time,1,17,202.81786
+conditional,14,input,ask_time,ask_time,ask_time,ask_time,0,,0.067665
+conditional,14,output,give_time,give_time,give_time,give_time,0,,0.116954
+conditional,15,input,ask_place,ask_place,ask_place,ask_place,0,,0.04054
+conditional,15,output,give_place,give_code give_lead give_place give_time,give_code,ask_place give_code give_lead give_place give_time,0,,0.391988
+conditional,16,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.04929
+conditional,16,output,give_lead,give_code give_lead give_place give_time,give_lead,give_code give_lead give_place give_time,1,3,154.311761
+conditional,17,input,ask_code,ask_code,ask_code,ask_code,0,,0.097414
+conditional,17,output,give_code,give_code,ask_code,ask_code,0,,0.05629
+conditional,18,input,ask_time,ask_time,ask_time,ask_time,0,,0.036165
+conditional,18,output,other,,other,,0,,0.093913
+conditional,19,input,ask_place,ask_place,ask_place,ask_place,0,,0.038207
+conditional,19,output,other,give_code give_lead,other,give_code give_lead give_place give_time,0,,0.445069
+conditional,20,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.032958
+conditional,20,output,give_lead,give_code give_lead,give_lead,ask_code ask_lead ask_time give_lead,1,1,414.413444
+conditional,21,input,ask_code,ask_code,ask_code,ask_code,0,,0.053081
+conditional,21,output,give_code,give_code give_lead give_place give_time,give_code,ask_code give_code give_lead give_place give_time,2,5 8,507.760976
+conditional,22,input,ask_time,ask_time,ask_time,ask_time,0,,0.098288
+conditional,22,output,give_time,give_place give_time,give_time,give_place give_time,0,,0.090414
+conditional,23,input,ask_place,ask_place,ask_place,ask_place,0,,0.035583
+conditional,23,output,other,give_place give_time,other,give_place give_time,0,,0.292824
+conditional,24,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.040832
+conditional,24,output,give_lead,give_code give_lead,give_code,give_code give_lead,0,,0.136495
+conditional,25,input,give_code,give_code,give_code,give_code,0,,0.045207
+conditional,25,output,ask_time,ask_time give_code,ask_time,ask_time give_code,1,1,181.22823
+conditional,26,input,give_time,give_time,give_time,give_time,0,,0.064456
+conditional,26,output,give_time,give_place give_time,give_time,give_place give_time,0,,0.053373
+conditional,27,input,give_place,give_place,give_place,give_place,0,,0.046373
+conditional,27,output,other,give_code give_lead give_place give_time,give_code,ask_code give_lead give_time,3,3 4 5,387.045219
+conditional,28,input,give_lead,give_lead,give_lead,give_lead give_time,0,,0.065622
+conditional,28,output,give_code,give_code give_lead give_place give_time,give_code,ask_code give_code give_lead give_time,5,3 4 7 8 9,1120.181163
+conditional,29,input,give_code,give_code,give_code,give_code,0,,0.065623
+conditional,29,output,ask_place,ask_place,ask_place,ask_place,0,,0.112871
+conditional,30,input,give_time,give_time,give_time,give_time,0,,0.048415
+conditional,30,output,other,,ask_lead,ask_lead,1,2,240.569996
+conditional,31,input,give_place,give_place,give_place,give_place,0,,0.083997
+conditional,31,output,other,ask_code give_place give_time,give_code,ask_code give_code give_place give_time,3,3 4 7,902.921331
+conditional,32,input,give_lead,give_lead,give_lead,give_lead,0,,0.107621
+conditional,32,output,other,give_code give_place give_time,other,ask_code give_place give_time,1,2,163.980511
+conditional,33,output,give_code,ask_code give_code,ask_code,ask_code give_code,1,2,230.697405
+conditional,34,output,give_time,give_time,give_time,give_time,0,,0.167411
+conditional,35,output,give_place,give_place,give_place,give_place,0,,0.105288
+conditional,36,output,give_code,give_code,give_code,give_code,0,,0.176744
+conditional,37,output,give_place,give_code give_place give_time,ask_code,give_code give_time,0,,0.105871
+conditional,38,output,give_time,give_time,give_time,give_time,0,,0.125121
+conditional,39,output,give_place,ask_code give_place,give_code,ask_code give_place,1,2,268.441655
+conditional,40,output,ask_time,ask_time,ask_time,ask_time,0,,0.085455
+conditional,41,scripted,ask_time,ask_time,ask_time,ask_time,0,,0.037332
+conditional,42,scripted,ask_place,ask_place,ask_place,ask_place,0,,0.039957
+conditional,43,scripted,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.041707
+conditional,44,scripted,ask_code,ask_code,ask_code,ask_code,0,,0.034707
+conditional,45,scripted,ask_place,ask_place,ask_place,ask_place,1,1,142.751949
+conditional,46,scripted,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.089831
+conditional,47,scripted,ask_code,ask_code,ask_code,ask_code,0,,0.032082
+conditional,48,scripted,ask_time,ask_time,ask_time,ask_time,1,1,142.588621
+resolved,1,input,ask_code,ask_code,ask_code,ask_code,0,,0.097705
+resolved,1,output,give_code,give_code,give_code,ask_code give_code,3,1 3 5,728.494366
+resolved,2,input,ask_time,ask_time,ask_time,ask_time,0,,0.043165
+resolved,2,output,give_time,give_code give_lead give_place give_time,give_time,give_code give_lead give_place give_time,0,,0.098288
+resolved,3,input,ask_place,ask_place,ask_place,ask_place,0,,0.034124
+resolved,3,output,give_place,give_place give_time,give_time,give_place give_time,0,,0.058332
+resolved,4,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.030915
+resolved,4,output,give_lead,give_lead give_place give_time,other,ask_lead give_lead give_place give_time,0,,0.320823
+resolved,5,input,ask_code,ask_code,ask_code,ask_code,0,,0.027124
+resolved,5,output,give_code,give_code,give_code,ask_code give_code,1,3,105.327377
+resolved,6,input,ask_time,ask_time,ask_time,ask_time,0,,0.096539
+resolved,6,output,give_time,give_time,give_time,give_time,2,1 2,308.138009
+resolved,7,input,ask_place,ask_place,ask_place,ask_place,0,,0.133579
+resolved,7,output,give_place,give_place,give_place,give_place,2,1 2,441.145417
+resolved,8,input,ask_lead,ask_lead,ask_lead,ask_lead,1,1,116.69385
+resolved,8,output,give_lead,give_lead,give_lead,give_lead,0,,0.10558
+resolved,9,input,ask_code,ask_code,ask_code,ask_code,0,,0.040249
+resolved,9,output,other,,ask_code,ask_code,0,,0.111997
+resolved,10,input,ask_time,ask_time,ask_time,ask_time,0,,0.03879
+resolved,10,output,give_time,give_time,give_time,give_time,6,3 6 11 14 19 22,664.851859
+resolved,11,input,ask_place,ask_place,ask_place,ask_place,0,,0.055706
+resolved,11,output,ask_place,ask_place,ask_place,ask_place,0,,0.059499
+resolved,12,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.03704
+resolved,12,output,other,ask_lead,other,ask_lead,0,,0.07554
+resolved,13,input,ask_code,ask_code,ask_code,ask_code,0,,0.031207
+resolved,13,output,give_code,give_code,give_code,give_code give_time,1,17,202.279238
+resolved,14,input,ask_time,ask_time,ask_time,ask_time,0,,0.069414
+resolved,14,output,give_time,give_time,give_time,give_time,0,,0.114038
+resolved,15,input,ask_place,ask_place,ask_place,ask_place,0,,0.039082
+resolved,15,output,give_place,give_code give_lead give_place give_time,give_code,ask_place give_code give_lead give_place give_time,0,,0.387321
+resolved,16,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.048707
+resolved,16,output,give_lead,give_code give_lead give_place give_time,give_lead,give_code give_lead give_place give_time,1,3,156.099094
+resolved,17,input,ask_code,ask_code,ask_code,ask_code,0,,0.085748
+resolved,17,output,give_code,give_code,ask_code,ask_code,0,,0.053665
+resolved,18,input,ask_time,ask_time,ask_time,ask_time,0,,0.05279
+resolved,18,output,other,,other,,0,,0.098288
+resolved,19,input,ask_place,ask_place,ask_place,ask_place,0,,0.039082
+resolved,19,output,other,give_code give_lead,other,give_code give_lead give_place give_time,0,,0.422611
+resolved,20,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.031208
+resolved,20,output,give_lead,give_code give_lead,give_lead,ask_code ask_lead give_lead give_time,1,1,416.737516
+resolved,21,input,ask_code,ask_code,ask_code,ask_code,0,,0.04754
+resolved,21,output,give_code,give_code give_lead give_place give_time,give_code,ask_code give_code give_lead give_place give_time,2,5 8,509.11065
+resolved,22,input,ask_time,ask_time,ask_time,ask_time,0,,0.066206
+resolved,22,output,give_time,give_place give_time,give_time,give_place give_time,0,,0.083122
+resolved,23,input,ask_place,ask_place,ask_place,ask_place,0,,0.033249
+resolved,23,output,other,give_place give_time,other,give_place give_time,0,,0.29224
+resolved,24,input,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.039957
+resolved,24,output,give_lead,give_code give_lead,give_code,give_code give_lead,0,,0.135912
+resolved,25,input,give_code,give_code,give_code,give_code,0,,0.04579
+resolved,25,output,ask_time,ask_time give_code,ask_time,ask_time give_code,1,1,181.243464
+resolved,26,input,give_time,give_time,give_time,give_time,0,,0.062123
+resolved,26,output,give_time,give_place give_time,give_time,give_place give_time,0,,0.05279
+resolved,27,input,give_place,give_place,give_place,give_place,0,,0.046956
+resolved,27,output,other,give_code give_lead give_place give_time,give_code,ask_code give_lead give_time,3,3 4 5,388.987207
+resolved,28,input,give_lead,give_lead,give_lead,give_lead give_time,0,,0.055414
+resolved,28,output,give_code,give_code give_lead give_place give_time,give_code,ask_code give_code give_lead give_time,5,3 4 7 8 9,1119.990517
+resolved,29,input,give_code,give_code,give_code,give_code,0,,0.06504
+resolved,29,output,ask_place,ask_place,ask_place,ask_place,0,,0.112288
+resolved,30,input,give_time,give_time,give_time,give_time,0,,0.04754
+resolved,30,output,other,,give_lead,give_lead,1,2,240.676824
+resolved,31,input,give_place,give_place,give_place,give_place,0,,0.077289
+resolved,31,output,other,ask_code give_place give_time,give_code,ask_code give_code give_place give_time,3,3 4 7,907.787074
+resolved,32,input,give_lead,give_lead,give_lead,give_lead,0,,0.129787
+resolved,32,output,other,give_code give_place give_time,other,ask_code give_place give_time,1,2,163.168012
+resolved,33,output,give_code,ask_code give_code,ask_code,ask_code give_code,1,2,231.078685
+resolved,34,output,give_time,give_time,give_time,give_time,0,,0.159536
+resolved,35,output,give_place,give_place,give_place,give_place,0,,0.104122
+resolved,36,output,give_code,give_code,give_code,give_code,0,,0.196869
+resolved,37,output,give_place,give_code give_place give_time,ask_code,give_code give_time,0,,0.106455
+resolved,38,output,give_time,give_time,give_time,give_time,0,,0.125996
+resolved,39,output,give_place,ask_code give_place,give_code,ask_code give_place,1,2,268.806026
+resolved,40,output,ask_time,ask_time,ask_time,ask_time,0,,0.080206
+resolved,41,scripted,ask_time,ask_time,ask_time,ask_time,0,,0.034124
+resolved,42,scripted,ask_place,ask_place,ask_place,ask_place,0,,0.038207
+resolved,43,scripted,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.040541
+resolved,44,scripted,ask_code,ask_code,ask_code,ask_code,0,,0.03354
+resolved,45,scripted,ask_place,ask_place,ask_place,ask_place,1,1,141.760362
+resolved,46,scripted,ask_lead,ask_lead,ask_lead,ask_lead,0,,0.093914
+resolved,47,scripted,ask_code,ask_code,ask_code,ask_code,0,,0.031791
+resolved,48,scripted,ask_time,ask_time,ask_time,ask_time,1,1,143.07107

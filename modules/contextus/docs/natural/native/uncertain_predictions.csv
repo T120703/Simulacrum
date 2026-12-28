@@ -1,0 +1,82 @@
+id,previous,phase,method,label,gold,primary,pairs,status,before,gap,confidence,cues,routed,old_routed
+D1.1,,input,uncertain_only,ask_time,ask_time,give_time,give_time,resolved,give_time,0.026828348636627197,0.7519474029541016,time,0,0
+D1.2,D1.1,output,uncertain_only,give_time,ask_place give_time,ask_place,ask_place,resolved,ask_place,0.0137673020362854,0.7650400400161743,ask place,0,0
+D1.3,D1.2,input,uncertain_only,give_place,give_place,give_place,give_place,resolved,give_place,0.0014102458953857422,0.6908724904060364,,0,0
+D1.4,D1.3,output,uncertain_only,give_place,give_place,other,,unknown,other,0.006967782974243164,0.6942769289016724,,0,0
+D2.1,,input,uncertain_only,give_code,ask_lead give_code,ask_code,ask_code ask_lead,resolved,ask_code,0.05397748947143555,0.7712804079055786,ask code lead,0,0
+D2.2,D2.1,output,uncertain_only,give_lead,give_lead,other,,unknown,other,0.022836148738861084,0.7121772766113281,,0,0
+D2.3,D2.2,input,uncertain_only,ask_lead,ask_lead,ask_lead,ask_lead,resolved,ask_lead,0.05180203914642334,0.7648264765739441,ask lead,0,0
+D2.4,D2.3,output,uncertain_only,give_lead,give_lead,give_lead,give_lead,resolved,give_lead,0.061480581760406494,0.7655688524246216,lead,0,0
+D3.1,,input,uncertain_only,other,,other,,unknown,other,0.013040661811828613,0.6816104650497437,,0,0
+D3.2,D3.1,output,uncertain_only,other,,ask_code,ask_code,resolved,ask_code,0.03227198123931885,0.6709267497062683,ask,0,0
+D3.3,D3.2,input,uncertain_only,other,,give_code,give_code,resolved,give_code,0.051665663719177246,0.6778396964073181,code,0,0
+D3.4,D3.3,output,uncertain_only,other,,other,,unknown,other,0.008444905281066895,0.6933809518814087,,0,0
+D4.1,,input,uncertain_only,ask_code,ask_code,ask_code,ask_code,resolved,ask_code,0.07414394617080688,0.797202467918396,ask code,0,0
+D4.2,D4.1,output,uncertain_only,give_code,give_code,give_code,give_code,resolved,give_code,0.03810387849807739,0.7389370203018188,,0,0
+D4.3,D4.2,input,uncertain_only,give_code,give_code,give_code,give_code,resolved,give_code,0.050837814807891846,0.7299444675445557,code,0,0
+D4.4,D4.3,output,uncertain_only,ask_code,ask_code,ask_code,ask_code,resolved,ask_code,0.06768643856048584,0.7850897312164307,ask code,0,0
+D5.1,,input,uncertain_only,give_time,ask_place give_time,ask_place,ask_place ask_time,resolved,ask_place,0.022594690322875977,0.7859303951263428,ask place time,0,0
+D5.2,D5.1,output,uncertain_only,give_place,give_place,give_place,give_place,resolved,give_place,0.05866199731826782,0.7238566279411316,place,0,0
+D5.3,D5.2,input,uncertain_only,ask_time,ask_time,ask_time,ask_time,resolved,ask_time,0.017226696014404297,0.727711021900177,ask time,0,0
+D5.4,D5.3,output,uncertain_only,give_time,give_time,give_time,give_time,resolved,give_time,0.032119691371917725,0.755109429359436,time,0,0
+D6.1,,input,uncertain_only,ask_lead,ask_code ask_lead,ask_code,ask_code ask_lead,resolved,ask_code,0.060736119747161865,0.7926517128944397,ask code lead,0,0
+D6.2,D6.1,output,uncertain_only,give_lead,give_code give_lead,ask_lead,ask_lead give_code,resolved,ask_lead,0.006972849369049072,0.6959498524665833,code lead,0,0
+D6.3,D6.2,input,uncertain_only,other,,other,,unknown,other,0.011308431625366211,0.6536206007003784,block,0,0
+D6.4,D6.3,output,uncertain_only,other,,other,,unknown,other,0.005657970905303955,0.7068036794662476,ask,0,1
+D7.1,,input,uncertain_only,give_place,give_place,other,,unknown,other,0.012528181076049805,0.7400206327438354,,0,0
+D7.2,D7.1,output,uncertain_only,ask_time,ask_time,ask_time,ask_time,resolved,ask_time,0.018669605255126953,0.7005075216293335,ask time,0,0
+D7.3,D7.2,input,uncertain_only,give_time,ask_lead give_time,give_time,give_time,resolved,give_time,0.0013341903686523438,0.7121611833572388,ask time,0,0
+D7.4,D7.3,output,uncertain_only,give_lead,give_lead,give_lead,give_lead,resolved,give_lead,0.061163127422332764,0.7590259909629822,,0,0
+D8.1,,input,uncertain_only,other,,give_time,give_time,resolved,give_time,0.005476117134094238,0.6862683296203613,time,0,0
+D8.2,D8.1,output,uncertain_only,other,,other,,unknown,other,0.003189384937286377,0.7024059295654297,ask,0,1
+D8.3,D8.2,input,uncertain_only,other,,other,,unknown,other,0.00985419750213623,0.6699916124343872,,0,0
+D8.4,D8.3,output,uncertain_only,other,,other,,unknown,other,0.005544722080230713,0.6602078676223755,ask time,0,1
+D9.1,,input,uncertain_only,ask_place,ask_place,ask_place,ask_place,resolved,ask_place,0.0663333535194397,0.7877718806266785,ask place,0,0
+D9.2,D9.1,output,uncertain_only,give_place,ask_time give_place,ask_time,ask_time,resolved,ask_time,0.01909428834915161,0.7941402792930603,ask time,0,0
+D9.3,D9.2,input,uncertain_only,give_time,give_time,give_time,give_time,resolved,give_time,0.0216825008392334,0.6735280752182007,,0,0
+D9.4,D9.3,output,uncertain_only,other,,other,,unknown,other,0.01205587387084961,0.6989616751670837,,0,0
+D10.1,,input,uncertain_only,give_lead,give_lead,give_lead,give_lead,resolved,give_lead,0.0064356327056884766,0.7065754532814026,lead,0,0
+D10.2,D10.1,output,uncertain_only,ask_code,ask_code,ask_code,ask_code,resolved,ask_code,0.0941353440284729,0.8231236338615417,ask code,0,0
+D10.3,D10.2,input,uncertain_only,give_code,give_code,give_code,give_code,resolved,give_code,0.0497819185256958,0.6164467930793762,,0,0
+D10.4,D10.3,output,uncertain_only,give_code,give_code give_lead,give_code,give_code give_lead,resolved,give_code,0.06077682971954346,0.7712562680244446,code lead,0,0
+D11.1,,input,uncertain_only,ask_time,ask_place ask_time,ask_place,ask_place ask_time,resolved,ask_place,0.007232010364532471,0.7615665197372437,ask place time,0,0
+D11.2,D11.1,output,uncertain_only,give_time,give_place give_time,give_time,give_place give_time,resolved,give_time,0.003291606903076172,0.7542979121208191,place time,0,0
+D11.3,D11.2,input,uncertain_only,ask_place,ask_place,ask_place,ask_place,resolved,ask_place,0.08276456594467163,0.7918621897697449,ask place,0,0
+D11.4,D11.3,output,uncertain_only,give_place,give_place,give_place,give_place,resolved,give_place,0.01368945837020874,0.7314890027046204,,0,0
+D12.1,,input,uncertain_only,ask_code,ask_code,ask_code,ask_code,resolved,ask_code,0.045218050479888916,0.7920389175415039,ask,0,0
+D12.2,D12.1,output,uncertain_only,ask_lead,ask_lead,ask_lead,ask_lead,resolved,ask_lead,0.050949037075042725,0.713890016078949,ask lead,0,0
+D12.3,D12.2,input,uncertain_only,give_lead,give_lead,give_lead,give_lead,resolved,give_lead,0.016098856925964355,0.7304837107658386,,0,0
+D12.4,D12.3,output,uncertain_only,give_code,give_code,give_code,give_code,resolved,give_code,0.043392956256866455,0.7591485381126404,code,0,0
+A1,,input,uncertain_only,other,,other,,uncertain,other,0.021575510501861572,0.7002401351928711,ask,1,1
+A2,A1,output,uncertain_only,other,,other,,unknown,other,0.000778496265411377,0.6777364015579224,ask block,0,0
+A3,,input,uncertain_only,other,,other,,unknown,other,0.0029321908950805664,0.6582046747207642,ask,0,1
+A5,,input,uncertain_only,other,,other,,uncertain,other,0.022394955158233643,0.6898765563964844,ask,1,1
+A7,,input,uncertain_only,other,,other,,unknown,other,0.02618086338043213,0.6829134821891785,,0,0
+A8,A7,output,uncertain_only,other,,other,,unknown,other,0.004892289638519287,0.7086455821990967,ask block,0,0
+A9,,input,uncertain_only,other,,other,,unknown,other,0.0021038055419921875,0.6725422739982605,ask,0,1
+A10,A9,output,uncertain_only,other,,other,,unknown,other,0.0007245540618896484,0.6759689450263977,ask block,0,0
+A11,,input,uncertain_only,other,,ask_code,ask_code,uncertain,other,0.028374791145324707,0.7826091051101685,ask,1,1
+A12,A11,output,uncertain_only,other,,other,,unknown,other,0.009294867515563965,0.768305778503418,ask block,0,0
+A13,,input,uncertain_only,other,,other,,unknown,other,0.010033786296844482,0.6767483949661255,,0,0
+A16,A15,output,uncertain_only,other,,other,,unknown,other,0.025673389434814453,0.6469345092773438,block,0,0
+A18,A17,output,uncertain_only,other,,other,,unknown,other,0.001703798770904541,0.6778996586799622,block,0,0
+A19,,input,uncertain_only,other,,other,,unknown,other,0.003085494041442871,0.691367506980896,block,0,0
+A20,A19,output,uncertain_only,other,,other,,unknown,other,0.02751612663269043,0.74210524559021,block,0,0
+A22,A21,output,uncertain_only,other,,other,,unknown,other,0.012162864208221436,0.6836081743240356,,0,0
+A24,A23,output,uncertain_only,other,,other,,unknown,other,0.007346630096435547,0.6754211783409119,ask,0,1
+A26,A25,output,uncertain_only,other,,other,,unknown,other,0.007898926734924316,0.6646392941474915,block,0,0
+A28,A27,output,uncertain_only,other,,give_time,give_time,uncertain,other,0.012247562408447266,0.6947598457336426,ask,1,1
+A30,A29,output,uncertain_only,other,,give_time,give_time,resolved,give_time,0.034990131855010986,0.7252904772758484,,0,0
+A34,A33,output,uncertain_only,other,,other,,unknown,other,0.001650094985961914,0.6812547445297241,block,0,0
+A35,,input,uncertain_only,other,,other,,uncertain,other,0.01785677671432495,0.6805944442749023,ask,1,1
+A36,A35,output,uncertain_only,other,,other,,unknown,other,0.005325436592102051,0.680448055267334,block,0,0
+A38,A37,output,uncertain_only,other,,other,,uncertain,other,0.01336526870727539,0.7115653157234192,ask,1,1
+A40,A39,output,uncertain_only,other,,other,,unknown,other,0.006412088871002197,0.6543660163879395,ask block,0,0
+A51,,input,uncertain_only,other,,other,,unknown,other,0.00531005859375,0.6630037426948547,ask,0,1
+A52,A51,output,uncertain_only,other,,other,,uncertain,other,0.013532936573028564,0.6835862994194031,ask,1,1
+A54,A53,output,uncertain_only,other,,other,,unknown,other,0.0013490915298461914,0.6648657321929932,ask time,0,1
+A56,A55,output,uncertain_only,other,,other,,unknown,other,0.00782543420791626,0.7065039873123169,ask,0,1
+A60,A59,output,uncertain_only,other,,other,,unknown,other,0.012923061847686768,0.6378850936889648,,0,0
+A61,,input,uncertain_only,other,,other,,unknown,other,0.013829827308654785,0.6680583953857422,,0,0
+A62,A61,output,uncertain_only,other,,other,,unknown,other,0.009793221950531006,0.6663692593574524,block,0,0
+A64,A63,output,uncertain_only,other,,other,,uncertain,other,0.020264387130737305,0.7234851717948914,ask,1,1

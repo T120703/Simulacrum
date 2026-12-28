@@ -1,0 +1,81 @@
+case,group,label,gold,spans,rules,rules_primary,whole,whole_primary,local,local_primary,hybrid,hybrid_primary,nearest,nearest_primary
+1,input,ask_code,ask_code,1,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code
+1,output,give_code,give_code,6,give_code,give_code,ask_code,ask_code,ask_code give_code,give_code,give_code,give_code,ask_code give_lead,give_code
+2,input,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time
+2,output,give_time,give_code give_lead give_place give_time,1,give_code give_lead give_place give_time,give_time,ask_code ask_lead ask_place give_time,give_time,ask_code ask_lead ask_place give_time,give_time,give_code give_lead give_place give_time,give_time,give_time,give_time
+3,input,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+3,output,give_place,give_place give_time,1,give_place give_time,give_time,ask_place give_time,give_time,ask_place give_time,give_time,give_place give_time,give_time,give_time,give_time
+4,input,ask_lead,ask_lead,1,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead
+4,output,give_lead,give_lead give_place give_time,7,ask_lead give_lead give_place give_time,other,ask_lead ask_place ask_time,other,ask_lead ask_place give_time,other,ask_lead give_lead give_place give_time,other,ask_lead give_time,other
+5,input,ask_code,ask_code,1,ask_code,ask_code,give_code,give_code,give_code,give_code,ask_code,ask_code,give_code,give_code
+5,output,give_code,give_code,3,ask_code give_code,give_code,give_code,give_code,ask_code give_code,give_code,ask_code give_code,give_code,give_code give_lead,give_code
+6,input,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time
+6,output,give_time,give_time,2,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time
+7,input,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+7,output,give_place,give_place,3,give_place,give_place,give_place,give_place,ask_place give_place,give_place,give_place,give_place,ask_place give_place,give_place
+8,input,ask_lead,ask_lead,1,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead
+8,output,give_lead,give_lead,1,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead
+9,input,ask_code,ask_code,1,ask_code,ask_code,give_code,give_code,give_code,give_code,ask_code,ask_code,give_code,give_code
+9,output,other,,2,ask_code,ask_code,give_code,give_code,give_code,give_code,ask_code,ask_code,give_code,give_code
+10,input,ask_time,ask_time,1,ask_time,ask_time,give_time,give_time,give_time,give_time,ask_time,ask_time,give_time,give_time
+10,output,give_time,give_time,25,give_time,give_time,ask_time,ask_time,ask_time give_time,give_time,give_time,give_time,ask_time give_time,give_time
+11,input,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+11,output,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+12,input,ask_lead,ask_lead,1,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead
+12,output,other,ask_lead,2,ask_lead,other,ask_lead,other,ask_lead,other,ask_lead,other,ask_lead,other
+13,input,ask_code,ask_code,1,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code
+13,output,give_code,give_code,18,give_code give_time,give_code,ask_code give_time,give_code,ask_code give_time,give_code,give_code give_time,give_code,ask_code give_time,give_code
+14,input,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time
+14,output,give_time,give_time,2,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time
+15,input,ask_place,ask_place,1,ask_place,ask_place,give_place,give_place,give_place,give_place,ask_place,ask_place,give_place,give_place
+15,output,give_place,give_code give_lead give_place give_time,8,ask_place give_code give_lead give_place give_time,give_code,ask_code ask_lead ask_place give_time,give_code,ask_code give_lead give_place give_time,give_code,ask_place give_code give_lead give_place give_time,give_code,ask_code give_place give_time,give_code
+16,input,ask_lead,ask_lead,1,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead
+16,output,give_lead,give_code give_lead give_place give_time,3,give_code give_lead give_place give_time,give_lead,ask_code ask_lead ask_place give_time,give_lead,ask_lead ask_place give_code give_lead give_time,give_lead,give_code give_lead give_place give_time,give_lead,give_code give_lead give_time,give_lead
+17,input,ask_code,ask_code,1,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code
+17,output,give_code,give_code,1,ask_code,ask_code,give_code,give_code,give_code,give_code,ask_code,ask_code,give_code,give_code
+18,input,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time
+18,output,other,,3,,other,,other,,other,,other,,other
+19,input,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+19,output,other,give_code give_lead,6,give_code give_lead give_place give_time,other,ask_code ask_lead ask_place give_time,other,ask_code ask_lead ask_place ask_time give_time,other,give_code give_lead give_place give_time,other,ask_code ask_place,other
+20,input,ask_lead,ask_lead,1,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead
+20,output,give_lead,give_code give_lead,5,ask_lead give_code give_lead give_time,give_lead,ask_code ask_lead ask_time,give_lead,ask_code ask_lead ask_time give_lead,give_lead,ask_lead give_code give_lead give_time,give_lead,ask_code ask_lead give_lead,give_lead
+21,input,ask_code,ask_code,1,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code
+21,output,give_code,give_code give_lead give_place give_time,10,give_code give_lead give_place give_time,give_code,ask_code ask_lead ask_place give_time,give_code,ask_code ask_lead give_place give_time,give_code,ask_code give_code give_lead give_place give_time,give_code,ask_code give_time,give_code
+22,input,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time
+22,output,give_time,give_place give_time,1,give_place give_time,give_time,give_place give_time,give_time,give_place give_time,give_time,give_place give_time,give_time,give_time,give_time
+23,input,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+23,output,other,give_place give_time,7,give_place give_time,other,give_place give_time,other,give_place give_time,other,give_place give_time,other,give_time,other
+24,input,ask_lead,ask_lead,2,ask_lead,ask_lead,give_lead,give_lead,give_lead,give_lead,ask_lead,ask_lead,give_lead,give_lead
+24,output,give_lead,give_code give_lead,2,give_code give_lead,give_code,ask_code ask_lead,give_code,ask_code ask_lead give_lead,give_code,give_code give_lead,give_code,ask_code,ask_code
+25,input,give_code,give_code,1,give_code,give_code,give_code,give_code,give_code,give_code,give_code,give_code,give_code,give_code
+25,output,ask_time,ask_time give_code,2,ask_time give_code,ask_time,ask_code ask_time,ask_time,ask_time give_code,ask_time,ask_time give_code,ask_time,ask_time give_code,ask_time
+26,input,give_time,give_time,1,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time
+26,output,give_time,give_place give_time,1,give_place give_time,give_time,give_place give_time,give_time,give_place give_time,give_time,give_place give_time,give_time,give_time,give_time
+27,input,give_place,give_place,1,give_place,give_place,give_place,give_place,give_place,give_place,give_place,give_place,give_place,give_place
+27,output,other,give_code give_lead give_place give_time,9,give_code give_lead give_time,give_code,ask_code ask_lead give_time,give_code,ask_code give_lead give_time,give_code,give_code give_lead give_time,give_code,ask_code give_lead give_time,give_code
+28,input,give_lead,give_lead,1,give_lead give_time,give_lead,give_lead give_time,give_lead,give_lead give_time,give_lead,give_lead give_time,give_lead,give_time,give_time
+28,output,give_code,give_code give_lead give_place give_time,12,give_code give_lead give_time,give_code,ask_code ask_lead give_time,give_code,ask_code give_lead give_time,give_code,give_code give_lead give_time,give_code,ask_code give_lead give_time,give_code
+29,input,give_code,give_code,1,give_code,give_code,ask_code,ask_code,ask_code,ask_code,give_code,give_code,ask_code,ask_code
+29,output,ask_place,ask_place,2,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_code,ask_code
+30,input,give_time,give_time,1,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time
+30,output,other,,3,give_lead,give_lead,ask_lead,ask_lead,ask_lead,ask_lead,give_lead,give_lead,ask_lead,ask_lead
+31,input,give_place,give_place,1,give_place,give_place,give_place,give_place,give_place,give_place,give_place,give_place,give_place,give_place
+31,output,other,ask_code give_place give_time,7,give_code give_place give_time,give_code,ask_code ask_time give_place,give_code,ask_code ask_time give_place,give_code,give_code give_place give_time,give_code,ask_code ask_time give_place,give_code
+32,input,give_lead,give_lead,1,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead,give_lead
+32,output,other,give_code give_place give_time,8,give_code give_place give_time,other,ask_code ask_place give_time,other,ask_code ask_place give_time,other,give_code give_place give_time,other,ask_code give_time,other
+33,output,give_code,ask_code give_code,7,ask_code give_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code give_code,ask_code,ask_code,ask_code
+34,output,give_time,give_time,3,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time,give_time
+35,output,give_place,give_place,2,give_place,give_place,ask_place,ask_place,give_place,give_place,give_place,give_place,give_lead,give_lead
+36,output,give_code,give_code,3,give_code,give_code,ask_code,ask_code,ask_code,ask_code,give_code,give_code,ask_code,ask_code
+37,output,give_place,give_code give_place give_time,2,give_code give_time,ask_code,ask_code ask_time,ask_code,give_code give_time,ask_code,give_code give_time,ask_code,give_code,give_code
+38,output,give_time,give_time,2,give_time,give_time,ask_time,ask_time,give_time,give_time,give_time,give_time,give_time,give_time
+39,output,give_place,ask_code give_place,3,give_code give_place,give_code,ask_code ask_place,give_code,ask_code give_place,give_code,give_code give_place,give_code,ask_code ask_lead,give_code
+40,output,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time
+41,scripted,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time
+42,scripted,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+43,scripted,ask_lead,ask_lead,1,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead
+44,scripted,ask_code,ask_code,1,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code
+45,scripted,ask_place,ask_place,1,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place,ask_place
+46,scripted,ask_lead,ask_lead,1,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead,ask_lead
+47,scripted,ask_code,ask_code,1,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code,ask_code
+48,scripted,ask_time,ask_time,1,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time,ask_time

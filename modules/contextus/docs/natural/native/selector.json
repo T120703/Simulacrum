@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "packs": [
+    {
+      "schema_version": 1,
+      "pack_id": "check",
+      "triggers": {
+        "derived": [
+          {
+            "key": "evidence",
+            "when": {
+              "conditions": [
+                {
+                  "key": "code",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "time",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "place",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "lead",
+                  "op": "exists",
+                  "source": "state"
+                },
+                {
+                  "key": "ask",
+                  "op": "exists",
+                  "source": "state"
+                }
+              ],
+              "match": "any"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "route",
+      "triggers": {
+        "derived": [
+          {
+            "key": "use_selective",
+            "when": {
+              "conditions": [
+                {
+                  "key": "primary",
+                  "op": "eq",
+                  "source": "state",
+                  "value": "other"
+                },
+                {
+                  "key": "block",
+                  "op": "not_exists",
+                  "source": "state"
+                },
+                {
+                  "key": "evidence",
+                  "op": "active",
+                  "source": "intent"
+                }
+              ],
+              "match": "all"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "gates": [
+    {
+      "schema_version": 1,
+      "depth": 0,
+      "lane": "check",
+      "mode": "trigger_only",
+      "packs": [
+        "check"
+      ]
+    },
+    {
+      "schema_version": 1,
+      "depth": 1,
+      "lane": "route",
+      "mode": "trigger_only",
+      "packs": [
+        "route"
+      ]
+    }
+  ]
+}

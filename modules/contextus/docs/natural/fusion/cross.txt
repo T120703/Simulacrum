@@ -1,0 +1,59 @@
+ask_lead|Siapa koordinator bakti sosial kampus tahun ini?
+give_lead ask_time|Nisa yang mengurus. Kapan pengarahan relawannya?
+give_time ask_place|Jumat sore, tapi ruangnya yang mana ya?
+give_place|Di selasar perpustakaan lantai dua.
+
+ask_code|Mau daftar praktikum, kode kelas robotika berapa?
+give_code|Pakai RB-208 untuk kelas sore.
+ask_time ask_place|Mulainya jam berapa dan di lab mana?
+give_time give_place|Pukul tiga di lab instrumentasi.
+
+other|Kode pos asrama putri ada di brosur nggak?
+other|Coba cek halaman belakang dekat alamat surat.
+other|Ketua klub catur itu alumni sini juga?
+other|Aku belum pernah lihat daftar anggotanya.
+
+give_place ask_lead|Posko donor darah di aula kecamatan. PIC lapangannya siapa?
+give_lead|Dokter Rini yang bertanggung jawab.
+ask_code|Ada nomor kegiatan untuk laporan cabang?
+give_code|Tulis DD-931 di kolom kegiatan.
+
+ask_time|Kira-kira kapan pelatihan kader dimulai?
+give_time ask_place|Sabtu jam delapan. Tempat kumpulnya sudah ditentukan?
+give_place|Kita ketemu di teras puskesmas utara.
+other|Sip, nanti bawa botol minum sendiri ya.
+
+other|Jam buka apotek dekat halte berubah lagi?
+other|Kalau soal itu aku kurang tahu.
+other|Bisa bantu bacakan kode kupon belanja ini?
+other|Gambarnya terlalu buram, coba foto ulang.
+
+ask_place|Gladi bersih festival film jadinya di mana?
+give_place give_time|Di studio Merah, mulai setengah tujuh malam.
+ask_lead|Yang pegang kendali acara siapa sekarang?
+give_lead|Dimas menggantikan Ratih sebagai ketua panitia.
+
+give_code|Untuk produksi dokumenter pesisir, ID kegiatannya PSR-51.
+ask_lead ask_time|Siapa penanggung jawabnya dan kapan syuting pertama?
+give_lead give_time|Laras yang memimpin, syuting mulai Senin pagi.
+other|Oke, aku catat dulu di buku produksi.
+
+other|Kode aktivasi aplikasi tiketku ditolak terus.
+other|Muncul pesan kesalahan apa di layar?
+other|Tulisannya sesi sudah habis.
+other|Coba masuk lagi setelah menutup aplikasinya.
+
+ask_code ask_place|Nomor agenda pelatihan gudang apa dan lokasinya di mana?
+give_code give_place|AG-773, di depo timur dekat pintu bongkar.
+give_time|Jadwalnya diundur ke Kamis siang.
+ask_time|Kamis itu tepatnya pukul berapa?
+
+ask_lead|Tim audit pengiriman dipimpin siapa ya?
+give_lead ask_code|Pak Yudi. Kamu masih ingat kode penugasannya?
+give_code|Kalau di surat tugas tertulis AU-620.
+other|Terima kasih, itu cukup buat arsipku.
+
+other|Lokasi paket saya sekarang bisa dilacak?
+other|Nomor resinya masih tersimpan?
+other|Ada, tapi labelnya kena air.
+other|Coba cari salinannya di email transaksi.
