@@ -4,9 +4,29 @@
   "profile": "config/persona/profiles/lam.json",
   "thinking_ttl_hours": 24,
   "stimuli": {
+    "knowledge_gap": {
+      "id": "curiosity",
+      "strength": 0.35
+    },
+    "memory_miss": {
+      "id": "confusion",
+      "strength": 0.5
+    },
     "chat.chitchat": {
       "id": "amusement",
       "strength": 0.1
+    },
+    "greeting_unknown": {
+      "id": "curiosity",
+      "strength": 0.25
+    },
+    "greeting_known": {
+      "id": "comfort",
+      "strength": 0.25
+    },
+    "natural_statement": {
+      "id": "interest",
+      "strength": 0.2
     }
   }
 }

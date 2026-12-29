@@ -14,7 +14,8 @@ struct Drives {
 };
 
 // Persisted keys. Keep numeric IDs stable across restarts.
-enum class Signal { Note=0, Conversation=1, Exploration=2 };
+// Kind 3 is reserved for object evidence in Motivation::refresh.
+enum class Signal { Note=0, Conversation=1, Exploration=2, KnowledgeGap=4 };
 struct Evidence {
     Signal kind;
     std::string id;

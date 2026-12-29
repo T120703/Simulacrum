@@ -94,6 +94,8 @@ int main() try {
     p.emotion.negative.intensity=.9;
     Motivation emo(":memory:",p,clock);
     expect(emo.evaluate(),{.6,.75,0});
+    const Evidence gap{Signal::KnowledgeGap,"question",true};
+    expect(emo.evaluate({gap,gap}),{.7,.75,0});
     require(needs_rest(p),"emotion gate");
     require(!Drives{.2,0,.799}.postpone() && Drives{1,1,.8}.postpone(),"thresholds");
     p.personality.traits={{"curiosity",.25},{"warmth",.40}};

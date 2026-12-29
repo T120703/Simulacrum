@@ -73,6 +73,10 @@ ThinkingLoop::ThinkingLoop(Conversation& conversation, size_t budget, Generate g
       ttl_ms_(ttl(conversation.settings_)) {
     last_speaker_ms_=idle_ms();
     recover();
+    conversation_.set_memory_wake([this] {
+        std::lock_guard lock(mutex_);
+        changed_.notify_all();
+    });
     worker_ = std::thread([this]{ run(); });
 }
 
@@ -184,6 +188,7 @@ bool ThinkingLoop::evaluate(v::AgendaItem& item, bool restarting) {
 }
 
 ThinkingLoop::~ThinkingLoop() {
+    conversation_.set_memory_wake({});
     {
         std::lock_guard lock(mutex_);
         stopping_ = true;
@@ -397,6 +402,273 @@ machina::GenerateRequest ThinkingLoop::prepare(const v::AgendaItem& item) const 
     return request;
 }
 
+bool ThinkingLoop::consolidate_memory(std::unique_lock<std::mutex>& lock) {
+    if (!conversation_.memory_cfg_.enabled || !conversation_.ledger_) return false;
+    if (consolidate_history_step(lock)) return true;
+    if (associate_episode_step(lock)) return true;
+    return false;
+}
+
+bool ThinkingLoop::consolidate_history_step(std::unique_lock<std::mutex>& lock) {
+    auto seg = conversation_.ledger_->next_pending_segment();
+    if (!seg) return false;
+    const std::string key = "h:" + seg->session_id + ":" + std::to_string(seg->from_turn);
+    if (failed_consolidation_.count(key)) return false;
+
+    consolidation_mode_ = "compress";
+    abort_ = std::make_shared<std::atomic<bool>>(false);
+    auto signal = abort_;
+    ui_revision_.fetch_add(1, std::memory_order_release);
+    lock.unlock();
+
+    std::string raw, error;
+    try {
+        machina::ChatInput chat;
+        consolidation::configure_compress(chat, *seg);
+        machina::GenerateRequest req;
+        req.input = std::move(chat);
+        req.session_id = session;
+        req.options.reset_session = true;
+        req.options.max_tokens = 384;
+        req.abort_signal = signal;
+        if (!signal->load()) raw = generate_(req);
+    } catch (const std::exception& e) {
+        error = e.what();
+    }
+
+    lock.lock();
+    abort_.reset();
+    changed_.notify_all();
+    if (signal->load()) {
+        consolidation_mode_.clear();
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        return true; // Preempted by SpeakerSlot; resume later.
+    }
+
+    if (!error.empty()) {
+        consolidation_mode_.clear();
+        failed_consolidation_.insert(key);
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        return false;
+    }
+
+    try {
+        const auto compressed = consolidation::parse_compress_result(raw);
+        if (compressed.keep) {
+            const auto prev_ep = conversation_.ledger_->latest_episode_id();
+            const int64_t ts = now_ms();
+            const std::string lookup = seg->session_id + ":" + std::to_string(seg->from_turn) +
+                                       "-" + std::to_string(seg->to_turn);
+            auto ep_res = conversation_.store_.add("episode", Json{
+                {"metadata", {{"topic_id", seg->session_id},
+                              {"lookup_key", lookup},
+                              {"tags", {"compressed", "unassociated"}},
+                              {"source_turns", {{"from_turn", seg->from_turn},
+                                                {"to_turn", seg->to_turn}}}}},
+                {"llm_content", {{"time_label", std::to_string(ts)},
+                                 {"title", compressed.title},
+                                 {"summary", compressed.summary},
+                                 {"events", compressed.events}}}
+            });
+            if (!ep_res.ok()) throw std::runtime_error(ep_res.error_message);
+            const auto& ep_id = ep_res.value.system.memory_id;
+            if (!prev_ep.empty()) {
+                (void)conversation_.store_.link(ep_id, prev_ep, memoria::RelationType::PrevEpisode);
+            }
+            conversation_.ledger_->record_episode({
+                ep_id, seg->session_id, seg->from_turn, seg->to_turn, ts,
+                "unassociated", compressed.title, compressed.summary, compressed.events
+            });
+            // Enforce episode retention cap: archive oldest episodes exceeding limit.
+            for (const auto& old_id : conversation_.ledger_->episodes_exceeding_limit(
+                     conversation_.memory_cfg_.max_active_episodes)) {
+                (void)conversation_.store_.archive(old_id, memoria::MutationOrigin::System);
+                conversation_.ledger_->mark_episode_state(old_id, "archived");
+            }
+            (void)conversation_.store_.flush();
+        }
+        std::vector<int64_t> row_ids;
+        row_ids.reserve(seg->rows.size());
+        for (const auto& r : seg->rows) row_ids.push_back(r.id);
+        conversation_.ledger_->mark_history_compressed(row_ids);
+        consolidation_mode_.clear();
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        return true;
+    } catch (const std::exception&) {
+        consolidation_mode_.clear();
+        failed_consolidation_.insert(key);
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        return false;
+    }
+}
+
+bool ThinkingLoop::associate_episode_step(std::unique_lock<std::mutex>& lock) {
+    auto ep = conversation_.ledger_->next_unassociated_episode();
+    if (!ep) return false;
+    const std::string key = "e:" + ep->episode_id;
+    if (failed_consolidation_.count(key)) return false;
+
+    auto gather_atomics = [&](const std::string& query_text,
+                              std::vector<memoria::MemoryRecord>& out) {
+        std::set<std::string> seen;
+        for (const auto& rec : out) seen.insert(rec.system.memory_id);
+        memoria::RecallRequest req;
+        req.query_text = query_text;
+        req.sectors = {"fact", "preference", "decision", "state", "procedure"};
+        req.template_ids = {"atomic.fact", "atomic.preference", "atomic.decision",
+                            "atomic.state", "atomic.procedure"};
+        req.max_hits = 8;
+        req.token_budget = 1024;
+        req.allow_graph_expansion = false;
+        auto recalled = conversation_.store_.recall(req);
+        if (recalled.ok()) {
+            for (const auto& h : recalled.value.hits) {
+                if (seen.insert(h.record.system.memory_id).second) out.push_back(h.record);
+            }
+        }
+        if (out.size() < 6) {
+            for (const char* sec : {"fact", "preference", "decision", "state", "procedure"}) {
+                auto list = conversation_.store_.list_sector(sec);
+                if (!list.ok()) continue;
+                for (const auto& rec : list.value) {
+                    if (seen.insert(rec.system.memory_id).second) {
+                        out.push_back(rec);
+                        if (out.size() >= 8) return;
+                    }
+                }
+            }
+        }
+    };
+
+    std::vector<memoria::MemoryRecord> candidates;
+    gather_atomics(ep->title + " " + ep->summary, candidates);
+
+    for (int pass = 0; pass < 2; ++pass) {
+        consolidation_mode_ = "associate";
+        abort_ = std::make_shared<std::atomic<bool>>(false);
+        auto signal = abort_;
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        lock.unlock();
+
+        std::string raw, error;
+        try {
+            machina::ChatInput chat;
+            consolidation::configure_associate(chat, *ep, candidates, pass == 0);
+            machina::GenerateRequest req;
+            req.input = std::move(chat);
+            req.session_id = session;
+            req.options.reset_session = true;
+            req.options.max_tokens = 512;
+            req.abort_signal = signal;
+            if (!signal->load()) raw = generate_(req);
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
+
+        lock.lock();
+        abort_.reset();
+        changed_.notify_all();
+        if (signal->load()) {
+            consolidation_mode_.clear();
+            ui_revision_.fetch_add(1, std::memory_order_release);
+            return true; // Preempted by SpeakerSlot; resume later.
+        }
+
+        if (!error.empty()) {
+            consolidation_mode_.clear();
+            failed_consolidation_.insert(key);
+            ui_revision_.fetch_add(1, std::memory_order_release);
+            return false;
+        }
+
+        try {
+            const auto call = consolidation::parse_associate_call(raw);
+            if (call.name == "recall") {
+                if (pass > 0) throw std::runtime_error("Batas recall asosiasi tercapai.");
+                gather_atomics(call.recall_query, candidates);
+                continue;
+            }
+            std::vector<std::string> created_ids;
+            std::vector<policy::Evidence> drive_events;
+            std::string self_identity_id;
+            if (auto plist = conversation_.store_.list_sector("persona"); plist.ok()) {
+                for (const auto& rec : plist.value) {
+                    if (rec.metadata.value("lookup_key", "") == "lam.identity") {
+                        self_identity_id = rec.system.memory_id;
+                        break;
+                    }
+                }
+            }
+
+            for (const auto& spec : call.items) {
+                Json tags = {"consolidated", ep->episode_id};
+                if (spec.interlocutor) tags.push_back("interlocutor");
+                Json metadata = {
+                    {"scope", "global"},
+                    {"domain", "consolidated-memory"},
+                    {"tags", tags}
+                };
+                if (spec.template_id == "atomic.decision") metadata["topic_id"] = ep->session_id;
+                if (spec.interlocutor) metadata["lookup_key"] = "interlocutor.identity";
+                Json payload = {
+                    {"epistemic", spec.epistemic},
+                    {"metadata", metadata},
+                    {"llm_content", {{"text", spec.text}}}
+                };
+                std::string new_id;
+                if (spec.action == "supersede" && !spec.target_id.empty() &&
+                    conversation_.store_.get(spec.target_id).ok()) {
+                    auto sup = conversation_.store_.supersede(spec.target_id, payload, spec.template_id);
+                    if (sup.ok()) new_id = sup.value.new_record.system.memory_id;
+                }
+                if (new_id.empty()) {
+                    auto added = conversation_.store_.add(spec.template_id, payload);
+                    if (!added.ok()) throw std::runtime_error(added.error_message);
+                    new_id = added.value.system.memory_id;
+                }
+                (void)conversation_.store_.link(new_id, ep->episode_id,
+                                                memoria::RelationType::OriginEpisode, ep->episode_id);
+                std::set<std::string> linked_targets;
+                for (const auto& lk : spec.links) {
+                    if (lk.target_id == new_id) continue;
+                    if (!conversation_.store_.get(lk.target_id).ok()) continue;
+                    (void)conversation_.store_.link(new_id, lk.target_id, lk.relation, ep->episode_id);
+                    linked_targets.insert(lk.target_id);
+                }
+                if (spec.interlocutor && !self_identity_id.empty() && !linked_targets.count(self_identity_id)) {
+                    (void)conversation_.store_.link(new_id, self_identity_id,
+                                                    memoria::RelationType::RelatedTo, ep->episode_id);
+                }
+                created_ids.push_back(new_id);
+                if (spec.epistemic == "user_fact") {
+                    drive_events.push_back({policy::Signal::Note, new_id, true});
+                }
+            }
+            // Associate co-occurring atomic items extracted from the same episode.
+            for (size_t i = 1; i < created_ids.size(); ++i) {
+                (void)conversation_.store_.link(created_ids[i], created_ids[i - 1],
+                                                memoria::RelationType::RelatedTo, ep->episode_id);
+            }
+            (void)conversation_.store_.flush();
+            conversation_.ledger_->mark_episode_state(ep->episode_id, "associated");
+            if (!drive_events.empty()) {
+                conversation_.motivation_->evaluate(drive_events);
+                conversation_.refresh_objects();
+            }
+            consolidation_mode_.clear();
+            ui_revision_.fetch_add(1, std::memory_order_release);
+            return true;
+        } catch (const std::exception&) {
+            consolidation_mode_.clear();
+            failed_consolidation_.insert(key);
+            ui_revision_.fetch_add(1, std::memory_order_release);
+            return false;
+        }
+    }
+    consolidation_mode_.clear();
+    return false;
+}
+
 void ThinkingLoop::run() {
     std::unique_lock lock(mutex_);
     auto directive = [&](Id id, v::WorkDirective action) {
@@ -416,6 +688,7 @@ void ThinkingLoop::run() {
             }
             const auto selection = agenda_.select_next(now_ms(),session);
             if (!selection.has_selection) {
+                if (consolidate_memory(lock)) continue;
                 const auto quiet=idle_ms()-last_speaker_ms_;
                 int64_t delay=policy::quiet_ms-quiet;
                 if (!resting_ && delay<=0) {
@@ -557,6 +830,7 @@ ThinkingSnapshot ThinkingLoop::snapshot() const {
     out.failure = failure_;
     if (!failure_.empty()) out.state = "error";
     else if (assisting_.load(std::memory_order_acquire)) { out.state = "assisting"; out.active_mode = "assist"; }
+    else if (!consolidation_mode_.empty()) { out.state = "active"; out.active_mode = consolidation_mode_; }
     else if (active_) out.state = "active";
     else if (resting_) out.state = "resting";
     else out.state = "idle";

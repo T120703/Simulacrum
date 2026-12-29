@@ -1,7 +1,9 @@
 #pragma once
 #include "history.hpp"
+#include "memory_pipeline.hpp"
 #include "consilium/behavior.hpp"
 #include "consilium/consilium.hpp"
+#include <functional>
 #include <mutex>
 
 namespace simulacrum::consilium::behavior::detail { class Motivation; }
@@ -28,6 +30,7 @@ struct CognitiveSnapshot {
     uint64_t revision = 0;
     std::string profile_id;
     double vigilance = 0, positive = 0, negative = 0;
+    double curiosity_emotion = 0;
     std::string top_emotion;
     double curiosity = 0, social = 0, rest = 0;
     bool postpone = false, affect_rest = false;
@@ -40,6 +43,7 @@ struct CognitiveSnapshot {
 class Conversation {
 public:
     explicit Conversation(std::string storage = {});
+    ~Conversation();
     Turn begin(const std::string& input, size_t budget);
     void acknowledge(const std::string& event, const std::string& text, bool complete);
     void clear();
@@ -51,11 +55,34 @@ public:
 
 private:
     friend class ThinkingLoop;
+    struct Evidence {
+        std::vector<contextus::Entry> notes;
+        memoria::GroundingStatus status = memoria::GroundingStatus::Empty;
+        std::string reason = "no_evidence";
+        std::string source_tier = "none"; // "history", "episode", "atomic", "none"
+        size_t history_hits = 0, episode_hits = 0, atomic_hits = 0;
+        double top_score = 0.0;
+        bool has_oov = false;
+    };
+    Evidence recall_evidence(const std::string& input) const;
     std::vector<contextus::Entry> recall_notes(const std::string& input) const;
+    std::vector<contextus::Entry> recall_interlocutor_notes() const;
+    std::string persona_identity_context() const;
+    void set_memory_wake(std::function<void()> wake);
+    void notify_memory_work();
     struct Pending {
         std::string event, input, note;
         consilium::voluntas::IntentionId task;
         behavior::Plan plan;
+        std::string grounding_mode;
+        bool allow_tools = true;
+        bool ask_gap = false;
+        bool ask_identity = false;
+        bool classify_identity_answer = false;
+        std::string answering;
+        bool learned = false;
+        bool learned_identity = false;
+        bool uncertain_hit = false;
     };
     memoria::Json settings_, dimensions_, traits_;
     std::string storage_, runtime_, session_;
@@ -65,8 +92,14 @@ private:
     consilium::ConsiliumCoordinator coordinator_;
     std::shared_ptr<behavior::detail::Motivation> motivation_;
     std::unique_ptr<behavior::Session> behavior_;
+    MemoryPipelineConfig memory_cfg_;
+    std::unique_ptr<MemoryLedger> ledger_;
+    mutable std::mutex wake_mutex_;
+    std::function<void()> memory_wake_;
     History history_;
-    std::string previous_intent_;
+    std::string previous_intent_, open_question_;
+    bool open_identity_gap_ = false;
+    bool greeted_in_session_ = false;
     std::optional<Pending> pending_;
     std::optional<behavior::Phase> delivered_;
     uint64_t turn_ = 0;

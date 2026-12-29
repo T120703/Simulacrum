@@ -17,12 +17,12 @@ if(TARGET Simulacrum::ContextusRuntime AND TARGET Simulacrum::Consilium)
         Simulacrum::ContextusRuntime Simulacrum::Consilium)
 endif()
 
-add_library(agent-conversation STATIC conversation.cpp thinking.cpp routing.cpp)
+add_library(agent-conversation STATIC conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
 target_include_directories(agent-conversation PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/orchestration/consilium-coordinator/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")
 target_link_libraries(agent-conversation PUBLIC Simulacrum::Consilium
-    Simulacrum::Consilium::Behavior Simulacrum::Contextus Simulacrum::Machina)
+    Simulacrum::Consilium::Behavior Simulacrum::Contextus Simulacrum::Machina PRIVATE sqlite3-static)
 target_link_libraries(simulacrum-agent PRIVATE agent-conversation)
 add_executable(agent-conversation-tests test_conversation.cpp)
 target_link_libraries(agent-conversation-tests PRIVATE agent-conversation)
@@ -100,3 +100,32 @@ target_include_directories(agent-m8-tests PRIVATE
 target_link_libraries(agent-m8-tests PRIVATE agent-conversation)
 add_test(NAME agent-m8 COMMAND agent-m8-tests)
 set_tests_properties(agent-m8 PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30)
+
+# These scenarios exercise unrestricted routing, including assistance without notes.
+foreach(scenario agent-conversation agent-routing agent-m8 agent-chat-ui agent-drives)
+    if(TEST ${scenario})
+        set_property(TEST ${scenario} APPEND PROPERTY ENVIRONMENT
+            "SIMULACRUM_GROUNDING_CONFIG=${CMAKE_CURRENT_SOURCE_DIR}/grounding-off.json")
+    endif()
+endforeach()
+
+add_executable(agent-grounding-tests test_grounding.cpp)
+target_include_directories(agent-grounding-tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")
+target_link_libraries(agent-grounding-tests PRIVATE agent-conversation Simulacrum::ChatInterface)
+add_test(NAME agent-grounding COMMAND agent-grounding-tests)
+set_tests_properties(agent-grounding PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 20)
+
+# Keep historical M1-M9 and baseline grounding suites on immediate-episode mode.
+foreach(scenario agent-conversation agent-routing agent-m8 agent-chat-ui agent-drives
+                 agent-objects agent-spontaneous agent-thinking agent-temporal agent-grounding)
+    if(TEST ${scenario})
+        set_property(TEST ${scenario} APPEND PROPERTY ENVIRONMENT
+            "SIMULACRUM_MEMORY_CONFIG=${CMAKE_CURRENT_SOURCE_DIR}/consolidation-off.json")
+    endif()
+endforeach()
+
+add_executable(agent-memory-pipeline-tests test_memory_pipeline.cpp)
+target_link_libraries(agent-memory-pipeline-tests PRIVATE agent-conversation)
+add_test(NAME agent-memory-pipeline COMMAND agent-memory-pipeline-tests)
+set_tests_properties(agent-memory-pipeline PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)

@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "segment_turns": 6,
+  "max_active_episodes": 32,
+  "recall_history": true,
+  "recall_episodes": true,
+  "natural_statements": true
+}

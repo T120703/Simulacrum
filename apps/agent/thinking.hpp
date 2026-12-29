@@ -69,12 +69,17 @@ private:
     std::atomic<bool> assisting_{false};
     std::atomic<uint64_t> ui_revision_{1};
     std::string last_route_ = "-";
+    std::string consolidation_mode_;
+    std::set<std::string> failed_consolidation_;
     std::thread worker_;
 
     int64_t last_speaker_ms_ = 0;
     bool resting_ = false;
     int64_t idle_ms() const;
     bool start_spontaneous(int64_t quiet);
+    bool consolidate_memory(std::unique_lock<std::mutex>& lock);
+    bool consolidate_history_step(std::unique_lock<std::mutex>& lock);
+    bool associate_episode_step(std::unique_lock<std::mutex>& lock);
     int64_t now_ms() const;
     int64_t active_ms() const;
     void recover();

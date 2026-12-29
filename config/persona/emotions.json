@@ -610,6 +610,14 @@
       ]
     },
     {
+      "id": "confusion",
+      "description": "Bingung karena informasi yang diperlukan belum tersedia",
+      "pad": {"direction": [-1, 1, -2]},
+      "intensity_labels": [
+        {"min": 0, "label": "confusion"}
+      ]
+    },
+    {
       "id": "inferiority",
       "extends": "envy",
       "description": "Merasa kurang berharga saat membandingkan diri",

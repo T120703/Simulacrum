@@ -27,12 +27,65 @@
         "threshold": 0.38,
         "top_k": 3
       }
+    },
+    {
+      "schema_version": 1,
+      "depth": 0,
+      "lane": 2,
+      "mode": "deterministic",
+      "packs": [
+        "grounding_exact"
+      ],
+      "scoring": {
+        "threshold": 0.5,
+        "top_k": 4
+      }
+    },
+    {
+      "schema_version": 1,
+      "depth": 0,
+      "lane": 3,
+      "mode": "lexical",
+      "packs": [
+        "grounding_cues"
+      ],
+      "scoring": {
+        "threshold": 0.5,
+        "top_k": 4
+      }
+    },
+    {
+      "schema_version": 1,
+      "depth": 1,
+      "lane": 0,
+      "mode": "trigger_only",
+      "packs": [
+        "grounding_policy"
+      ]
     }
   ],
   "packs": [
     {
       "schema_version": 1,
       "pack_id": "lam",
+      "triggers": {
+        "guards": {
+          "chat.reason": {
+            "match": "any",
+            "conditions": [
+              {"source": "state", "key": "memory_miss", "op": "not_exists"},
+              {"source": "state", "key": "memory_miss", "op": "ne", "value": "true"}
+            ]
+          },
+          "task.plan": {
+            "match": "any",
+            "conditions": [
+              {"source": "state", "key": "memory_miss", "op": "not_exists"},
+              {"source": "state", "key": "memory_miss", "op": "ne", "value": "true"}
+            ]
+          }
+        }
+      },
       "enrich": {
         "task.delegate": {
           "cognitive.spawn_goal": "true"
@@ -277,6 +330,309 @@
           }
         }
       }
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "grounding_exact",
+      "defaults": {
+        "threshold": 0.5
+      }
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "grounding_cues",
+      "defaults": {
+        "threshold": 0.5
+      }
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "grounding_policy",
+      "triggers": {
+        "derived": [
+          {
+            "key": "grounding.is_question",
+            "when": {
+              "match": "any",
+              "conditions": [
+                {"source": "intent", "key": "grounding.question_cue", "op": "active"},
+                {"source": "state", "key": "input.has_question_mark", "op": "eq", "value": "true"}
+              ]
+            }
+          },
+          {
+            "key": "grounding.is_decline",
+            "when": {
+              "match": "any",
+              "conditions": [
+                {"source": "intent", "key": "grounding.decline_exact", "op": "active"},
+                {"source": "intent", "key": "grounding.decline_phrase", "op": "active"}
+              ]
+            }
+          },
+          {
+            "key": "chat.greeting_unknown",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "intent", "key": "grounding.greeting", "op": "active"},
+                {"source": "intent", "key": "grounding.is_question", "op": "not_active"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "state", "key": "input.single_clause", "op": "eq", "value": "true"},
+                {"source": "state", "key": "interlocutor.known", "op": "eq", "value": "false"}
+              ]
+            }
+          },
+          {
+            "key": "chat.greeting_ask_identity",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "intent", "key": "chat.greeting_unknown", "op": "active"},
+                {"source": "state", "key": "grounding.ask_on_gap", "op": "eq", "value": "true"},
+                {"source": "state", "key": "persona.vigilance", "op": "lt", "value": "0.8"},
+                {"source": "state", "key": "behavior.rest", "op": "lt", "value": "0.8"},
+                {"source": "state", "key": "conversation.greeted_in_session", "op": "eq", "value": "false"}
+              ]
+            }
+          },
+          {
+            "key": "chat.greeting_returning_unknown",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "intent", "key": "chat.greeting_ask_identity", "op": "active"},
+                {"source": "state", "key": "memory.has_prior_episodes", "op": "eq", "value": "true"}
+              ]
+            }
+          },
+          {
+            "key": "chat.greeting_brief",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "intent", "key": "chat.greeting_unknown", "op": "active"},
+                {"source": "intent", "key": "chat.greeting_ask_identity", "op": "not_active"}
+              ]
+            }
+          },
+          {
+            "key": "chat.greeting_known",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "intent", "key": "grounding.greeting", "op": "active"},
+                {"source": "intent", "key": "grounding.is_question", "op": "not_active"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "state", "key": "input.single_clause", "op": "eq", "value": "true"},
+                {"source": "state", "key": "interlocutor.known", "op": "eq", "value": "true"}
+              ]
+            }
+          },
+          {
+            "key": "chat.natural_statement",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "state", "key": "memory.natural_statements", "op": "eq", "value": "true"},
+                {"source": "state", "key": "memory_miss", "op": "eq", "value": "true"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "state", "key": "conversation.has_open_question", "op": "eq", "value": "false"},
+                {"source": "state", "key": "conversation.has_open_identity_gap", "op": "eq", "value": "false"},
+                {"source": "intent", "key": "grounding.is_question", "op": "not_active"},
+                {"source": "intent", "key": "grounding.is_decline", "op": "not_active"},
+                {"source": "intent", "key": "grounding.greeting", "op": "not_active"},
+                {"source": "intent", "key": "chat.greeting_unknown", "op": "not_active"},
+                {"source": "intent", "key": "chat.greeting_known", "op": "not_active"}
+              ]
+            }
+          },
+          {
+            "key": "chat.tidak_tahu",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "state", "key": "memory_miss", "op": "eq", "value": "true"},
+                {"source": "intent", "key": "chat.greeting_unknown", "op": "not_active"},
+                {"source": "intent", "key": "chat.greeting_known", "op": "not_active"},
+                {"source": "intent", "key": "chat.natural_statement", "op": "not_active"}
+              ]
+            }
+          },
+          {
+            "key": "chat.knowledge_gap",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "intent", "key": "chat.tidak_tahu", "op": "active"},
+                {"source": "state", "key": "grounding.ask_on_gap", "op": "eq", "value": "true"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "state", "key": "input.within_gap_limit", "op": "eq", "value": "true"},
+                {"source": "intent", "key": "grounding.is_question", "op": "active"}
+              ]
+            }
+          },
+          {
+            "key": "chat.ask_gap",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "intent", "key": "chat.knowledge_gap", "op": "active"},
+                {"source": "state", "key": "persona.vigilance", "op": "lt", "value": "0.8"},
+                {"source": "state", "key": "behavior.rest", "op": "lt", "value": "0.8"}
+              ]
+            }
+          },
+          {
+            "key": "mem.gap_answer_candidate",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "state", "key": "grounding.ask_on_gap", "op": "eq", "value": "true"},
+                {"source": "state", "key": "conversation.has_open_question", "op": "eq", "value": "true"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "state", "key": "input.within_answer_limit", "op": "eq", "value": "true"},
+                {"source": "intent", "key": "grounding.is_question", "op": "not_active"},
+                {"source": "intent", "key": "grounding.is_decline", "op": "not_active"},
+                {"source": "intent", "key": "grounding.greeting", "op": "not_active"}
+              ]
+            }
+          },
+          {
+            "key": "mem.identity_answer_candidate",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "state", "key": "grounding.ask_on_gap", "op": "eq", "value": "true"},
+                {"source": "state", "key": "conversation.has_open_identity_gap", "op": "eq", "value": "true"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "state", "key": "input.within_identity_limit", "op": "eq", "value": "true"},
+                {"source": "intent", "key": "grounding.is_question", "op": "not_active"},
+                {"source": "intent", "key": "grounding.is_decline", "op": "not_active"},
+                {"source": "intent", "key": "grounding.greeting", "op": "not_active"}
+              ]
+            }
+          },
+          {
+            "key": "grounding.verify_evidence",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "state", "key": "memory_miss", "op": "eq", "value": "false"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "intent", "key": "chat.greeting_unknown", "op": "not_active"},
+                {"source": "intent", "key": "chat.greeting_known", "op": "not_active"}
+              ]
+            }
+          },
+          {
+            "key": "grounding.social_greeting",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "false"},
+                {"source": "intent", "key": "chat.chitchat", "op": "active"},
+                {"source": "intent", "key": "grounding.greeting", "op": "active"}
+              ]
+            }
+          }
+        ]
+      },
+      "enrich": {
+        "chat.greeting_unknown": {
+          "grounding.mode": "social_unknown",
+          "grounding.allow_tools": "false",
+          "persona.stimulus": "greeting_unknown",
+          "behavior.tag": "social_greeting",
+          "behavior.tag_extra": "unknown_interlocutor"
+        },
+        "chat.greeting_ask_identity": {
+          "grounding.ask_identity": "true"
+        },
+        "chat.greeting_returning_unknown": {
+          "behavior.tag_third": "returning_unknown"
+        },
+        "chat.greeting_brief": {
+          "behavior.tag_third": "low_energy_greeting"
+        },
+        "chat.greeting_known": {
+          "grounding.mode": "social_known",
+          "grounding.allow_tools": "false",
+          "persona.stimulus": "greeting_known",
+          "behavior.tag": "social_greeting",
+          "behavior.tag_extra": "known_interlocutor"
+        },
+        "chat.natural_statement": {
+          "grounding.mode": "natural_statement",
+          "grounding.allow_tools": "false",
+          "persona.stimulus": "natural_statement",
+          "behavior.tag": "natural_statement"
+        },
+        "chat.tidak_tahu": {
+          "grounding.mode": "memory_miss",
+          "grounding.allow_tools": "false",
+          "persona.stimulus": "memory_miss",
+          "behavior.tag": "epistemic_uncertainty"
+        },
+        "chat.knowledge_gap": {
+          "persona.stimulus_extra": "knowledge_gap"
+        },
+        "chat.ask_gap": {
+          "grounding.ask_gap": "true",
+          "behavior.tag_extra": "curious_gap"
+        },
+        "mem.gap_answer_candidate": {
+          "grounding.classify_gap_answer": "true"
+        },
+        "mem.identity_answer_candidate": {
+          "grounding.classify_identity_answer": "true"
+        },
+        "grounding.verify_evidence": {
+          "grounding.mode": "verify_evidence"
+        },
+        "grounding.social_greeting": {
+          "persona.stimulus": "chat.chitchat"
+        }
+      },
+      "emit_rules": [
+        {
+          "name": "answer_unknown",
+          "kind": "reply",
+          "summary": "Respond to user",
+          "when": {
+            "conditions": [
+              {"source": "intent", "key": "chat.tidak_tahu", "op": "active"}
+            ]
+          }
+        },
+        {
+          "name": "answer_social",
+          "kind": "reply",
+          "summary": "Respond to user",
+          "when": {
+            "match": "any",
+            "conditions": [
+              {"source": "intent", "key": "chat.greeting_unknown", "op": "active"},
+              {"source": "intent", "key": "chat.greeting_known", "op": "active"},
+              {"source": "intent", "key": "chat.natural_statement", "op": "active"}
+            ]
+          }
+        }
+      ]
     }
   ],
   "records": [
@@ -630,6 +986,96 @@
         "susun rencana investigasi dan verifikasi"
       ],
       "pack_id": "tool"
+    },
+    {
+      "key": "grounding.greeting",
+      "pack_id": "grounding_exact",
+      "patterns": [
+        "halo",
+        "hai",
+        "hello",
+        "hi",
+        "hey",
+        "helo",
+        "halo!",
+        "hai!",
+        "hello!",
+        "hi!",
+        "halo.",
+        "hai.",
+        "selamat pagi",
+        "selamat siang",
+        "selamat sore",
+        "selamat malam",
+        "permisi"
+      ]
+    },
+    {
+      "key": "grounding.decline_exact",
+      "pack_id": "grounding_exact",
+      "patterns": [
+        "tidak",
+        "nggak",
+        "gak",
+        "ga",
+        "tak",
+        "entah",
+        "lewati",
+        "skip",
+        "lupa",
+        "jangan",
+        "batal",
+        "terima kasih",
+        "makasih",
+        "ok",
+        "oke",
+        "iya",
+        "ya",
+        "no",
+        "pass",
+        "saya tidak tahu",
+        "aku tidak tahu"
+      ]
+    },
+    {
+      "key": "grounding.question_cue",
+      "pack_id": "grounding_cues",
+      "patterns": [
+        "apa ",
+        "apakah ",
+        "berapa ",
+        "siapa ",
+        "kapan ",
+        "di mana ",
+        "dimana ",
+        "ke mana ",
+        "kemana ",
+        "kenapa ",
+        "mengapa ",
+        "bagaimana ",
+        "gimana ",
+        "what ",
+        "who ",
+        "when ",
+        "where ",
+        "why ",
+        "how "
+      ]
+    },
+    {
+      "key": "grounding.decline_phrase",
+      "pack_id": "grounding_cues",
+      "patterns": [
+        "tidak tahu",
+        "nggak tahu",
+        "gak tahu",
+        "ga tahu",
+        "tidak ingat",
+        "lupa jawabannya",
+        "lewati saja",
+        "terima kasih",
+        "makasih banyak"
+      ]
     }
   ],
   "emit": {

@@ -8,7 +8,7 @@ argumen `config/llm.machina.json` (atau set `SIMULACRUM_AGENT_MODEL=config/llm.m
 
 ```sh
 cmake -S . -B build -DMACHINA_ENABLE_OPEN_RKNPU2=ON
-cmake --build build --target simulacrum-agent agent-history-tests agent-conversation-tests agent-delivery-tests agent-chat-ui-tests agent-thinking-tests agent-temporal-tests agent-routing-tests agent-spontaneous-tests agent-drive-tests agent-object-tests agent-m8-tests consilium_drive_tests -j3
+cmake --build build --target simulacrum-agent agent-history-tests agent-grounding-tests agent-conversation-tests agent-delivery-tests agent-chat-ui-tests agent-thinking-tests agent-temporal-tests agent-routing-tests agent-spontaneous-tests agent-drive-tests agent-object-tests agent-m8-tests consilium_drive_tests -j3
 ctest --test-dir build -R '^agent-' --output-on-failure
 ./build/apps/agent/simulacrum-agent
 ```
@@ -42,11 +42,66 @@ export SIMULACRUM_AGENT_STORAGE="$(mktemp -d)"
 ```
 
 - Respons lengkap yang dikonfirmasi menghasilkan satu episode berisi input dan jawaban. Episode tidak masuk recall. Pesan dalam enam pasangan riwayat aktif masih dapat muncul selama sesi.
-- Hanya awalan eksplisit seperti `Catat:`, `Ingat:`, `Ingat bahwa ...`, `Tolong ingat ini:` dan `Remember that ...` yang menghasilkan catatan pencarian. Catatan mereferensikan episode dan ID kejadian. Recall leksikal dibatasi pada empat catatan yang sesuai.
+- Selain jawaban atas pertanyaan agen saat grounding aktif, awalan eksplisit seperti `Catat:`, `Ingat:`, `Ingat bahwa ...`, `Tolong ingat ini:` dan `Remember that ...` yang menghasilkan catatan pencarian. Catatan mereferensikan episode dan ID kejadian. Recall leksikal dibatasi pada empat catatan yang sesuai.
 - `/clear` membuka sesi percakapan baru dan mereset riwayat, status intent lokal serta sesi ekspresi. Persona dan catatan persisten tetap ada. Perintah ini tidak menghapus arsip.
-- Sapaan tunggal yang dikenali sebagai chat.chitchat memberi satu stimulus ringan. Profil Lam dan besaran stimulus ada di [settings.json](../../config/agent-m1/settings.json).
+- Tanpa pemicu `chat.tidak_tahu`, sapaan tunggal yang dikenali sebagai chat.chitchat memberi satu stimulus ringan. Profil Lam dan besaran stimulus ada di [settings.json](../../config/agent-m1/settings.json).
 - ChatCLI memanggil callback setelah render dan setelah thread generasi selesai. Satu ID kejadian hanya dapat diselesaikan sekali. Tanpa teks, ekspresi tidak di-commit. Untuk keluaran parsial, fase Opening berlangsung hingga teks kalimat berikutnya dimulai, lalu Main. Closing memerlukan hasil lengkap. Batas kalimat merupakan perkiraan karena model tidak menyediakan marker fase. Keluaran terpotong atau dibatalkan tidak disimpan sebagai episode.
 - Dua penulisan episode dan catatan belum membentuk satu transaksi lintas sektor. Kegagalan penulisan dilaporkan. Pemulihan M3 hanya mencakup aktivitas Thinking.
+
+### First-memory-grounding (Two-Stage Consilium)
+
+Mode ini aktif secara bawaan. Ubah [first-memory-grounding.json](../../config/agent-m1/first-memory-grounding.json) lalu mulai ulang agen.
+
+```json
+{
+  "enabled": true,
+  "ask_on_gap": true
+}
+```
+
+Alur eksekusi [Conversation::begin](conversation.cpp) memisahkan pipeline **Persona** dan **Behavior::Motivation** sebelum keduanya digabungkan kembali ke **Final Consilium** dan **Final Behavior**, tanpa hardcode regex/teks keraguan di C++:
+
+1. **Evidence (`Memoria::recall`)**: Menyaring catatan eksplisit pengguna (`explicit-user-note`) dan memeriksa `Memoria::GroundingReport` (`GroundingStatus::Grounded`). Fakta kosong, belum mencukupi, konflik, diblokir kebijakan, atau `HypothesisOnly` diperlakukan sebagai `memory_miss`.
+2. **Stage 1 — Perception (`Intentio` read-only)**: Mengevaluasi pack `lam`, `tool`, `grounding_exact`, `grounding_cues`, dan `grounding_policy` (termasuk `derived` & `enrich`) tanpa mengirim ke Voluntas untuk menghasilkan sinyal stimulus Persona (`persona.stimulus`, `persona.stimulus_extra`).
+3. **Stage 2A & 2B — Pipeline Terpisah**:
+   - **Persona**: Menerapkan stimulus dari hasil `enrich` Stage 1 (`confusion` dari `memory_miss`, `curiosity` dari `knowledge_gap`, atau `amusement` dari `chat.chitchat`) berdasarkan [settings.json](../../config/agent-m1/settings.json).
+   - **Behavior::Motivation**: Mengambil snapshot drive (`curiosity`, `social`, `rest`, `postpone`) secara independen dari Persona.
+4. **Stage 3 — Final Consilium (`ConsiliumCoordinator::process_turn`)**: Menerima state gabungan (`memory.*`, `persona.*`, `behavior.*`, `turn.stage="final"`), mengevaluasi `triggers.guards` (memblokir `chat.reason` dan `task.plan` saat `memory_miss`), `derived` (`chat.tidak_tahu`, `chat.ask_gap` dengan gerbang `persona.vigilance < 0.8` dan `behavior.rest < 0.8`, `mem.gap_answer_candidate`, `grounding.verify_evidence`), `enrich` (`grounding.mode`, `grounding.allow_tools`, `grounding.ask_gap`, `behavior.tag*`), serta mengirim satu `Reply` ke Voluntas.
+5. **Stage 4 — Final Behavior (`behavior::Session::preview`)**: Menggunakan snapshot Persona + tag dari Final Consilium (`epistemic_uncertainty`, opsional `curious_gap`) untuk memilih pola dan exemplar keraguan dari katalog [behavior_grounding.json](../../config/agent-m1/behavior_grounding.json) (`lam.epistemic_hesitation` atau `lam.curious_uncertainty`).
+
+- **Lapis-1 (`memory_miss`)**: Speaker berjalan tanpa alat (`grounding.allow_tools=false`) dan [routing.cpp](routing.cpp) menegakkan exemplar keraguan dari `Behavior` (`plan.response`) agar jawaban karangan tidak pernah lolos. Lihat intent `chat.tidak_tahu`, ekspresi `lam.epistemic_hesitation`/`lam.curious_uncertainty`, dan rute `memory-miss` melalui `/status` atau F2.
+- **Lapis-2 (`verify_evidence`)**: Saat ada kecocokan leksikal terverifikasi, Speaker diizinkan menjawab dengan `{"type":"public","text":"..."}` hanya jika catatan benar-benar menjawab pesan, atau ragu secara formal melalui `{"type":"uncertain","text":"..."}` (rute `evidence-uncertain`) tanpa mengarang fakta di luar catatan.
+- **Sapaan sosial ter-grounding (`social_unknown` / `social_known`)**: Sapaan tunggal (`halo`, `hai`, `selamat pagi`, `permisi`) dipisahkan dari `chat.tidak_tahu` lewat `Intentio` (`chat.greeting_unknown` / `chat.greeting_known`), memakai identitas diri (`persona.identity` & `persona.style` dari [persona_identity.json](../../config/agent-m1/persona_identity.json)), riwayat episodik (`memory.has_prior_episodes`), memori lawan bicara (`interlocutor.known`), dan katalog [behavior_social.json](../../config/agent-m1/behavior_social.json):
+  - Pertemuan pertama (`episodes == 0`, lawan bicara belum dikenal) → `lam.cautious_greeting` (*"Halo, siapa kamu? Saya belum mengenalmu sebelumnya."*) dan membuka `open_identity_gap`.
+  - Pernah berbincang (`episodes > 0`, belum tahu nama) → `lam.returning_unknown_greeting` (*"Halo lagi. Sepertinya saya masih belum tahu namamu, siapa kamu?"*).
+  - Lelah (`behavior.rest >= 0,8`), waspada (`persona.vigilance >= 0,8`), `ask_on_gap=false`, atau sapaan berulang di sesi yang sama → `lam.brief_greeting` (*"Halo."*).
+  - Jawaban perkenalan (mis. *"Saya Budi"*) diklasifikasikan lewat `mem.identity_answer_candidate` (rute `identity-answer`) dan disimpan sebagai `atomic.fact` bertag `interlocutor` (`lookup_key: interlocutor.identity`). Sapaan berikutnya mengaktifkan `chat.greeting_known` + `lam.familiar_greeting` dengan injeksi catatan identitas pengguna tanpa mengarang detail tambahan.
+- **Pencatatan memori natural 3 tingkat (`History` → `Episode` → `Atomic`)**: Aktif secara bawaan melalui [memory_consolidation.json](../../config/agent-m1/memory_consolidation.json) (dapat dinonaktifkan dengan `SIMULACRUM_MEMORY_CONFIG=apps/agent/consolidation-off.json`):
+  - **Tier 1 — `History` (catatan penuh satu sesi tanpa kompresi)**: Seluruh giliran lengkap sesi aktif disimpan utuh di `history/memory_ledger.sqlite` ([memory_pipeline.cpp](memory_pipeline.cpp)). Pernyataan informatif natural tanpa perintah `Catat:` diterima lewat intent `chat.natural_statement` (`lam.acknowledge_statement`, rute `natural-statement`) dan langsung dapat dipanggil dalam sesi yang sama.
+  - **Tier 2 — `Episode` (tersaring, terkompresi, belum diasosiasikan, berbatas retensi)**: Saat sesi berakhir (`/clear`, penutupan/pemulihan startup, atau mencapai `segment_turns`), `ThinkingLoop` menjalankan `compress_episode` (dapat disela kooperatif oleh `SpeakerSlot`) untuk menyaring basa-basi kosong (`keep=false`) dan mengompresi segmen sesi menjadi satu `episode` di `Memoria` (dirangkai `PrevEpisode`). Episode bertahan lintas sesi hingga batas `max_active_episodes` (default `32`), lalu episode tertua diarsipkan (`archived_cold`).
+  - **Tier 3 — `Atomic` (terasosiasi di graf `Memoria`)**: `ThinkingLoop` mengambil episode `unassociated`, mencari catatan atomik lama, lalu menjalankan `commit_atomic` (dan opsional `recall`) untuk mengekstrak `atomic.fact` / `atomic.preference` / `atomic.decision` / `atomic.state` / `atomic.procedure` (termasuk `interlocutor.identity`), menautkan `OriginEpisode`, asosiasi antar-atomik (`RelatedTo`, `Supports`, `DependsOn`, `Contradicts`), atau `supersede` untuk ralat. Pernyataan pengguna memakai `epistemic=user_fact`; dugaan memakai `epistemic=hypothesis` (otomatis ditahan Lapis-1 grounding).
+  - **Urutan prioritas recall**: `Conversation::recall_evidence()` mencari dan menyuntikkan bukti dengan prioritas ketat **`History` (`[Riwayat sesi ini]`) → `Episode` (`[Episode]`) → `Atomic` (`[Memori]`, `allow_graph_expansion=true`)**.
+  - Teruji otomatis lewat `ctest --test-dir build -R '^agent-memory-pipeline$' --repeat until-fail:5 --output-on-failure`.
+- Gunakan `"enabled": false` untuk mengembalikan perilaku sebelumnya. Variabel `SIMULACRUM_GROUNDING_CONFIG` dapat menunjuk berkas JSON alternatif, termasuk [konfigurasi nonaktif untuk pengujian](grounding-off.json).
+
+#### Mengisi celah pengetahuan
+
+Dengan `ask_on_gap` aktif, pertanyaan tanpa hasil recall terverifikasi memicu stimulus `knowledge_gap` untuk emosi `curiosity` (kekuatan 0,35) bersama `confusion`. Bila agen tidak sedang lelah (`behavior.rest < 0,8`) dan tidak dalam kewaspadaan tinggi (`persona.vigilance < 0,8`), Final Consilium mengaktifkan `chat.ask_gap` dan Final Behavior memilih pola `lam.curious_uncertainty`. Setelah pertanyaan lanjutan terkirim lengkap, Behavior menaikkan drive C sebesar 0,10 hingga maksimum 1, sekali per episode. Agen hanya bertanya pada giliran Speaker. Sapaan biasa dan perintah mencatat tidak membuka pertanyaan.
+
+Contoh percakapan dengan penyimpanan kosong:
+
+> Pengguna — Apa kode proyek kenanga?
+> Agen — Saya tidak tahu. Saya bingung karena belum menemukan ingatan yang sesuai. Boleh beri tahu saya jawabannya? Saya akan mengingat jawabanmu.
+> Pengguna — KUNING732
+> Agen — Terima kasih, saya akan mengingat jawabanmu.
+
+Agen menunggu satu pesan dalam sesi yang sama. Deteksi pertanyaan, sapaan, dan penolakan dikelola secara deklaratif di [intents.json](../../config/agent-m1/intents.json) (`grounding_exact`, `grounding_cues`, `grounding_policy`). Untuk kandidat jawaban singkat (`mem.gap_answer_candidate`, gabungan pertanyaan dan jawaban maksimal 640 byte), model yang dipilih menilai relevansi lewat permintaan terpisah. Model hanya memberi keputusan. Setelah konfirmasi pengiriman, agen menyimpan teks asli pertanyaan dan balasan sebagai satu fakta bertanda `gap-answer` yang bisa dipanggil lintas restart. Penilaian relevansi dapat keliru dan tidak memverifikasi kebenaran isi.
+
+Penolakan yang dikenali, pertanyaan baru, `/clear`, dan restart mengakhiri penantian. Jika klasifikasi melewatkan jawaban, gunakan `Catat:`. Untuk tetap memakai grounding tanpa pertanyaan lanjutan dan penyimpanan otomatis, setel `"ask_on_gap": false`. Mode CLI satu pertanyaan tidak mempertahankan penantian antarproses.
+
+Penambahan `confusion` mengubah revisi registri emosi Persona. Sesuai aturan pemulihan M3, checkpoint Thinking dari revisi lama dapat ditunda dengan alasan `profile_changed`. Periksa `/agenda` setelah pembaruan.
+
+Tes `agent-grounding` memeriksa kedua nilai `enabled`, pemilihan pola Behavior (`lam.epistemic_hesitation`/`lam.curious_uncertainty`), gating kelelahan `behavior.rest >= 0.8`, penolakan `HypothesisOnly` dari `Memoria::GroundingReport`, serta amplop `{"type":"uncertain"}` pada jalur `verify_evidence`. Skenario regresi percakapan, routing, Chat UI, drives, dan M8 menggunakan konfigurasi nonaktif untuk menguji jalur bantuan tanpa catatan.
 
 ### Integrasi dan konfigurasi
 
@@ -247,7 +302,7 @@ Verifikasi 28 Desember 2026 pada build Release RK3588. Seluruh 23 tes terpilih l
 
 ```sh
 ctest --test-dir build -R '^agent-m8$' --repeat until-fail:10 --output-on-failure
-./build/apps/agent/agent-m8-tests --live
+SIMULACRUM_GROUNDING_CONFIG=apps/agent/grounding-off.json ./build/apps/agent/agent-m8-tests --live
 ```
 
 ### Temuan sesi panjang pada RK3588

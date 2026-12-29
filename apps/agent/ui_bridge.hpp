@@ -46,11 +46,13 @@ inline std::string format_status_report(const CognitiveSnapshot& cog, const Thin
     std::ostringstream out;
     out << "Thinking: " << th.state << " (open=" << th.open_tasks
         << ", done=" << th.completed_tasks << ", blocked=" << th.blocked_tasks
-        << ", assist=" << th.assist_tasks << ", route=" << th.last_route << ")\n";
+        << ", assist=" << th.assist_tasks << ", route=" << th.last_route
+        << ", intent=" << cog.last_intent << ")\n";
     out << "Persona: " << (cog.profile_id.empty() ? "-" : cog.profile_id)
         << " | vig=" << detail::fmt2(cog.vigilance)
         << " pos=" << detail::fmt2(cog.positive)
         << " neg=" << detail::fmt2(cog.negative);
+    out << " curiosity=" << detail::fmt2(cog.curiosity_emotion);
     if (!cog.top_emotion.empty()) out << " (" << cog.top_emotion << ")";
     out << "\n";
     out << "Drives: C=" << detail::fmt2(cog.curiosity)
@@ -138,6 +140,7 @@ public:
                    << " | vig=" << detail::fmt2(cog.vigilance)
                    << " pos=" << detail::fmt2(cog.positive)
                    << " neg=" << detail::fmt2(cog.negative);
+        t3_persona << " curiosity=" << detail::fmt2(cog.curiosity_emotion);
         if (!cog.top_emotion.empty()) t3_persona << " [" << cog.top_emotion << "]";
 
         std::ostringstream t3_drives;

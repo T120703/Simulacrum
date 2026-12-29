@@ -182,6 +182,7 @@ Drives Motivation::update(const std::vector<Evidence>& events) {
     try {
         for (const auto& e:events) if (e.verified && !e.id.empty() && claim(db_,int(e.kind),e.id)) {
             switch(e.kind) {
+                case Signal::KnowledgeGap:
                 case Signal::Note: next.curiosity=std::min(1.,next.curiosity+0.10); break;
                 case Signal::Conversation: next.social=std::max(0.,next.social-0.15); break;
                 case Signal::Exploration: next.curiosity=std::max(0.,next.curiosity-0.20); break;
