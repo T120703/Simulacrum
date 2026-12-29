@@ -29,11 +29,16 @@ find_package(Curses REQUIRED)
 if(LAM_MONOLITHIC)
     # FindCurses has no static option; pin the system .a files explicitly so
     # a fully static agent-app cannot accidentally pull Miniforge ncurses at runtime.
-    set(CURSES_LIBRARIES
-        /usr/lib/aarch64-linux-gnu/libncursesw.a
-        /usr/lib/aarch64-linux-gnu/libtinfo.a
-        /usr/lib/aarch64-linux-gnu/libformw.a
-    )
+    set(_curses_static_dir "/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}")
+    if(EXISTS "${_curses_static_dir}/libncursesw.a"
+       AND EXISTS "${_curses_static_dir}/libtinfo.a"
+       AND EXISTS "${_curses_static_dir}/libformw.a")
+        set(CURSES_LIBRARIES
+            "${_curses_static_dir}/libncursesw.a"
+            "${_curses_static_dir}/libtinfo.a"
+            "${_curses_static_dir}/libformw.a"
+        )
+    endif()
 endif()
 
 # =============================================================================

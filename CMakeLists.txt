@@ -24,14 +24,23 @@ if(LAM_MONOLITHIC)
 endif()
 
 # =============================================================================
+# Backend options
+# =============================================================================
+option(MACHINA_ENABLE_LLAMA_CPP "Enable llama.cpp backend in Machina" ON)
+option(CONSILIUM_BUILD_MEMORIA_ADAPTER "Connect Consilium to Memoria" ON)
+option(CONSILIUM_BUILD_MACHINA_ADAPTER "Connect Consilium to Machina" ON)
+
+# =============================================================================
 # Shared third-party: llama.cpp
 # =============================================================================
-set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_TOOLS    OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_SERVER   OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_COMMON   ON  CACHE BOOL "" FORCE)
-add_subdirectory(third-party/llama.cpp)
+if(MACHINA_ENABLE_LLAMA_CPP)
+    set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_TOOLS    OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_SERVER   OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_COMMON   ON  CACHE BOOL "" FORCE)
+    add_subdirectory(third-party/llama.cpp)
+endif()
 
 # =============================================================================
 # Shared JSON dependency
@@ -49,9 +58,6 @@ endif()
 # =============================================================================
 # Active modules
 # =============================================================================
-option(MACHINA_ENABLE_LLAMA_CPP "Enable llama.cpp backend in Machina" ON)
-option(CONSILIUM_BUILD_MEMORIA_ADAPTER "Connect Consilium to Memoria" ON)
-option(CONSILIUM_BUILD_MACHINA_ADAPTER "Connect Consilium to Machina" ON)
 add_subdirectory(modules/machina)
 add_subdirectory(modules/memoria)
 add_subdirectory(modules/consilium)
