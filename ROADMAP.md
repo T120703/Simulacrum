@@ -1,6 +1,6 @@
-# Roadmap implementasi Simulacrum Agent hingga desain v0.9
+# Roadmap implementasi Simulacrum Agent hingga desain v0.9 dan integrasi M9
 
-**Status per 28 Desember 2026** — M0–M8 selesai (v0.9 tervalidasi pada RK3588 dengan bantuan sinkron pada M4). Nomor v0.1–v0.9 merujuk pada desain yang dibahas, bukan versi perangkat lunak yang sudah dirilis.
+**Status per 29 Desember 2026** — M0–M8 selesai (v0.9 tervalidasi pada RK3588 dengan bantuan sinkron pada M4). M9 lulus pengujian lokal dan skenario utama dengan API Gemini. Perbaikan pembatalan intensi saat generasi Speaker gagal sudah terverifikasi. Nomor v0.1–v0.9 merujuk pada desain yang dibahas, bukan versi perangkat lunak yang sudah dirilis.
 
 **Target akhir** — Satu agen memiliki Speaker semiotonom dan Thinking yang dapat bekerja saat pengguna diam. Consilium mengatur agenda, interupsi, dan kelanjutan topik lintas restart. Behavior menghubungkan kebutuhan global dengan objek motivasi berbasis pengalaman. Thinking memilih dan mengembangkan fokus dalam batas aktivitas yang diberikan.
 
@@ -23,7 +23,7 @@
 
 ## Urutan implementasi
 
-Kerjakan M0–M8 secara berurutan. Setiap tahap menghasilkan demonstrasi yang dapat diuji sebelum tahap berikutnya. Pertahankan jalur CLI yang sudah bekerja selama integrasi.
+M0–M8 mencakup desain v0.9. M9 melanjutkan integrasi antarmuka dan backend inferensi. Setiap tahap menghasilkan demonstrasi yang dapat diuji sebelum tahap berikutnya. Pertahankan jalur CLI yang sudah bekerja selama integrasi.
 
 ### [x] M0 — Verifikasi kontrak dan perangkat
 
@@ -120,6 +120,16 @@ Uji satu skenario lengkap dengan penyimpanan terisolasi.
 5. Jalankan sesi panjang. Bandingkan RAM, latensi Speaker, waktu tunggu Thinking, pertumbuhan agenda dan penggunaan NPU saat diam terhadap M0.
 
 **Selesai jika** seluruh skenario lulus, anggaran perangkat yang disepakati pada M0 terpenuhi, dan tidak ada kebocoran konteks, pengulangan efek, atau komunikasi proaktif tanpa izin.
+
+### [x] M9 — Integrasi Chat UI dan backend OpenAI-compatible API
+
+**Status per 29 Desember 2026** — Build Release berhasil. Seluruh 12 tes `agent-*` termasuk `agent-chat-ui` dan `agent-m8` lulus. Tes `machina_openai_api_tests` lulus dengan server HTTP lokal setelah akses socket localhost diizinkan. Kedua kelompok tes ini menguji UI dan transport secara terpisah.
+
+- [x] **Chat UI** — [Jembatan UI](apps/agent/ui_bridge.hpp) menyinkronkan percakapan publik (F1), Thinking dan Consilium (F2), serta Behavior dan Drives (F3). Bilah status dan `/status` menampilkan ringkasan aktivitas. [Tes PTY](apps/agent/test_chat_ui.cpp) memeriksa pemisahan respons publik, isi checkpoint privat, dan teks mentah Memoria.
+- [x] **Backend Machina** — [openai_api](modules/machina/src/backends/openai_api/) mendukung Chat Completions dengan dan tanpa streaming SSE. [Tes transport lokal](modules/machina/tests/test_machina_openai_api.cpp) mencakup validasi konfigurasi, konversi `tool_calls` ke amplop internal, pembatalan kooperatif, dan penanganan galat HTTP.
+- [x] **Pemilihan model** — Agen memakai [konfigurasi API](config/llm.api.machina.json) secara bawaan dengan `GEMINI_API_KEY` dari lingkungan atau `.env`. Jalur lokal RK3588 tetap tersedia melalui argumen `config/llm.machina.json` atau `SIMULACRUM_AGENT_MODEL`. Lihat [panduan agen](apps/agent/README.md).
+- [x] **Validasi menyeluruh pada 29 Desember 2026** — Google Gemini `gemini-3.5-flash-lite` melalui API OpenAI-compatible, streaming SSE, suhu 0,35, tanpa pengiriman seed. Uji memakai penyimpanan terisolasi dan data sintetis. Setelah pencatatan lewat CLI dan restart, Chat UI di terminal semu menjawab tepat `NILA47` saat ditanya kode proyek. Pesan masuk ketika Thinking aktif pada langkah 0/2. Setelah jawaban Speaker, tugas selesai 2/2 dengan dua ID operasi berbeda. Pertanyaan perbandingan menghasilkan satu operasi `report_result` di agenda bantuan dan jawaban publik. Penanda fokus privat, amplop JSON dan tag fungsi tidak muncul dalam keluaran UI setelah perintah. SQLite berisi tiga episode dan satu fakta untuk tiga giliran sukses. Aplikasi keluar dengan kode 0.
+- [x] **Pembatalan intensi CLI (29 Desember 2026)** — Saat generasi Speaker gagal, [CLI satu pertanyaan](apps/agent/main.cpp) mengonfirmasi pembatalan sebelum meneruskan galat. [Tes regresi agent-cli-failure](apps/agent/test_cli_failure.py) mereproduksi status `Pending` sebelum perbaikan dan memverifikasi `Cancelled` setelah dua kegagalan di proses terpisah. Seluruh 14 tes terpilih (13 agen dan satu backend) lulus pada build Release. Uji ulang dengan DNS diblokir lalu permintaan yang sama ke Gemini pada penyimpanan terisolasi yang sama menghasilkan satu balasan `Cancelled`, satu `Completed`, nol intensi `Pending`, satu episode dan satu fakta. Entri lama tidak dimigrasikan.
 
 ## Verifikasi dan pelaporan
 

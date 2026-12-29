@@ -146,6 +146,13 @@ void Conversation::clear() {
     turn_ = 0;
     ++revision_;
     behavior_ = std::make_unique<behavior::Session>(store_, dimensions_, traits_);
+    {
+        std::lock_guard lock(ui_mutex_);
+        last_intent_ = "-";
+        last_expression_ = "-";
+        last_delivery_ = "-";
+        ++ui_epoch_;
+    }
 }
 
 std::vector<contextus::Entry> Conversation::recall_notes(const std::string& input) const {
@@ -253,8 +260,16 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
         if (!guidance.empty() && guidance.size()+message.size()+32 > budget) guidance.clear();
         result.speaker = history_.prepare(message,budget-(guidance.empty()?0:guidance.size()+16));
         if (!guidance.empty()) result.speaker.messages.insert(result.speaker.messages.begin(),{"system",guidance});
+        const std::string expression_label = plan.primary.empty() ? "fallback" : plan.primary;
         pending_ = Pending{result.event,input,explicit_note(input),id,std::move(plan)};
         previous_intent_ = intent;
+        {
+            std::lock_guard lock(ui_mutex_);
+            last_intent_ = intent;
+            last_expression_ = expression_label;
+            last_delivery_ = "pending";
+            ++ui_epoch_;
+        }
         return result;
     } catch (...) {
         if (id) engine.set_status(id,cv::IntentionStatus::Cancelled,now);
@@ -295,15 +310,78 @@ void Conversation::acknowledge(const std::string& event, const std::string& text
     if (!coordinator_.voluntas().set_status(p.task, complete ? cv::IntentionStatus::Completed :
                                              cv::IntentionStatus::Cancelled,now_ms()))
         throw std::runtime_error("Cannot close reply intention");
-    if (text.find_first_not_of(" \t\r\n")==std::string::npos) return;
+    if (text.find_first_not_of(" \t\r\n")==std::string::npos) {
+        std::lock_guard lock(ui_mutex_);
+        last_delivery_ = "cancelled";
+        ++ui_epoch_;
+        return;
+    }
     // M1 has no phase markers from the model. A second sentence starts Main.
     const auto boundary = text.find_first_of(".!?\n");
     const bool main = boundary!=std::string::npos && text.find_first_not_of(" \t\r\n",boundary+1)!=std::string::npos;
     delivered_ = complete ? behavior::Phase::Closing : main ? behavior::Phase::Main : behavior::Phase::Opening;
     behavior_->commit(p.plan,*delivered_);
+    {
+        std::lock_guard lock(ui_mutex_);
+        last_delivery_ = *delivered_==behavior::Phase::Closing ? "Closing" :
+                         *delivered_==behavior::Phase::Main ? "Main" : "Opening";
+        ++ui_epoch_;
+    }
     if (complete) {
         history_.commit(p.input,text);
         save(p,text);
     }
+}
+
+uint64_t Conversation::ui_revision() const {
+    std::lock_guard lock(ui_mutex_);
+    return ui_epoch_ + (motivation_ ? motivation_->revision() : 0);
+}
+
+CognitiveSnapshot Conversation::cognitive_snapshot() const {
+    CognitiveSnapshot out;
+    out.revision = ui_revision();
+    const auto p = persona_.state();
+    out.profile_id = p.personality.profile_id;
+    out.vigilance = p.emotion.vigilance;
+    out.positive = p.emotion.positive.intensity;
+    out.negative = p.emotion.negative.intensity;
+    out.affect_rest = behavior::detail::needs_rest(p);
+    if (!p.emotion.emotions.empty()) {
+        const auto best = std::max_element(p.emotion.emotions.begin(), p.emotion.emotions.end(),
+            [](const auto& a, const auto& b) { return a.intensity < b.intensity; });
+        if (best->intensity > 0.01) out.top_emotion = best->id;
+    }
+    if (motivation_) {
+        const auto d = motivation_->snapshot();
+        out.curiosity = d.curiosity;
+        out.social = d.social;
+        out.rest = d.rest;
+        out.postpone = d.postpone();
+        const auto reg = motivation_->objects();
+        out.object_total = reg.rows.size();
+        for (const auto& [id, o] : reg.rows) {
+            if (o.blocked) ++out.object_blocked;
+            else if (o.dormant(reg.wall)) ++out.object_dormant;
+        }
+        for (const auto& o : reg.rank(d)) {
+            out.ranked_objects.push_back({
+                o.id, o.score(d), o.salience, o.habituation,
+                o.question, o.desire > 0, !o.peer.empty(), o.blocked, o.dormant(reg.wall),
+                o.fulfilled.at("curiosity") >= 1.0, o.fulfilled.at("social") >= 1.0
+            });
+        }
+    }
+    {
+        std::lock_guard lock(ui_mutex_);
+        out.last_intent = last_intent_;
+        out.last_expression = last_expression_;
+        out.last_delivery = last_delivery_;
+    }
+    const auto stats = store_.stats();
+    if (auto it = stats.count_by_sector.find("episode"); it != stats.count_by_sector.end()) out.episodes = it->second;
+    if (auto it = stats.count_by_sector.find("fact"); it != stats.count_by_sector.end()) out.facts = it->second;
+    if (auto it = stats.count_by_sector.find("behavior"); it != stats.count_by_sector.end()) out.behaviors = it->second;
+    return out;
 }
 }

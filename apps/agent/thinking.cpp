@@ -245,6 +245,7 @@ ThinkingLoop::Id ThinkingLoop::schedule(const std::string& focus, bool urgent,
         const auto next = agenda_.select_next(now_ms(),session);
         if (next.has_selection && next.item.id!=active_) abort_->store(true);
     }
+    ui_revision_.fetch_add(1,std::memory_order_release);
     changed_.notify_all();
     return id;
 }
@@ -265,7 +266,9 @@ bool ThinkingLoop::start_spontaneous(int64_t quiet) {
     const auto ranked=registry.rank(needs);
     const auto mode=policy::hybrid(state,ranked,needs,quiet,speakers_ || abort_,active_!=0);
     if (mode==policy::Activity::Rest) {
+        const bool was = resting_;
         resting_=ranked.empty();
+        if (resting_ != was) ui_revision_.fetch_add(1,std::memory_order_release);
         return false;
     }
     Json candidates=Json::array(),refs=Json::object();
@@ -304,6 +307,7 @@ bool ThinkingLoop::start_spontaneous(int64_t quiet) {
         {"questions",{"Pilih fokus dari satu atau dua nomor catatan.",
                       "Apa asosiasi dari fokus terpilih? Laporkan secara ringkas."}}}.dump();
     require(agenda_.add(item)>0,"Gagal menyimpan aktivitas spontan.");
+    ui_revision_.fetch_add(1,std::memory_order_release);
     return true;
 }
 
@@ -444,6 +448,7 @@ void ThinkingLoop::run() {
             cp["in_flight"] = op;
             item.payload = cp.dump();
             require(agenda_.update(item),"Gagal mengaktifkan agenda Thinking.");
+            ui_revision_.fetch_add(1,std::memory_order_release);
             abort_ = std::make_shared<std::atomic<bool>>(false);
             auto signal = abort_;
             const auto started = active_ms();
@@ -513,11 +518,13 @@ void ThinkingLoop::run() {
             if (cp.contains("drive_event"))
                 conversation_.motivation_->evaluate({{policy::Signal::Exploration,op,true}});
             if (v::is_closed_status(item.status)) release();
+            ui_revision_.fetch_add(1,std::memory_order_release);
         }
         conversation_.motivation_->evaluate();
     } catch (const std::exception& e) {
         failure_ = e.what();
         abort_.reset();
+        ui_revision_.fetch_add(1,std::memory_order_release);
         changed_.notify_all();
     }
 }
@@ -539,5 +546,53 @@ std::string ThinkingLoop::status() const {
         out << "\n";
     }
     return out.str().empty() ? "Agenda Thinking kosong." : out.str();
+}
+
+ThinkingSnapshot ThinkingLoop::snapshot() const {
+    std::lock_guard lock(mutex_);
+    ThinkingSnapshot out;
+    out.revision = ui_revision_.load(std::memory_order_acquire);
+    out.last_route = last_route_;
+    out.active_id = active_;
+    out.failure = failure_;
+    if (!failure_.empty()) out.state = "error";
+    else if (assisting_.load(std::memory_order_acquire)) { out.state = "assisting"; out.active_mode = "assist"; }
+    else if (active_) out.state = "active";
+    else if (resting_) out.state = "resting";
+    else out.state = "idle";
+
+    std::ostringstream agenda_out;
+    for (const auto& item : agenda_.list(filter(false))) {
+        const auto cp = Json::parse(item.payload,nullptr,false);
+        const size_t done = (cp.is_object() && cp.contains("results") && cp.at("results").is_array())
+            ? cp.at("results").size() : 0;
+        if (item.id == active_) {
+            out.active_step = done;
+            out.active_mode = (cp.is_object() && cp.contains("activity") && cp.at("activity").is_string())
+                ? cp.at("activity").get<std::string>() : "scheduled";
+        }
+        if (item.status == v::IntentionStatus::Completed) ++out.completed_tasks;
+        else if (item.status == v::IntentionStatus::Blocked) ++out.blocked_tasks;
+        else if (!v::is_closed_status(item.status)) ++out.open_tasks;
+        agenda_out << "#" << item.id << " " << (item.paused ? "paused" : v::intention_status_name(item.status))
+                   << " " << done << "/2";
+        if (cp.is_object() && cp.contains("activity"))
+            agenda_out << " " << cp.at("activity").get<std::string>();
+        if (!item.blocked_reason.empty()) agenda_out << " " << item.blocked_reason;
+        else if (cp.is_object()) {
+            if (cp.contains("decision") && cp["decision"]!="ready") agenda_out << " " << cp["decision"].get<std::string>();
+            if (cp.contains("recovery")) agenda_out << " " << cp["recovery"].get<std::string>();
+        }
+        agenda_out << "\n";
+    }
+    out.agenda = agenda_out.str().empty() ? "Agenda Thinking kosong." : agenda_out.str();
+    if (!out.agenda.empty() && out.agenda.back() == '\n') out.agenda.pop_back();
+
+    v::AgendaFilter assist_filter;
+    assist_filter.session_id = consilium::detail::AssistancePolicy::session;
+    assist_filter.include_persistent = false;
+    assist_filter.open_only = false;
+    out.assist_tasks = agenda_.list(assist_filter).size();
+    return out;
 }
 }

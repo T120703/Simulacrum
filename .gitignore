@@ -1,4 +1,6 @@
 build/
+.env
+.env.local
 modules/intent-injector/build
 modules/chat-interface/build
 modules/memory/build

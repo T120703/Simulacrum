@@ -1,11 +1,14 @@
 # Simulacrum Agent
 
-Jalankan dari akar repositori. Konfigurasi bawaan memakai Qwen3 pada NPU RK3588
-dan memerlukan akses ke perangkat DRM. Jalur model relatif terhadap direktori kerja.
+Jalankan dari akar repositori. Konfigurasi bawaan `simulacrum-agent` memakai
+[config/llm.api.machina.json](../../config/llm.api.machina.json) (Google Gemini
+OpenAI-compatible `gemini-3.5-flash-lite` dengan `GEMINI_API_KEY` dari environment
+atau berkas `.env` lokal). Untuk inferensi lokal Qwen3 pada NPU RK3588, kirim
+argumen `config/llm.machina.json` (atau set `SIMULACRUM_AGENT_MODEL=config/llm.machina.json`).
 
 ```sh
 cmake -S . -B build -DMACHINA_ENABLE_OPEN_RKNPU2=ON
-cmake --build build --target simulacrum-agent agent-history-tests agent-conversation-tests agent-delivery-tests agent-thinking-tests agent-temporal-tests agent-routing-tests agent-spontaneous-tests agent-drive-tests agent-object-tests agent-m8-tests consilium_drive_tests -j3
+cmake --build build --target simulacrum-agent agent-history-tests agent-conversation-tests agent-delivery-tests agent-chat-ui-tests agent-thinking-tests agent-temporal-tests agent-routing-tests agent-spontaneous-tests agent-drive-tests agent-object-tests agent-m8-tests consilium_drive_tests -j3
 ctest --test-dir build -R '^agent-' --output-on-failure
 ./build/apps/agent/simulacrum-agent
 ```
@@ -101,6 +104,7 @@ halo
 | `/after detik topik` | Jadwalkan pekerjaan dalam 0–86400 detik. Voluntas menentukan waktu bangun. |
 | `/urgent topik` | Tambah aktivitas dengan urgensi lebih tinggi. Voluntas memilih pekerjaan berikutnya. |
 | `/agenda` | Tampilkan ID, status dan jumlah langkah selesai. Isi checkpoint tetap privat. |
+| `/status` | Tampilkan ringkasan Thinking, Persona, drive global, objek motivasi, dan jumlah sektor Memoria tanpa teks catatan mentah. |
 | `/clear` | Mulai sesi percakapan baru. Agenda internal agen tetap hidup. |
 | `/quit` | Batalkan inferensi Thinking dan tunggu worker selesai sebelum Machina dimatikan. |
 
@@ -268,3 +272,48 @@ Pada uji live sesi panjang pertama, Qwen3-4B meniru riwayat tiga giliran `assist
 | Penggunaan NPU / CPU saat diam (5,00 s) | — | 0 panggilan inferensi Machina, CPU proses 0,62 ms; sysfs `rknpu_ondemand` tetap melaporkan `100@1000000000Hz` |
 
 - **Catatan terbuka** — Latensi warm dan peak RSS M8 lebih tinggi daripada M0 karena konteks agen penuh (system prompt, arahan ekspresi, riwayat multi-giliran, catatan memori, skema alat, serta SQLite Memoria/Voluntas/Behavior) tanpa KV persisten pada `open_rknpu2`; ambang produk akhir tetap menjadi keputusan arsitek sebagaimana dicatat pada M0. 18 target uji sub-modul Consilium lain tidak dikompilasi di `build/` dan tidak ikut dijalankan. Bantuan asinkron serta fungsi pengubah keadaan dari M4 tetap nonaktif sesuai batas v0.9.
+
+## Integrasi Chat Interface (TUI)
+
+[ui_bridge.hpp](ui_bridge.hpp) menghubungkan snapshot baca-saja dari [Conversation](conversation.hpp) dan [ThinkingLoop](thinking.hpp) ke tiga panel [ChatCLI](../../modules/chat-interface/include/chat-interface/chat_cli.hpp) pada utas UI melalui `set_idle_tick_handler` (250 ms), `after_first_render`, dan `set_delivery_handler`.
+
+- **Panel kiri (`chat`, F1)**: Percakapan publik Speaker yang sudah tervalidasi amplop JSON. Tidak ada fokus privat, isi checkpoint, atau JSON mentah yang masuk ke panel ini.
+- **Panel kanan atas (`Thinking & Consilium`, F2)**: Status live Thinking (`idle`/`resting`/`active`/`assisting`), rute giliran terakhir (`direct`/`intent-assist`/`speaker-assist`), intent/ekspresi/fase pengiriman, dan ringkasan agenda Voluntas tanpa isi checkpoint privat.
+- **Panel kanan bawah (`Behavior & Drives`, F3)**: Snapshot afek Persona, drive global Behavior (`C`/`S`/`R` dan gerbang `ready`/`postpone`/`affect_rest`) melalui pembacaan memori tanpa penulisan SQLite (`Motivation::snapshot()`), daftar objek motivasi terperingkat hanya dengan metadata privat (`id` singkat, `score`, `salience`, `habituation`, bendera `Q`/`D`/`P`, pemenuhan `C`/`S` tanpa menyalin teks Memoria), dan jumlah sektor Memoria.
+- **Bilah status (`stats`)**: Slot streaming `cognitive` menampilkan ringkasan satu baris (`Thinking`, drive `C/S/R`, jumlah objek, dan vigilance), sedangkan slot `log` menampilkan progres pemuatan model, bantuan Thinking, dan generasi Speaker secara langsung.
+- **Uji PTY**: `ctest --test-dir build -R '^agent-chat-ui$' --repeat until-fail:5 --output-on-failure` (lulus 5/5; 25/25 tes terpilih lulus).
+
+## Backend API OpenAI-Compatible (`openai_api`)
+
+Machina menyertakan backend `openai_api` (melalui `libcurl` + OpenSSL, aktif bawaan via `MACHINA_ENABLE_OPENAI_API=ON`) yang mendukung endpoint `/v1/chat/completions` dengan SSE streaming, pembatalan kooperatif, pembacaan `usage`/`reasoning_content`, dan jembatan otomatis `tool_calls` native ke amplop `<tool_call>` agar seluruh fitur agen (M1–M8) langsung bekerja dengan model API besar dan cepat.
+
+Gunakan konfigurasi bawaan [config/llm.api.machina.json](../../config/llm.api.machina.json) (Google Gemini OpenAI-compatible `gemini-3.5-flash-lite`) dengan menyalin `.env.example` ke `.env` atau mengekspor `GEMINI_API_KEY` di shell (berkas `.env` diabaikan Git dan tidak menimpa variabel shell yang sudah ada):
+
+```sh
+cp .env.example .env
+# isi GEMINI_API_KEY=... di dalam .env
+./build/apps/agent/simulacrum-agent
+```
+
+Untuk kembali ke model lokal RK3588:
+
+```sh
+./build/apps/agent/simulacrum-agent config/llm.machina.json
+```
+
+Untuk mengganti penyedia, cukup sesuaikan `path` (nama model), `backends.openai_api.base_url`, dan `backends.openai_api.api_key_env`:
+
+| Penyedia | `base_url` | `api_key_env` | Contoh `path` |
+|---|---|---|---|
+| OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | `openai/gpt-4o-mini`, `google/gemini-2.5-flash` |
+| Groq | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
+| DeepSeek | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| Gemini (OpenAI-compat) | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` |
+| OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` | `gpt-4o-mini` |
+| Ollama / vLLM lokal | `http://127.0.0.1:11434/v1` | `""` (`require_api_key: false`) | `qwen3:32b` |
+
+Uji unit transport HTTP/SSE lokal (tanpa jaringan eksternal):
+
+```sh
+ctest --test-dir build -R '^machina_openai_api_tests$' -V
+```

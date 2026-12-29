@@ -301,7 +301,9 @@ void ChatCLI::process_input(const std::string& raw_input) {
             if (is_key_code && ikey == KEY_RESIZE) {
                 on_resize();
             } else if (is_key_code && handle_scroll_key(ikey)) {
-                chat_widget_->render();
+                if (focused_panel_ == "tier2") tier2_widget_->render();
+                else if (focused_panel_ == "tier3") tier3_widget_->render();
+                else chat_widget_->render();
             } else if (!is_key_code && (ikey == key::CTRL_C || ikey == key::ESC)) {
                 gen_->cancel();
                 stats_widget_->update_slot("log", "Membatalkan generasi...");
@@ -389,7 +391,9 @@ void ChatCLI::run(const std::string& auto_prompt, std::function<void()> after_fi
                     if (is_key_code && ikey == KEY_RESIZE) {
                         on_resize();
                     } else if (is_key_code && handle_scroll_key(ikey)) {
-                        chat_widget_->render();
+                        if (focused_panel_ == "tier2") tier2_widget_->render();
+                        else if (focused_panel_ == "tier3") tier3_widget_->render();
+                        else chat_widget_->render();
                     } else if (!is_key_code && (ikey == key::CTRL_C || ikey == key::CTRL_D)) {
                         quit_requested_ = true;
                         break;

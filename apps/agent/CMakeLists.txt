@@ -29,6 +29,15 @@ target_link_libraries(agent-conversation-tests PRIVATE agent-conversation)
 add_test(NAME agent-conversation COMMAND agent-conversation-tests)
 set_tests_properties(agent-conversation PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
+if(MACHINA_ENABLE_OPENAI_API)
+    find_program(AGENT_PYTHON_EXECUTABLE python3)
+    if(AGENT_PYTHON_EXECUTABLE)
+        add_test(NAME agent-cli-failure COMMAND "${AGENT_PYTHON_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_cli_failure.py" $<TARGET_FILE:simulacrum-agent>)
+        set_tests_properties(agent-cli-failure PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 15)
+    endif()
+endif()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_program(AGENT_SCRIPT_EXECUTABLE script)
     if(AGENT_SCRIPT_EXECUTABLE)
@@ -39,6 +48,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 -qec "stty rows 40 cols 140 && '$<TARGET_FILE:agent-delivery-tests>' ${mode}" /dev/null)
             set_tests_properties(agent-delivery-${mode} PROPERTIES ENVIRONMENT "TERM=xterm" TIMEOUT 10)
         endforeach()
+        add_executable(agent-chat-ui-tests test_chat_ui.cpp)
+        target_link_libraries(agent-chat-ui-tests PRIVATE agent-conversation Simulacrum::ChatInterface)
+        add_test(NAME agent-chat-ui COMMAND ${AGENT_SCRIPT_EXECUTABLE}
+            -qec "stty rows 40 cols 140 && '$<TARGET_FILE:agent-chat-ui-tests>'" /dev/null)
+        set_tests_properties(agent-chat-ui PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            ENVIRONMENT "TERM=xterm" TIMEOUT 15)
     endif()
 endif()
 

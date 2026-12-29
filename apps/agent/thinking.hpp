@@ -1,15 +1,29 @@
 #pragma once
 #include "conversation.hpp"
+#include <atomic>
 #include <condition_variable>
 #include <thread>
 
 namespace simulacrum::agent {
+
+struct ThinkingSnapshot {
+    uint64_t revision = 0;
+    std::string state;       // "idle", "resting", "active", "assisting", "error"
+    std::string last_route;  // "-", "direct", "intent-assist", "speaker-assist"
+    consilium::voluntas::IntentionId active_id = 0;
+    size_t active_step = 0;
+    std::string active_mode; // "scheduled", "remember", "explore", "daydream", "assist"
+    std::string agenda;
+    size_t open_tasks = 0, completed_tasks = 0, blocked_tasks = 0, assist_tasks = 0;
+    std::string failure;
+};
 
 // Internal application adapter. The coordinator owns the shared Voluntas agenda.
 class ThinkingLoop {
 public:
     using Id = consilium::voluntas::IntentionId;
     using Generate = std::function<std::string(const machina::GenerateRequest&)>;
+    using StatusCallback = std::function<void(const std::string&)>;
     struct Clocks {
         std::function<int64_t()> wall_ms;
         std::function<int64_t()> active_ms;
@@ -23,8 +37,11 @@ public:
     Id schedule(const std::string& focus, bool urgent = false,
                 std::chrono::milliseconds delay = {});
     std::string status() const;
+    uint64_t ui_revision() const { return ui_revision_.load(std::memory_order_acquire); }
+    ThinkingSnapshot snapshot() const;
     std::string respond(const Turn&, const Generate& speaker,
-                        std::shared_ptr<std::atomic<bool>> cancel = {});
+                        std::shared_ptr<std::atomic<bool>> cancel = {},
+                        StatusCallback on_status = {});
     // Acquiring the device does not pause the logical intention.
     class SpeakerSlot {
         ThinkingLoop& owner_;
@@ -49,6 +66,9 @@ private:
     unsigned speakers_ = 0;
     Id active_ = 0;
     std::string failure_;
+    std::atomic<bool> assisting_{false};
+    std::atomic<uint64_t> ui_revision_{1};
+    std::string last_route_ = "-";
     std::thread worker_;
 
     int64_t last_speaker_ms_ = 0;

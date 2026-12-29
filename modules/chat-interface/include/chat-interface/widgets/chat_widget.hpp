@@ -60,6 +60,8 @@ public:
     void set_show_thinking(bool show) { show_thinking_ = show; }
     bool show_thinking() const { return show_thinking_; }
     void set_focused(bool focused) { focused_ = focused; }
+    void set_panel_title(std::string title) { panel_title_ = std::move(title); }
+    const std::string& panel_title() const { return panel_title_; }
 
     void add_message(const std::string& role,
                      const std::string& content,
@@ -227,9 +229,9 @@ private:
         if (rect_.width < 3 || rect_.height < 3) return;
         werase(win_);
         box(win_, 0, 0);
-        const std::string title = name_ == "tier2"
-            ? (focused_ ? " Tier 2 * " : " Tier 2 ")
-            : (focused_ ? " Tier 3 * " : " Tier 3 ");
+        const std::string label = !panel_title_.empty() ? panel_title_
+            : (name_ == "tier2" ? "Tier 2" : "Tier 3");
+        const std::string title = focused_ ? (" " + label + " * ") : (" " + label + " ");
         mvwaddstr(win_, 0, 2, title.c_str());
 
         const int body_width = std::max(1, rect_.width - 2);
@@ -387,6 +389,7 @@ private:
     }
 
     std::string                    name_;
+    std::string                    panel_title_;
     std::vector<ChatWidgetMessage> messages_;
     int                            content_lines_    = 0;
     int                            scroll_pos_       = 0;

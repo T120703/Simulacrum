@@ -98,6 +98,7 @@ void Motivation::refresh(std::vector<Object> sources,const std::set<std::string>
             });
         persist(db_,registry);
         sql(db_,"COMMIT");
+        revision_.fetch_add(1,std::memory_order_release);
     } catch (...) {
         sqlite3_exec(db_,"ROLLBACK",nullptr,nullptr,nullptr);
         throw;
@@ -108,7 +109,10 @@ void Motivation::complete(const Json& checkpoint,int64_t task) {
     std::lock_guard lock(mutex_);
     auto registry=load_objects(db_);
     registry.wall=std::max({registry.wall,last_.wall_ms,clock_().wall_ms});
-    if (registry.complete(checkpoint,task)) persist(db_,registry);
+    if (registry.complete(checkpoint,task)) {
+        persist(db_,registry);
+        revision_.fetch_add(1,std::memory_order_release);
+    }
 }
 
 Motivation::Motivation(const std::string& path,const persona::PersonaState& p,Clock clock)
@@ -151,10 +155,20 @@ Drives Motivation::evaluate(const std::vector<Evidence>& events) {
     std::lock_guard lock(mutex_);
     return update(events);
 }
+Drives Motivation::snapshot() {
+    std::lock_guard lock(mutex_);
+    auto t=clock_();
+    t.mono_ms=std::max(last_.mono_ms,t.mono_ms);
+    const auto dt=t.mono_ms-last_.mono_ms;
+    return {approach(state_.curiosity,target_.curiosity,dt,2*hour),
+            approach(state_.social,target_.social,dt,6*hour),
+            approach(state_.rest,active_?1.:0.,dt,active_?hour/2:hour)};
+}
 void Motivation::thinking(bool active) {
     std::lock_guard lock(mutex_);
     update({});
     active_=active;
+    revision_.fetch_add(1,std::memory_order_release);
 }
 Drives Motivation::update(const std::vector<Evidence>& events) {
     auto t=clock_();
@@ -180,6 +194,7 @@ Drives Motivation::update(const std::vector<Evidence>& events) {
         throw;
     }
     last_=t;
+    revision_.fetch_add(1,std::memory_order_release);
     return state_=next;
 }
 }

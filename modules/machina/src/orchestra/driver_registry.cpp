@@ -8,6 +8,9 @@
 #ifdef MACHINA_HAS_SHERPA_ONNX
 #include "backends/sherpa_onnx/sherpa_driver.hpp"
 #endif
+#ifdef MACHINA_HAS_OPENAI_API
+#include "backends/openai_api/openai_api_driver.hpp"
+#endif
 #include <utility>
 namespace simulacrum::machina {
 void DriverRegistry::register_builtin_drivers(){
@@ -19,6 +22,9 @@ register_driver(std::make_shared<OpenRknpu2Driver>());
 #endif
 #ifdef MACHINA_HAS_SHERPA_ONNX
 register_driver(std::make_shared<SherpaDriver>());
+#endif
+#ifdef MACHINA_HAS_OPENAI_API
+register_driver(std::make_shared<OpenAiApiDriver>());
 #endif
 }
 void DriverRegistry::register_driver(std::shared_ptr<IBackendDriver>d){if(!d)return;std::shared_lock<std::shared_mutex> life(lifecycle_mutex_);auto e=std::make_shared<Entry>();e->driver=std::move(d);auto n=e->driver->name();std::lock_guard<std::mutex>l(mutex_);if(!shutdown_)drivers_[n]=std::move(e);}

@@ -93,6 +93,16 @@ std::string ThinkingLoop::assist(const Turn& turn, const std::string& topic,
     require(agenda_.list(existing).empty());
     task.id=agenda_.add(task);
     require(task.id>0);
+    assisting_.store(true,std::memory_order_release);
+    ui_revision_.fetch_add(1,std::memory_order_release);
+    struct AssistGuard {
+        std::atomic<bool>& flag;
+        std::atomic<uint64_t>& rev;
+        ~AssistGuard() {
+            flag.store(false,std::memory_order_release);
+            rev.fetch_add(1,std::memory_order_release);
+        }
+    } assist_guard{assisting_,ui_revision_};
     try {
         Json evidence=Json::array();
         for (int i=0;i<Policy::iterations;++i) {
@@ -173,18 +183,24 @@ std::string ThinkingLoop::assist(const Turn& turn, const std::string& topic,
 }
 
 std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
-                                 std::shared_ptr<std::atomic<bool>> cancel) {
+                                 std::shared_ptr<std::atomic<bool>> cancel,
+                                 StatusCallback on_status) {
     SpeakerSlot slot(*this);
     if (!cancel) cancel=std::make_shared<std::atomic<bool>>(false);
     check_turn(turn);
     if (cancel->load()) return {};
     std::string report;
-    if (Policy::requested(turn.intents)) report=assist(turn,"Analisis permintaan pengguna",cancel);
+    std::string route="direct";
+    if (Policy::requested(turn.intents)) {
+        route="intent-assist";
+        if (on_status) on_status("Meminta bantuan Thinking (Intentio)...");
+        report=assist(turn,"Analisis permintaan pengguna",cancel);
+    }
     for (int pass=0;pass<2;++pass) {
         check_turn(turn);
         if (cancel->load()) return {};
         auto chat=turn.speaker;
-        std::string rules=R"(Jawab hanya dengan JSON {"type":"public","text":"jawaban untuk pengguna"}.)";
+        std::string rules=R"(Jawab hanya dengan satu objek JSON mentah tanpa markdown atau blok kode: {"type":"public","text":"jawaban untuk pengguna"}.)";
         if (report.empty()) {
             rules+=" Bila perlu analisis, panggil request_thinking.";
             add_tool(chat,"request_thinking","Minta bantuan analisis untuk pesan ini","topic");
@@ -204,6 +220,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
             messages.erase(messages.begin()+1,messages.begin()+3);
         }
         require(bytes<=budget_);
+        if (on_status) on_status("Menyusun respons Speaker...");
         machina::GenerateRequest req;
         req.input=std::move(chat);
         req.options.max_tokens=512;
@@ -213,10 +230,21 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         if (cancel->load()) return {};
         check_turn(turn);
         auto call=decode(raw);
-        if (call.name=="public") return call.text;
+        if (call.name=="public") {
+            {
+                std::lock_guard lock(mutex_);
+                last_route_=route;
+            }
+            ui_revision_.fetch_add(1,std::memory_order_release);
+            return call.text;
+        }
         require(Policy::speaker_allowed(call.name,pass));
         // One canonical goal per turn. Reuse Intentio's result for a duplicate request.
-        if (report.empty()) report=assist(turn,call.text,cancel);
+        if (report.empty()) {
+            route="speaker-assist";
+            if (on_status) on_status("Meminta bantuan Thinking (Speaker)...");
+            report=assist(turn,call.text,cancel);
+        }
     }
     throw std::runtime_error("Batas permintaan bantuan tercapai.");
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "consilium/behavior.hpp"
+#include <atomic>
 #include <functional>
 #include <mutex>
 
@@ -31,10 +32,12 @@ public:
     Motivation& operator=(const Motivation&)=delete;
 
     Drives evaluate(const std::vector<Evidence>& events={});
+    Drives snapshot();
     void thinking(bool active);
     Objects objects();
     void refresh(std::vector<struct Object>,const std::set<std::string>& pinned);
     void complete(const Json&,int64_t task);
+    uint64_t revision() const { return revision_.load(std::memory_order_acquire); }
 private:
     std::mutex mutex_;
     Clock clock_;
@@ -42,6 +45,7 @@ private:
     Drives target_, state_;
     DriveTime last_{};
     bool active_=false;
+    std::atomic<uint64_t> revision_{1};
     Drives update(const std::vector<Evidence>&);
 };
 }

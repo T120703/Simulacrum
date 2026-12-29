@@ -2,6 +2,7 @@
 #include "history.hpp"
 #include "consilium/behavior.hpp"
 #include "consilium/consilium.hpp"
+#include <mutex>
 
 namespace simulacrum::consilium::behavior::detail { class Motivation; }
 
@@ -16,6 +17,26 @@ struct Turn {
     bool stimulated = false;
 };
 
+struct ObjectSummary {
+    std::string id;
+    double score = 0, salience = 0, habituation = 0;
+    bool question = false, has_desire = false, has_peer = false, blocked = false, dormant = false;
+    bool curiosity_done = false, social_done = false;
+};
+
+struct CognitiveSnapshot {
+    uint64_t revision = 0;
+    std::string profile_id;
+    double vigilance = 0, positive = 0, negative = 0;
+    std::string top_emotion;
+    double curiosity = 0, social = 0, rest = 0;
+    bool postpone = false, affect_rest = false;
+    size_t object_total = 0, object_blocked = 0, object_dormant = 0;
+    std::vector<ObjectSummary> ranked_objects;
+    std::string last_intent, last_expression, last_delivery;
+    size_t episodes = 0, facts = 0, behaviors = 0;
+};
+
 class Conversation {
 public:
     explicit Conversation(std::string storage = {});
@@ -25,6 +46,8 @@ public:
     const memoria::MemoriaStore& memory() const { return store_; }
     const std::string& runtime() const { return runtime_; }
     std::optional<behavior::Phase> delivered() const { return delivered_; }
+    uint64_t ui_revision() const;
+    CognitiveSnapshot cognitive_snapshot() const;
 
 private:
     friend class ThinkingLoop;
@@ -48,6 +71,9 @@ private:
     std::optional<behavior::Phase> delivered_;
     uint64_t turn_ = 0;
     uint64_t revision_ = 0;
+    mutable std::mutex ui_mutex_;
+    std::string last_intent_ = "-", last_expression_ = "-", last_delivery_ = "-";
+    uint64_t ui_epoch_ = 1;
     void refresh_objects();
     void save(const Pending&, const std::string&);
 };
