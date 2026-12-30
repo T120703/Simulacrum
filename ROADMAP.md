@@ -147,6 +147,39 @@ Uji satu skenario lengkap dengan penyimpanan terisolasi.
 
 **Lulus jika** tidak ada lagi stopword list, ambang `0.34`, atau daftar sektor/template/domain hardcoded di jalur retrieval agen; antrean episode yang belum dikonsolidasikan tersimpan di `MemoriaStore`; skenario prioritas *early-stop* (`History` → `Episode` → `Atomic`), format history Consilium dengan isolasi publik/privat, masa hidup TTL History (1 hari) & Episode, dan seluruh tes regresi `agent-*` lulus.
 
+### [ ] M11 — Arsitektur Konteks 3-Lapis (`Speaker` – `Orchestrator` – `Worker`)
+
+**Status per 30 Desember 2026** — Desain kontrak disepakati; siap masuk tahap implementasi.
+
+**Tujuan** — Menata ulang arsitektur multi-agent konteks terbatas Simulacrum menjadi tiga peran yang terisolasi tegas (**Speaker**, **Orchestrator/Thinking**, dan **Worker**) untuk mengoptimalkan performa pada konteks LLM sempit maupun luas tanpa hardcode, sekaligus memanfaatkan penuh fitur `Voluntas` (`parent_id`, `depends_on`, `WaitingChildren`), `Contextus::Profile`, `Memoria` (`RenderMode::Compact`), dan graf relasi `Consilium` History.
+
+**Kontrak Arsitektur**
+
+1. **Pemisahan 3 Peran & Konteks Terbatas**
+   - **Speaker (`Persona` & `Style`)** — Suara tunggal ke pengguna; konteks berisi identitas `Persona`, arahan `Behavior`, jendela chat pendek, pesan pengguna, serta bukti *fast-path* atau `OrchestratorReport`. Tidak mengakses data mentah, tidak memegang tool mutasi/DB, dan tidak melihat entri `visibility="private"`.
+   - **Orchestrator (`Thinking` / Coordinator)** — Memecah tujuan (`OrchestrationRequest`) menjadi child `AgendaItem` di `Voluntas` (`parent_id`, `depends_on`, `WaitingChildren`), mendelegasikan subtugas ke Worker, memvalidasi `WorkerResult` (menolak `hypothesis` untuk fakta publik dan memeriksa konflik), lalu menyusun satu `OrchestratorReport` faktual tanpa gaya bicara `Persona`.
+   - **Worker (`Scoped Ephemeral Executor`)** — Menjalankan tepat satu subtugas terisolasi (`reset_session=true`) berdasarkan *brief* sempit dan referensi (`ref_ids`), lalu mengembalikan `WorkerResult` terstruktur (`status`, `summary`, `facts`, `evidence_ids`, `proposals`).
+   - **Fast-Path & Konkurensi Adaptif** — Sapaan, `natural_statement`, dan fakta yang terjawab langsung di *early-stop* tetap langsung ke Speaker (0 Worker). Pada backend lokal (`open_rknpu2`/`llama_cpp`), Worker berjalan sekuensial lewat `SpeakerSlot`; pada backend API (`openai_api`), Worker independen dapat berjalan paralel sesuai `max_parallel_workers`.
+2. **Kontrak Referensi Data Mentah 3 Tingkat**
+   - **Level 0 — Pointer** (`{ ref_id, tier, score, epistemic, visibility }`) untuk Orchestrator mengatur delegasi tanpa memuat teks panjang.
+   - **Level 1 — Compact Verified Snippet (default ke Speaker)**: `History` hanya inti teks `public` (tanpa `context_json`), `Episode` memakai `MemoriaStore::render_record(..., RenderMode::Compact)`, dan `Atomic` memakai `llm_content.text`, dengan deduplikasi terhadap jendela chat aktif serta pemotongan aman batas UTF-8 (menggantikan *all-or-nothing drop*).
+   - **Level 2 — Partial Excerpt On-Demand**: Speaker tidak pernah men-dereference data mentah langsung; bila butuh detail persis, `Retrieval Worker` mengambil potongan spesifik dari `ref_id` dalam batas `max_excerpt_chars` (mempertahankan nilai eksak secara *verbatim*) lalu divalidasi Orchestrator sebelum masuk `OrchestratorReport.verified_evidence`.
+3. **Matriks Tool per Peran (Least Privilege & Deklaratif)**
+   - **Speaker**: `0` tool pada `memory_miss`/`social_unknown`/`natural_statement`; maksimal `1` tool (`request_orchestrator(goal, reason, ref_ids?)`) pada jalur normal/`verify_evidence`.
+   - **Orchestrator**: hanya tool koordinasi — `dispatch_worker(worker_type, brief, ref_ids?, depends_on?)`, `report_to_speaker(...)`, dan `finish_background(...)`.
+   - **Worker (terisolasi per `worker_type`)**:
+     - `retrieval` *(read-only)*: `search_memory`, `read_excerpt`, `traverse_links`, `finish_worker`.
+     - `consolidation` *(latar privat)*: `compress_episode`, `recall`, `commit_atomic`.
+     - `analysis` *(read-only)*: `recall`, `finish_worker`.
+     - `exploration` *(spontan M5–M7)*: `choose_focus`, `report_result`.
+     - *(Masa depan)* `action`: tool `Nexus` spesifik yang diizinkan `Consilium`/`Voluntas` + `finish_worker`.
+   - **Last-Step Tool Narrowing**: pada langkah terakhir anggaran iterasi, hanya tool penutup yang disediakan agar eksekusi selalu berhenti deterministik.
+4. **Konfigurasi Deklaratif & Jejak Relasi**
+   - Profil `compact` (konteks sempit ≤ 8192) vs `standard` (> 8192), `token_budget`, `max_entry_chars`, `max_excerpt_chars`, `max_parallel_workers`, dan daftar `allowed_tools` diatur lewat berkas konfigurasi JSON (mis. `config/agent-m1/agent_roles.json` & `memory_retrieval.json`).
+   - Relasi delegasi direkam di `session_history_links` (`delegates_to`, `reports_to`, `assists`) dengan `visibility="private"` untuk Orchestrator/Worker dan `visibility="public"` untuk Speaker.
+
+**Lulus jika** kontrak 3-lapis berjalan lewat konfigurasi deklaratif tanpa hardcode peran/tool; profil `compact` memakai `RenderMode::Compact`, deduplikasi chat aktif, dan pemotongan UTF-8 aman; *partial excerpt* Level 2 teruji lewat `retrieval` Worker tanpa kebocoran data `private`/`hypothesis` ke Speaker; pembatalan/korelasi membatalkan seluruh child Worker secara bersih; dan seluruh tes regresi `agent-*` serta uji live API lulus.
+
 ## Verifikasi dan pelaporan
 
 Dari akar repositori, gunakan build yang sudah dikonfigurasi. Periksa daftar tes sebelum menjalankan subset agar target yang dinonaktifkan tidak dianggap lulus.
