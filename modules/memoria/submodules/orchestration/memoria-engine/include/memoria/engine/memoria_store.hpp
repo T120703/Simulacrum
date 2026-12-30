@@ -100,6 +100,19 @@ public:
     std::string render_records(const std::vector<MemoryRecord>& records,
                                RenderMode mode = RenderMode::Compact,
                                const std::string& separator = "\n") const;
+    Result<void> enqueue_unconsolidated_episode(const EpisodeQueueEntry& entry);
+    Result<void> mark_episode_consolidation_state(const std::string& episode_id,
+                                                  const std::string& state);
+    std::optional<EpisodeQueueEntry> next_unconsolidated_episode() const;
+    std::string latest_consolidated_episode_id() const;
+    std::vector<std::string> episodes_exceeding_retention(size_t max_active) const;
+    Result<std::vector<std::string>> archive_expired_episodes(int64_t now_ms, int64_t ttl_ms);
+    size_t active_episode_count() const;
+    Result<RecallResult> search_episodes(const std::string& query_text,
+                                         size_t max_hits = 4,
+                                         float min_score = 0.34f,
+                                         size_t token_budget = 1024) const;
+
     Result<void> rebuild_search_index();
     MemoriaStats stats() const;
 

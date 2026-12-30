@@ -27,7 +27,7 @@ bool LexicalIndex::is_open() const noexcept { std::lock_guard<std::mutex> l(mute
 Result<void> LexicalIndex::open(const std::string& path,const LexicalIndexConfig& cfg){
  std::lock_guard<std::mutex> l(mutex_); if(db_){sqlite3_close_v2(db_);db_=nullptr;}
  if(cfg.sqlite_cache_kb<=0||cfg.sqlite_busy_timeout_ms<0||cfg.bm25_k1<=0||cfg.bm25_b<0||cfg.bm25_b>1)return Result<void>::error(MemoriaStatus::ErrorInvalidConfig,"Invalid lexical index config");
- std::string norm,err;if(!normalize_absolute_file_path(path,norm,err))return Result<void>::error(MemoriaStatus::ErrorInvalidConfig,err);if(!ensure_parent_directory(norm,err))return Result<void>::error(MemoriaStatus::ErrorStorageIo,err);
+ std::string norm=path,err;if(path!=":memory:"){if(!normalize_absolute_file_path(path,norm,err))return Result<void>::error(MemoriaStatus::ErrorInvalidConfig,err);if(!ensure_parent_directory(norm,err))return Result<void>::error(MemoriaStatus::ErrorStorageIo,err);}
  if(sqlite3_open_v2(norm.c_str(),&db_,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE|SQLITE_OPEN_FULLMUTEX,nullptr)!=SQLITE_OK){std::string e=db_?sqlite3_errmsg(db_):"sqlite open failed";if(db_)sqlite3_close_v2(db_);db_=nullptr;return Result<void>::error(MemoriaStatus::ErrorDatabaseOpenFailed,e);}
  cfg_=cfg;sqlite3_busy_timeout(db_,cfg_.sqlite_busy_timeout_ms);auto r=init_schema_locked();if(r)r=load_corpus_stats_locked();if(!r){sqlite3_close_v2(db_);db_=nullptr;}return r;
 }

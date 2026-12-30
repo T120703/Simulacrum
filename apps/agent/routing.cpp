@@ -173,6 +173,27 @@ std::string ThinkingLoop::assist(const Turn& turn, const std::string& topic,
                 require(saved && saved->status==task.status && saved->batch_correlation_id==task.batch_correlation_id
                         && saved->payload==task.payload && !expired());
                 check_turn(turn);
+                ConsiliumHistoryEntry hist;
+                hist.session_id = conversation_.session_;
+                hist.event_id = turn.event + ":assist:" + std::to_string(task.id);
+                hist.timestamp_ms = task.updated_at_ms;
+                hist.voluntas_id = task.id;
+                hist.kind = v::intention_kind_name(task.kind);
+                hist.status = v::intention_status_name(task.status);
+                hist.visibility = "private";
+                hist.route = "assist";
+                hist.summary = task.summary;
+                hist.intents = turn.intents;
+                hist.context = Json{
+                    {"input", topic},
+                    {"outcome", call.text},
+                    {"correlation_id", turn.event},
+                    {"evidence", evidence},
+                    {"steps", cp.value("steps", Json::array())}
+                };
+                hist.search_text = task.summary + " " + call.text;
+                hist.links.push_back({"assists", turn.event});
+                conversation_.record_consilium_history(std::move(hist));
                 return call.text;
             }
         }
@@ -215,6 +236,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
             if (decision.name=="public" && decision.text=="answer") {
                 pending.note="Pertanyaan: "+pending.answering+"\nJawaban pengguna: "+pending.input;
                 pending.learned=true;
+                pending.route="gap-answer";
                 {
                     std::lock_guard lock(mutex_);
                     last_route_="gap-answer";
@@ -243,6 +265,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
                 pending.note="Identitas lawan bicara (pengguna): "+pending.input;
                 pending.learned=true;
                 pending.learned_identity=true;
+                pending.route="identity-answer";
                 {
                     std::lock_guard lock(mutex_);
                     last_route_="identity-answer";
@@ -324,6 +347,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         check_turn(turn);
         auto call=decode(raw);
         if (missing || social_unknown) {
+            pending.route=route;
             {
                 std::lock_guard lock(mutex_);
                 last_route_=route;
@@ -334,6 +358,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         }
         if (call.name=="uncertain") {
             pending.uncertain_hit=true;
+            pending.route="evidence-uncertain";
             {
                 std::lock_guard lock(mutex_);
                 last_route_="evidence-uncertain";
@@ -342,6 +367,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
             return call.text;
         }
         if (call.name=="public") {
+            pending.route=route;
             {
                 std::lock_guard lock(mutex_);
                 last_route_=route;

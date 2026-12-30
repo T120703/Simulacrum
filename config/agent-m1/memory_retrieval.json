@@ -1,0 +1,41 @@
+{
+  "early_stop": true,
+  "max_total_hits": 6,
+  "token_budget": 1024,
+  "tiers": {
+    "history": {
+      "enabled": true,
+      "max_hits": 4,
+      "min_score": 0.34,
+      "include_related": true,
+      "max_related_per_hit": 2,
+      "max_hops": 1,
+      "label_prefix": "[Riwayat sesi ini] "
+    },
+    "episode": {
+      "enabled": true,
+      "max_hits": 4,
+      "min_score": 0.34,
+      "token_budget": 1024,
+      "label_prefix": "[Episode] "
+    },
+    "atomic": {
+      "enabled": true,
+      "sectors": ["fact", "preference", "decision", "state", "procedure"],
+      "template_ids": ["atomic.fact", "atomic.preference", "atomic.decision", "atomic.state", "atomic.procedure"],
+      "domains": ["explicit-user-note", "consolidated-memory"],
+      "max_hits": 6,
+      "token_budget": 1024,
+      "allow_graph_expansion": true,
+      "max_graph_hops": 1,
+      "label_prefix": "[Memori] "
+    }
+  },
+  "recall_config": {
+    "lexical_weight": 0.25,
+    "identifier_bonus": 0.15,
+    "identifier_mismatch_penalty": 0.55,
+    "min_grounding_score": 0.42,
+    "min_identifier_coverage": 0.5
+  }
+}

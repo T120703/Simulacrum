@@ -66,6 +66,17 @@ int main() try {
         const auto& payload = chat.messages.back().content;
         if (sys.find("History -> Episode") != std::string::npos) {
             const int n = ++compress_calls;
+            auto parsed = Json::parse(payload);
+            check(parsed.contains("consilium_history") && parsed.at("consilium_history").is_array() &&
+                  !parsed.at("consilium_history").empty() && !parsed.contains("history"),
+                  "compress payload must use consilium_history list instead of raw LLM history");
+            const auto& first = parsed.at("consilium_history").front();
+            check(first.contains("voluntas_id") && first.contains("kind") &&
+                  first.contains("status") && first.contains("visibility") &&
+                  first.contains("route") && first.contains("intents") &&
+                  first.contains("links") && first.at("links").is_array() &&
+                  first.contains("context") && first.at("context").is_object(),
+                  "consilium_history item missing required Consilium, links, or context fields");
             if (payload.find("basa basi kosong") != std::string::npos) {
                 return R"(<tool_call>{"name":"compress_episode","arguments":{"keep":false,"title":"","summary":"","events":[]}}</tool_call>)";
             }
@@ -80,6 +91,9 @@ int main() try {
             }
             return "<tool_call>{\"name\":\"compress_episode\",\"arguments\":{\"keep\":true,\"title\":\"Sesi " +
                    std::to_string(n) + "\",\"summary\":\"Ringkasan sesi\",\"events\":[\"Catatan sesi\"]}}</tool_call>";
+        }
+        if (sys.find("Tugas internal.") != std::string::npos) {
+            return "Catatan internal privat untuk kripton99.";
         }
         if (sys.find("Episode -> Atomic") != std::string::npos) {
             {
@@ -132,7 +146,7 @@ int main() try {
         throw std::runtime_error("unexpected Thinking prompt: " + sys);
     });
 
-    // 1. Natural statement without Catat: -> acknowledged naturally & stored in Tier 1 History.
+    // 1. Natural statement without Catat: -> acknowledged naturally & stored as Consilium Reply in Tier 1 History.
     auto t1 = conv.begin("Namaku Budi, aku sedang mengerjakan proyek anggrek kode NILA47 dan aku suka kopi hitam.", 4096);
     check(t1.intents.at(0) == "chat.natural_statement", "expected chat.natural_statement");
     check(conv.cognitive_snapshot().last_expression == "lam.acknowledge_statement",
@@ -145,6 +159,43 @@ int main() try {
     check(conv.cognitive_snapshot().episodes == 0 && conv.cognitive_snapshot().facts == 0,
           "natural turn should stay in History before compression");
 
+    // Verify Consilium history structure for Reply execution.
+    {
+        const auto hist = conv.session_history(true);
+        check(hist.size() == 1, "expected 1 Consilium history entry");
+        const auto& e = hist.front();
+        check(e.voluntas_id > 0 && e.kind == "reply" && e.status == "completed" &&
+              e.visibility == "public" && e.route == "natural-statement" &&
+              e.expression == "lam.acknowledge_statement" && !e.intents.empty() &&
+              e.intents.front() == "chat.natural_statement",
+              "Consilium Reply metadata mismatch in session_history");
+        check(e.context.is_object() &&
+              e.context.value("input", "").find("NILA47") != std::string::npos &&
+              e.context.value("outcome", "") == "Baik Budi, saya mengerti." &&
+              e.context.contains("grounding") && e.context.contains("persona") &&
+              e.context.contains("drives") && e.context.contains("contextus"),
+              "Consilium Reply context fields incomplete");
+    }
+
+    // Verify private Thinking Consilium entry is recorded in History but NEVER leaks to public Speaker recall!
+    loop.schedule("rahasia-internal-kripton99", false);
+    check(wait_for([&] {
+        const auto hist = conv.session_history(true);
+        return std::any_of(hist.begin(), hist.end(), [](const auto& e) {
+            return e.visibility == "private" && e.kind == "goal" && e.route == "thinking" &&
+                   e.status == "completed" && e.context.value("focus", "") == "rahasia-internal-kripton99";
+        });
+    }), "private Thinking Consilium entry not recorded in session_history");
+    check(conv.session_history(false).size() == 1, "public session_history must exclude private Thinking entry");
+    auto priv_q = conv.begin("Apa itu rahasia-internal-kripton99?", 4096);
+    check(priv_q.intents.at(0) == "chat.tidak_tahu",
+          "private Thinking Consilium history leaked into public Speaker recall");
+    auto priv_r = loop.respond(priv_q, [](const auto&) {
+        return R"({"type":"public","text":"Tidak tahu."})";
+    });
+    check(loop.snapshot().last_route == "memory-miss", "expected memory-miss for private Thinking topic");
+    conv.acknowledge(priv_q.event, priv_r, true);
+
     // 2. Tier 1 Recall Priority: History answers immediately within the same session!
     auto t2 = conv.begin("Apa kode proyek anggrek?", 4096);
     check(std::find(t2.intents.begin(), t2.intents.end(), "chat.tidak_tahu") == t2.intents.end(),
@@ -153,12 +204,57 @@ int main() try {
         const auto& chat = std::get<machina::ChatInput>(req.input);
         const auto& user_msg = chat.messages.back().content;
         check(user_msg.find("[Riwayat sesi ini]") != std::string::npos &&
+              user_msg.find("[reply/natural-statement]") != std::string::npos &&
               user_msg.find("NILA47") != std::string::npos,
-              "Tier 1 History evidence not injected");
+              "Tier 1 Consilium History evidence not injected");
         return R"({"type":"public","text":"NILA47"})";
     });
     check(r2 == "NILA47", "History-grounded reply");
     conv.acknowledge(t2.event, r2, true);
+
+    // 2B. Easy History Query + Consilium Relationship Traversal:
+    //     Searching t1 ("NILA47") returns its incoming 'referenced_by' link to t2,
+    //     and looking up t2 by event_id returns its outgoing 'used_history' link to t1!
+    {
+        agent::HistoryQuery q1;
+        q1.query = "NILA47";
+        q1.include_private = false;
+        q1.include_related = true;
+        q1.max_hops = 1;
+        const auto m1 = conv.query_session_history(q1);
+        check(!m1.empty() && m1.front().entry.event_id == t1.event,
+              "query_session_history failed to find t1 by text");
+        const auto& rels1 = m1.front().related;
+        check(std::any_of(rels1.begin(), rels1.end(), [&](const auto& lk) {
+            return lk.relation == "referenced_by" && lk.direction == "incoming" &&
+                   lk.entry.event_id == t2.event;
+        }), "searching t1 did not return incoming referenced_by relationship to t2");
+        check(std::none_of(rels1.begin(), rels1.end(), [](const auto& lk) {
+            return lk.entry.visibility == "private";
+        }), "public history relationship query leaked private entry");
+
+        agent::HistoryQuery q2;
+        q2.event_id = t2.event;
+        q2.include_private = false;
+        q2.include_related = true;
+        const auto m2 = conv.query_session_history(q2);
+        check(m2.size() == 1 && m2.front().entry.event_id == t2.event,
+              "query_session_history lookup by event_id failed");
+        const auto& rels2 = m2.front().related;
+        check(std::any_of(rels2.begin(), rels2.end(), [&](const auto& lk) {
+            return lk.relation == "used_history" && lk.direction == "outgoing" &&
+                   lk.entry.event_id == t1.event;
+        }), "looking up t2 did not return outgoing used_history relationship to t1");
+
+        agent::HistoryQuery q_priv;
+        q_priv.route = "thinking";
+        q_priv.include_private = true;
+        q_priv.include_related = true;
+        const auto mp = conv.query_session_history(q_priv);
+        check(mp.size() == 1 && mp.front().entry.visibility == "private" &&
+              mp.front().entry.context.value("focus", "") == "rahasia-internal-kripton99",
+              "structured private query by route='thinking' failed");
+    }
 
     // 3. End session -> Thinking compresses History into Tier 2 Episode (unassociated while gated).
     conv.clear();
@@ -232,7 +328,7 @@ int main() try {
           "Hypothesis answer leaked");
     conv.acknowledge(hypo_q.event, hypo_r, true);
 
-    // 6. Priority Ordering Test: History -> Episode -> Atomic in same turn!
+    // 6. Early-Stop Priority Test: History hit must stop without escalating to Episode or Atomic!
     auto upd = conv.begin("Sekarang kode proyek anggrek diganti jadi SEMENTARA88", 4096);
     auto ur = loop.respond(upd, [](const auto&) {
         return R"({"type":"public","text":"Baik, saya catat perubahannya."})";
@@ -245,10 +341,10 @@ int main() try {
         const auto pos_hist = msg.find("[Riwayat sesi ini]");
         const auto pos_ep = msg.find("[Episode]");
         const auto pos_mem = msg.find("[Memori]");
-        check(pos_hist != std::string::npos && pos_ep != std::string::npos && pos_mem != std::string::npos,
-              "expected all 3 tiers in priority recall");
-        check(pos_hist < pos_ep && pos_ep < pos_mem,
-              "recall priority order must be History -> Episode -> Atomic");
+        check(pos_hist != std::string::npos && msg.find("SEMENTARA88") != std::string::npos,
+              "expected Tier 1 History hit for SEMENTARA88");
+        check(pos_ep == std::string::npos && pos_mem == std::string::npos,
+              "early-stop violated: Episode or Atomic leaked when History matched");
         return R"({"type":"public","text":"SEMENTARA88"})";
     });
     check(pr == "SEMENTARA88", "priority order reply");
@@ -317,6 +413,53 @@ int main() try {
     });
     check(sqr == "EMAS99", "Superseded code reply");
     conv.acknowledge(sup_q.event, sqr, true);
+
+    // 8. Persistence Lifetime (TTL) Test driven by config/agent-m1/memory_retention.json:
+    //    - History TTL = 24 hours (1 day): alive at +23h, pruned at +25h.
+    //    - Episode TTL = 168 hours (7 days): alive at +25h, archived at +169h while Atomic persists.
+    {
+        check(conv.retention_config().history.ttl_hours == 24.0,
+              "default History TTL must be 24 hours (1 day)");
+        check(conv.retention_config().episode.ttl_hours == 168.0,
+              "default Episode TTL must be 168 hours (7 days)");
+        const auto hist_before = conv.session_history(true);
+        check(!hist_before.empty(), "expected active session history before TTL pruning");
+        check(conv.memory().active_episode_count() > 0, "expected active episodes before TTL expiry");
+        const int64_t base_ms = hist_before.back().timestamp_ms;
+        constexpr int64_t kHourMs = 3600LL * 1000LL;
+
+        const auto at_23h = conv.enforce_retention(base_ms + 23 * kHourMs);
+        check(at_23h.history_pruned == 0 && at_23h.episodes_archived == 0,
+              "records within TTL must not be pruned at +23h");
+        check(!conv.session_history(true).empty(), "History must survive at +23h");
+
+        const auto at_25h = conv.enforce_retention(base_ms + 25 * kHourMs);
+        check(at_25h.history_pruned >= hist_before.size() && conv.session_history(true).empty(),
+              "History older than 1 day (24h) must be pruned at +25h");
+        check(at_25h.episodes_archived == 0 && conv.memory().active_episode_count() > 0,
+              "Episodes must survive at +25h (within 168h TTL)");
+
+        const auto at_169h = conv.enforce_retention(base_ms + 169 * kHourMs);
+        check(at_169h.episodes_archived > 0 && conv.memory().active_episode_count() == 0,
+              "Episodes older than Episode TTL (168h) must be archived at +169h");
+
+        // Tier 3 Atomic still survives after both History and Episode TTL expire!
+        auto after_ttl = conv.begin("Apakah pengguna menyukai kopi hitam?", 4096);
+        check(std::find(after_ttl.intents.begin(), after_ttl.intents.end(), "chat.tidak_tahu") ==
+              after_ttl.intents.end(), "Atomic memory must survive after History/Episode TTL expiry");
+        auto atr = loop.respond(after_ttl, [](const auto& req) {
+            const auto& chat = std::get<machina::ChatInput>(req.input);
+            const auto& msg = chat.messages.back().content;
+            check(msg.find("[Riwayat sesi ini]") == std::string::npos &&
+                  msg.find("[Episode]") == std::string::npos &&
+                  msg.find("[Memori]") != std::string::npos &&
+                  msg.find("kopi hitam") != std::string::npos,
+                  "expected Tier 3 Atomic only after History & Episode TTL expiry");
+            return R"({"type":"public","text":"Kopi hitam"})";
+        });
+        check(atr == "Kopi hitam", "Atomic reply after TTL expiry");
+        conv.acknowledge(after_ttl.event, atr, true);
+    }
 
     std::cout << "PASS agent-memory-pipeline\n";
     return 0;

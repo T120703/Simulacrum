@@ -17,7 +17,7 @@ constexpr const char* cols="memory_id,node_id,template_id,sector_id,topic_id,lay
 }
 CoordinatorDB::~CoordinatorDB(){close();}
 Result<void> CoordinatorDB::exec_locked(const char*s){char*e=nullptr;int rc=sqlite3_exec(db_,s,nullptr,nullptr,&e);if(rc==SQLITE_OK)return Result<void>::success();std::string m=e?e:sqlite3_errmsg(db_);sqlite3_free(e);return Result<void>::error(MemoriaStatus::ErrorStorageIo,m);}
-Result<void> CoordinatorDB::init_schema_locked(){auto r=exec_locked("CREATE TABLE IF NOT EXISTS memory_meta(key TEXT PRIMARY KEY,value INTEGER NOT NULL); INSERT OR IGNORE INTO memory_meta VALUES('id_sequence',0); INSERT OR IGNORE INTO memory_meta VALUES('node_sequence',0); INSERT OR IGNORE INTO memory_meta VALUES('store_revision',1); CREATE TABLE IF NOT EXISTS memory_locations(memory_id TEXT PRIMARY KEY,node_id INTEGER NOT NULL UNIQUE,template_id TEXT NOT NULL,sector_id TEXT NOT NULL,topic_id TEXT NOT NULL DEFAULT '',layer TEXT NOT NULL,residency TEXT NOT NULL,searchable INTEGER NOT NULL,is_pinned INTEGER NOT NULL,lifecycle_status TEXT NOT NULL,supersede_depth INTEGER NOT NULL,record_version INTEGER NOT NULL,has_conflict INTEGER NOT NULL,epistemic TEXT,updated_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_loc_sector_status ON memory_locations(sector_id,lifecycle_status); CREATE INDEX IF NOT EXISTS idx_loc_pinned ON memory_locations(is_pinned,lifecycle_status); CREATE INDEX IF NOT EXISTS idx_loc_node ON memory_locations(node_id); CREATE TABLE IF NOT EXISTS index_retry_queue(queue_id INTEGER PRIMARY KEY AUTOINCREMENT,memory_id TEXT NOT NULL UNIQUE,sector_id TEXT NOT NULL,record_version INTEGER NOT NULL,embedding BLOB NOT NULL); CREATE INDEX IF NOT EXISTS idx_index_retry_sector_order ON index_retry_queue(sector_id,queue_id);");return r;}
+Result<void> CoordinatorDB::init_schema_locked(){auto r=exec_locked("CREATE TABLE IF NOT EXISTS memory_meta(key TEXT PRIMARY KEY,value INTEGER NOT NULL); INSERT OR IGNORE INTO memory_meta VALUES('id_sequence',0); INSERT OR IGNORE INTO memory_meta VALUES('node_sequence',0); INSERT OR IGNORE INTO memory_meta VALUES('store_revision',1); CREATE TABLE IF NOT EXISTS memory_locations(memory_id TEXT PRIMARY KEY,node_id INTEGER NOT NULL UNIQUE,template_id TEXT NOT NULL,sector_id TEXT NOT NULL,topic_id TEXT NOT NULL DEFAULT '',layer TEXT NOT NULL,residency TEXT NOT NULL,searchable INTEGER NOT NULL,is_pinned INTEGER NOT NULL,lifecycle_status TEXT NOT NULL,supersede_depth INTEGER NOT NULL,record_version INTEGER NOT NULL,has_conflict INTEGER NOT NULL,epistemic TEXT,updated_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_loc_sector_status ON memory_locations(sector_id,lifecycle_status); CREATE INDEX IF NOT EXISTS idx_loc_pinned ON memory_locations(is_pinned,lifecycle_status); CREATE INDEX IF NOT EXISTS idx_loc_node ON memory_locations(node_id); CREATE TABLE IF NOT EXISTS index_retry_queue(queue_id INTEGER PRIMARY KEY AUTOINCREMENT,memory_id TEXT NOT NULL UNIQUE,sector_id TEXT NOT NULL,record_version INTEGER NOT NULL,embedding BLOB NOT NULL); CREATE INDEX IF NOT EXISTS idx_index_retry_sector_order ON index_retry_queue(sector_id,queue_id); CREATE TABLE IF NOT EXISTS episode_consolidation_queue(episode_id TEXT PRIMARY KEY,session_id TEXT NOT NULL,from_turn INTEGER NOT NULL,to_turn INTEGER NOT NULL,created_at_ms INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'unassociated'); CREATE INDEX IF NOT EXISTS idx_ep_queue_state_time ON episode_consolidation_queue(state,created_at_ms);");return r;}
 Result<uint64_t> CoordinatorDB::read_meta_u64_locked(const char*k)const{Stmt s;if(sqlite3_prepare_v2(db_,"SELECT value FROM memory_meta WHERE key=?",-1,&s.p,nullptr)!=SQLITE_OK)return Result<uint64_t>::error(MemoriaStatus::ErrorStorageIo,sqlite3_errmsg(db_));bindtext(s.p,1,k);if(sqlite3_step(s.p)!=SQLITE_ROW)return Result<uint64_t>::error(MemoriaStatus::ErrorNotFound,k);return Result<uint64_t>::success((uint64_t)sqlite3_column_int64(s.p,0));}
 Result<uint64_t> CoordinatorDB::next_sequence_locked(const char*k){Stmt s;if(sqlite3_prepare_v2(db_,"UPDATE memory_meta SET value=value+1 WHERE key=? RETURNING value",-1,&s.p,nullptr)!=SQLITE_OK)return Result<uint64_t>::error(MemoriaStatus::ErrorStorageIo,sqlite3_errmsg(db_));bindtext(s.p,1,k);if(sqlite3_step(s.p)!=SQLITE_ROW)return Result<uint64_t>::error(MemoriaStatus::ErrorStorageIo,sqlite3_errmsg(db_));return Result<uint64_t>::success(sqlite3_column_int64(s.p,0));}
 Result<void> CoordinatorDB::open(const std::string&p,const MemoriaConfig&c){std::lock_guard<std::mutex>l(mutex_);if(db_)return Result<void>::success();std::string e,n;if(!normalize_absolute_file_path(p,n,e)||!ensure_parent_directory(n,e))return Result<void>::error(MemoriaStatus::ErrorInvalidConfig,e);sqlite3*d=nullptr;if(sqlite3_open_v2(n.c_str(),&d,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE|SQLITE_OPEN_FULLMUTEX,nullptr)!=SQLITE_OK){auto x=err(d,"open");if(d)sqlite3_close(d);return x;}
@@ -95,6 +95,105 @@ Result<void> CoordinatorDB::remove_index_retry(const std::string& id) {
  Stmt stmt;if(sqlite3_prepare_v2(db_,"DELETE FROM index_retry_queue WHERE memory_id=?",-1,&stmt.p,nullptr)!=SQLITE_OK)return err(db_,"prepare retry removal");
  bindtext(stmt.p,1,id);
  return sqlite3_step(stmt.p)==SQLITE_DONE?Result<void>::success():err(db_,"remove vector-index retry");
+}
+Result<void> CoordinatorDB::enqueue_episode_consolidation(const EpisodeQueueEntry& entry) {
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!db_)return Result<void>::error(MemoriaStatus::ErrorNotOpen,"closed");
+ if(entry.episode_id.empty())return Result<void>::error(MemoriaStatus::ErrorInvalidConfig,"empty episode_id");
+ Stmt stmt;
+ const char* sql="INSERT INTO episode_consolidation_queue(episode_id,session_id,from_turn,to_turn,created_at_ms,state) VALUES(?,?,?,?,?,?) ON CONFLICT(episode_id) DO UPDATE SET session_id=excluded.session_id,from_turn=excluded.from_turn,to_turn=excluded.to_turn,created_at_ms=excluded.created_at_ms,state=excluded.state";
+ if(sqlite3_prepare_v2(db_,sql,-1,&stmt.p,nullptr)!=SQLITE_OK)return err(db_,"prepare episode queue enqueue");
+ bindtext(stmt.p,1,entry.episode_id);
+ bindtext(stmt.p,2,entry.session_id);
+ sqlite3_bind_int64(stmt.p,3,static_cast<sqlite3_int64>(entry.from_turn));
+ sqlite3_bind_int64(stmt.p,4,static_cast<sqlite3_int64>(entry.to_turn));
+ sqlite3_bind_int64(stmt.p,5,entry.created_at_ms);
+ bindtext(stmt.p,6,entry.state.empty()?"unassociated":entry.state);
+ return sqlite3_step(stmt.p)==SQLITE_DONE?Result<void>::success():err(db_,"enqueue episode consolidation");
+}
+Result<void> CoordinatorDB::mark_episode_consolidation_state(const std::string& episode_id,const std::string& state) {
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!db_)return Result<void>::error(MemoriaStatus::ErrorNotOpen,"closed");
+ Stmt stmt;
+ if(sqlite3_prepare_v2(db_,"UPDATE episode_consolidation_queue SET state=? WHERE episode_id=?",-1,&stmt.p,nullptr)!=SQLITE_OK)return err(db_,"prepare episode queue state");
+ bindtext(stmt.p,1,state);
+ bindtext(stmt.p,2,episode_id);
+ return sqlite3_step(stmt.p)==SQLITE_DONE?Result<void>::success():err(db_,"update episode consolidation state");
+}
+std::optional<EpisodeQueueEntry> CoordinatorDB::next_unassociated_episode() const {
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!db_)return std::nullopt;
+ Stmt stmt;
+ const char* sql="SELECT episode_id,session_id,from_turn,to_turn,created_at_ms,state FROM episode_consolidation_queue WHERE state='unassociated' ORDER BY created_at_ms ASC, rowid ASC LIMIT 1";
+ if(sqlite3_prepare_v2(db_,sql,-1,&stmt.p,nullptr)!=SQLITE_OK)return std::nullopt;
+ if(sqlite3_step(stmt.p)!=SQLITE_ROW)return std::nullopt;
+ EpisodeQueueEntry e;
+ const auto* eid=reinterpret_cast<const char*>(sqlite3_column_text(stmt.p,0));
+ const auto* sid=reinterpret_cast<const char*>(sqlite3_column_text(stmt.p,1));
+ const auto* st=reinterpret_cast<const char*>(sqlite3_column_text(stmt.p,5));
+ if(eid)e.episode_id=eid;
+ if(sid)e.session_id=sid;
+ e.from_turn=static_cast<uint64_t>(sqlite3_column_int64(stmt.p,2));
+ e.to_turn=static_cast<uint64_t>(sqlite3_column_int64(stmt.p,3));
+ e.created_at_ms=sqlite3_column_int64(stmt.p,4);
+ if(st)e.state=st;
+ return e;
+}
+std::string CoordinatorDB::latest_episode_queue_id() const {
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!db_)return {};
+ Stmt stmt;
+ if(sqlite3_prepare_v2(db_,"SELECT episode_id FROM episode_consolidation_queue ORDER BY created_at_ms DESC, rowid DESC LIMIT 1",-1,&stmt.p,nullptr)!=SQLITE_OK)return {};
+ if(sqlite3_step(stmt.p)!=SQLITE_ROW)return {};
+ const auto* eid=reinterpret_cast<const char*>(sqlite3_column_text(stmt.p,0));
+ return eid?std::string(eid):std::string();
+}
+std::vector<std::string> CoordinatorDB::episode_queue_ids_exceeding(size_t max_active) const {
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!db_)return {};
+ Stmt cnt;
+ if(sqlite3_prepare_v2(db_,"SELECT COUNT(*) FROM episode_consolidation_queue WHERE state IN ('unassociated','associated')",-1,&cnt.p,nullptr)!=SQLITE_OK)return {};
+ int64_t total=sqlite3_step(cnt.p)==SQLITE_ROW?sqlite3_column_int64(cnt.p,0):0;
+ if(total<=static_cast<int64_t>(max_active))return {};
+ const int64_t excess=total-static_cast<int64_t>(max_active);
+ Stmt sel;
+ const char* sql="SELECT episode_id FROM episode_consolidation_queue WHERE state IN ('unassociated','associated') ORDER BY CASE state WHEN 'associated' THEN 0 ELSE 1 END ASC, created_at_ms ASC, rowid ASC LIMIT ?";
+ if(sqlite3_prepare_v2(db_,sql,-1,&sel.p,nullptr)!=SQLITE_OK)return {};
+ sqlite3_bind_int64(sel.p,1,excess);
+ std::vector<std::string> ids;
+ while(sqlite3_step(sel.p)==SQLITE_ROW){
+  const auto* eid=reinterpret_cast<const char*>(sqlite3_column_text(sel.p,0));
+  if(eid)ids.emplace_back(eid);
+ }
+ return ids;
+}
+std::vector<std::string> CoordinatorDB::episode_ids_expired(int64_t now_ms,int64_t ttl_ms) const {
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!db_||ttl_ms<=0)return {};
+ const int64_t cutoff=now_ms-ttl_ms;
+ Stmt sel;
+ const char* sql=
+  "SELECT episode_id FROM episode_consolidation_queue "
+  "WHERE state IN ('unassociated','associated') AND created_at_ms<=? "
+  "UNION "
+  "SELECT memory_id FROM memory_locations "
+  "WHERE sector_id='episode' AND lifecycle_status='active_deep' AND updated_at<=?";
+ if(sqlite3_prepare_v2(db_,sql,-1,&sel.p,nullptr)!=SQLITE_OK)return {};
+ sqlite3_bind_int64(sel.p,1,cutoff);
+ sqlite3_bind_int64(sel.p,2,cutoff);
+ std::vector<std::string> ids;
+ while(sqlite3_step(sel.p)==SQLITE_ROW){
+  const auto* eid=reinterpret_cast<const char*>(sqlite3_column_text(sel.p,0));
+  if(eid)ids.emplace_back(eid);
+ }
+ return ids;
+}
+size_t CoordinatorDB::active_episode_queue_count() const {
+ std::lock_guard<std::mutex> lock(mutex_);
+ if(!db_)return 0;
+ Stmt cnt;
+ if(sqlite3_prepare_v2(db_,"SELECT COUNT(*) FROM episode_consolidation_queue WHERE state IN ('unassociated','associated')",-1,&cnt.p,nullptr)!=SQLITE_OK)return 0;
+ return sqlite3_step(cnt.p)==SQLITE_ROW?static_cast<size_t>(sqlite3_column_int64(cnt.p,0)):0;
 }
 SqliteHandleView CoordinatorDB::handle_view()const noexcept{return {db_,&mutex_};}
 }

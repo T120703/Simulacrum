@@ -1,0 +1,15 @@
+{
+  "history": {
+    "ttl_hours": 24,
+    "prune_on_startup": true,
+    "prune_on_query": true,
+    "purge_links": true
+  },
+  "episode": {
+    "ttl_hours": 168,
+    "max_active_episodes": 32,
+    "archive_expired": true,
+    "prune_on_startup": true,
+    "prune_on_query": true
+  }
+}

@@ -1,5 +1,6 @@
 #pragma once
 #include "memoria/engine/memoria_config.hpp"
+#include "memoria/engine/memoria_types.hpp"
 #include "memoria/common/status.hpp"
 #include "memoria/hcsr_graph/hcsr_graph_index.hpp"
 #include <atomic>
@@ -32,6 +33,13 @@ public:
  Result<void> enqueue_index_retry(const IndexRetryEntry&);
  Result<std::vector<IndexRetryEntry>> list_index_retries(const std::string& sector_id="") const;
  Result<void> remove_index_retry(const std::string& memory_id);
+ Result<void> enqueue_episode_consolidation(const EpisodeQueueEntry&);
+ Result<void> mark_episode_consolidation_state(const std::string& episode_id,const std::string& state);
+ std::optional<EpisodeQueueEntry> next_unassociated_episode() const;
+ std::string latest_episode_queue_id() const;
+ std::vector<std::string> episode_queue_ids_exceeding(size_t max_active) const;
+ std::vector<std::string> episode_ids_expired(int64_t now_ms,int64_t ttl_ms) const;
+ size_t active_episode_queue_count() const;
  SqliteHandleView handle_view() const noexcept;
 private:
  Result<void> exec_locked(const char*); Result<void> init_schema_locked(); Result<uint64_t> read_meta_u64_locked(const char*) const; Result<uint64_t> next_sequence_locked(const char*);

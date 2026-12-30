@@ -6,6 +6,7 @@
 #include "sector_layout.hpp"
 #include "memoria/embedding/fingerprint_guard.hpp"
 #include "memoria/hcsr_graph/hcsr_graph_index.hpp"
+#include "memoria/lexical_index/lexical_index.hpp"
 #include "memoria/recall/activation_scorer.hpp"
 #include "memoria/recall/grounding_evaluator.hpp"
 #include "memoria/recall/recall_compiler.hpp"
@@ -478,6 +479,161 @@ size_t MemoriaStore::sector_search_budget(const std::string& sector) const {
     std::shared_lock<std::shared_mutex> lock(impl_->mutex);
     return impl_->cfg.sector_search_budget(sector);
 }
+Result<void> MemoriaStore::enqueue_unconsolidated_episode(const EpisodeQueueEntry& entry) {
+    std::unique_lock<std::shared_mutex> l(impl_->mutex);
+    if (!impl_->opened) return Result<void>::error(MemoriaStatus::ErrorNotOpen, "closed");
+    return impl_->db.enqueue_episode_consolidation(entry);
+}
+Result<void> MemoriaStore::mark_episode_consolidation_state(const std::string& episode_id,
+                                                            const std::string& state) {
+    std::unique_lock<std::shared_mutex> l(impl_->mutex);
+    if (!impl_->opened) return Result<void>::error(MemoriaStatus::ErrorNotOpen, "closed");
+    return impl_->db.mark_episode_consolidation_state(episode_id, state);
+}
+std::optional<EpisodeQueueEntry> MemoriaStore::next_unconsolidated_episode() const {
+    std::shared_lock<std::shared_mutex> l(impl_->mutex);
+    if (!impl_->opened) return std::nullopt;
+    return impl_->db.next_unassociated_episode();
+}
+std::string MemoriaStore::latest_consolidated_episode_id() const {
+    std::shared_lock<std::shared_mutex> l(impl_->mutex);
+    if (!impl_->opened) return {};
+    return impl_->db.latest_episode_queue_id();
+}
+std::vector<std::string> MemoriaStore::episodes_exceeding_retention(size_t max_active) const {
+    std::shared_lock<std::shared_mutex> l(impl_->mutex);
+    if (!impl_->opened) return {};
+    return impl_->db.episode_queue_ids_exceeding(max_active);
+}
+Result<std::vector<std::string>> MemoriaStore::archive_expired_episodes(int64_t now_ms, int64_t ttl_ms) {
+    if (ttl_ms <= 0) return Result<std::vector<std::string>>::success({});
+    std::vector<std::string> expired;
+    {
+        std::shared_lock<std::shared_mutex> l(impl_->mutex);
+        if (!impl_->opened) return Result<std::vector<std::string>>::error(MemoriaStatus::ErrorNotOpen, "closed");
+        expired = impl_->db.episode_ids_expired(now_ms, ttl_ms);
+    }
+    std::vector<std::string> archived;
+    for (const auto& id : expired) {
+        auto ar = archive(id, MutationOrigin::System);
+        if (ar.ok()) {
+            (void)mark_episode_consolidation_state(id, "archived");
+            archived.push_back(id);
+        }
+    }
+    if (!archived.empty()) {
+        (void)flush();
+    }
+    return Result<std::vector<std::string>>::success(std::move(archived));
+}
+size_t MemoriaStore::active_episode_count() const {
+    std::shared_lock<std::shared_mutex> l(impl_->mutex);
+    if (!impl_->opened) return 0;
+    return impl_->db.active_episode_queue_count();
+}
+Result<RecallResult> MemoriaStore::search_episodes(const std::string& query_text,
+                                                   size_t max_hits,
+                                                   float min_score,
+                                                   size_t token_budget) const {
+    std::shared_lock<std::shared_mutex> l(impl_->mutex);
+    if (!impl_->opened) return Result<RecallResult>::error(MemoriaStatus::ErrorNotOpen, "closed");
+    const auto start = Clock::now();
+    RecallResult out;
+    out.telemetry.lexical_only_mode = true;
+    out.telemetry.compiled_query = query_text;
+    if (query_text.empty() || max_hits == 0) {
+        out.grounding.status = GroundingStatus::Empty;
+        out.grounding.reason = "empty_query";
+        return Result<RecallResult>::success(std::move(out));
+    }
+
+    auto locs = impl_->db.list_locations("episode", "active_deep");
+    if (!locs) return Result<RecallResult>::error(locs.status, locs.error_message);
+    if (locs.value.empty()) {
+        out.grounding.status = GroundingStatus::Empty;
+        out.grounding.reason = "no_active_episodes";
+        return Result<RecallResult>::success(std::move(out));
+    }
+
+    LexicalIndex idx;
+    auto open_r = idx.open(":memory:");
+    if (!open_r) return Result<RecallResult>::error(open_r.status, open_r.error_message);
+
+    std::unordered_map<std::string, MemoryRecord> recs;
+    for (const auto& loc : locs.value) {
+        auto rr = impl_->load(loc.memory_id);
+        if (!rr || rr.value.system.has_conflict) continue;
+        const auto& rec = rr.value;
+        if (!rec.metadata.value("inject_to_llm", true)) continue;
+        std::string doc = rec.llm_content.value("title", std::string()) + ": " +
+                          rec.llm_content.value("summary", std::string());
+        if (rec.llm_content.contains("events") && rec.llm_content.at("events").is_array()) {
+            for (const auto& ev : rec.llm_content.at("events")) {
+                if (ev.is_string() && !ev.get<std::string>().empty()) {
+                    doc += " | " + ev.get<std::string>();
+                }
+            }
+        }
+        auto up = idx.upsert_document(rec.system.memory_id, "episode", doc);
+        if (up) recs.emplace(rec.system.memory_id, std::move(rr.value));
+    }
+
+    if (recs.empty()) {
+        out.grounding.status = GroundingStatus::Empty;
+        out.grounding.reason = "no_active_episodes";
+        return Result<RecallResult>::success(std::move(out));
+    }
+
+    auto sr = idx.search_bm25(query_text, {"episode"}, std::max<size_t>(max_hits * 4, max_hits));
+    if (!sr) return Result<RecallResult>::error(sr.status, sr.error_message);
+    out.telemetry.extracted_identifiers = sr.value.analysis.hard_identifiers;
+    out.telemetry.oov_identifiers = sr.value.analysis.oov_identifiers;
+    out.telemetry.background_count = recs.size();
+
+    size_t tokens_used = 0;
+    for (const auto& cand : sr.value.hits) {
+        if (cand.bm25_normalized < min_score) continue;
+        auto it = recs.find(cand.memory_id);
+        if (it == recs.end()) continue;
+        RecallHit hit;
+        hit.channel = RecallChannel::HybridSearch;
+        hit.score = cand.bm25_normalized;
+        hit.signals.lexical = cand.bm25_normalized;
+        hit.signals.identifier_coverage = cand.identifier_coverage;
+        hit.signals.final_score = cand.bm25_normalized;
+        hit.record = it->second;
+        hit.rendered_line = impl_->schemas.render_record(hit.record, RenderMode::Compact);
+        hit.estimated_tokens = PinnedSectorCache::estimate_tokens(hit.rendered_line);
+        if (token_budget > 0 && !out.hits.empty() && tokens_used + hit.estimated_tokens > token_budget) {
+            break;
+        }
+        tokens_used += hit.estimated_tokens;
+        out.hits.push_back(std::move(hit));
+        if (out.hits.size() >= max_hits) break;
+    }
+
+    out.telemetry.total_tokens_used = tokens_used;
+    GroundingInput gi;
+    gi.hits = &out.hits;
+    gi.extracted_identifiers = &out.telemetry.extracted_identifiers;
+    gi.oov_identifiers = &out.telemetry.oov_identifiers;
+    gi.background_count = out.telemetry.background_count;
+    gi.lexical_only_mode = true;
+    out.grounding = GroundingEvaluator::evaluate(gi, impl_->recall_cfg);
+    if (!out.hits.empty() && out.grounding.status == GroundingStatus::Insufficient) {
+        const auto& top = out.hits.front();
+        if (out.telemetry.oov_identifiers.empty() &&
+            top.score >= min_score &&
+            top.signals.identifier_coverage >= impl_->recall_cfg.min_identifier_coverage) {
+            out.grounding.status = GroundingStatus::Grounded;
+            out.grounding.reason = "episode_lexical_match";
+            out.grounding.has_verified_evidence = true;
+        }
+    }
+    out.telemetry.elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+    return Result<RecallResult>::success(std::move(out));
+}
+
 MemoriaStats MemoriaStore::stats()const{std::shared_lock<std::shared_mutex>l(impl_->mutex);MemoriaStats s;if(impl_->db.is_open())impl_->db.fill_stats(s);s.read_only_mode=impl_->read_only;s.lexical_only_mode=impl_->lexical_only;s.pinned_ram_budget_bytes=impl_->cfg.pinned_cache.global_ram_budget_bytes;auto p=impl_->pinned.stats();s.pinned_ram_bytes=p.total_ram_bytes;s.pinned_records_count=p.entry_count;s.pinned_sectors=p.active_sectors;s.ephemeral_records_count=impl_->ephemeral.size();s.ephemeral_ram_bytes=impl_->ephemeral_bytes;s.search_index_ram_bytes=impl_->indexes.estimated_ram_bytes();auto g=impl_->graph.stats();s.total_graph_edges=g.total_directed_edges;s.total_csr_chunks=g.total_chunks;return s;}
 
 } // namespace simulacrum::memoria

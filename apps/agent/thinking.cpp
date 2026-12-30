@@ -412,7 +412,7 @@ bool ThinkingLoop::consolidate_memory(std::unique_lock<std::mutex>& lock) {
 bool ThinkingLoop::consolidate_history_step(std::unique_lock<std::mutex>& lock) {
     auto seg = conversation_.ledger_->next_pending_segment();
     if (!seg) return false;
-    const std::string key = "h:" + seg->session_id + ":" + std::to_string(seg->from_turn);
+    const std::string key = "h:" + seg->session_id + ":" + std::to_string(seg->from_seq);
     if (failed_consolidation_.count(key)) return false;
 
     consolidation_mode_ = "compress";
@@ -455,16 +455,16 @@ bool ThinkingLoop::consolidate_history_step(std::unique_lock<std::mutex>& lock) 
     try {
         const auto compressed = consolidation::parse_compress_result(raw);
         if (compressed.keep) {
-            const auto prev_ep = conversation_.ledger_->latest_episode_id();
+            const auto prev_ep = conversation_.store_.latest_consolidated_episode_id();
             const int64_t ts = now_ms();
-            const std::string lookup = seg->session_id + ":" + std::to_string(seg->from_turn) +
-                                       "-" + std::to_string(seg->to_turn);
+            const std::string lookup = seg->session_id + ":" + std::to_string(seg->from_seq) +
+                                       "-" + std::to_string(seg->to_seq);
             auto ep_res = conversation_.store_.add("episode", Json{
                 {"metadata", {{"topic_id", seg->session_id},
                               {"lookup_key", lookup},
                               {"tags", {"compressed", "unassociated"}},
-                              {"source_turns", {{"from_turn", seg->from_turn},
-                                                {"to_turn", seg->to_turn}}}}},
+                              {"source_turns", {{"from_turn", seg->from_seq},
+                                                {"to_turn", seg->to_seq}}}}},
                 {"llm_content", {{"time_label", std::to_string(ts)},
                                  {"title", compressed.title},
                                  {"summary", compressed.summary},
@@ -475,21 +475,26 @@ bool ThinkingLoop::consolidate_history_step(std::unique_lock<std::mutex>& lock) 
             if (!prev_ep.empty()) {
                 (void)conversation_.store_.link(ep_id, prev_ep, memoria::RelationType::PrevEpisode);
             }
-            conversation_.ledger_->record_episode({
-                ep_id, seg->session_id, seg->from_turn, seg->to_turn, ts,
-                "unassociated", compressed.title, compressed.summary, compressed.events
+            auto enq = conversation_.store_.enqueue_unconsolidated_episode({
+                ep_id, seg->session_id, seg->from_seq, seg->to_seq, ts, "unassociated"
             });
-            // Enforce episode retention cap: archive oldest episodes exceeding limit.
-            for (const auto& old_id : conversation_.ledger_->episodes_exceeding_limit(
+            if (!enq.ok()) throw std::runtime_error(enq.error_message);
+            // Enforce episode TTL and count-based retention caps.
+            if (conversation_.retention_cfg_.episode.archive_expired &&
+                conversation_.retention_cfg_.episode.ttl_ms() > 0) {
+                (void)conversation_.store_.archive_expired_episodes(
+                    ts, conversation_.retention_cfg_.episode.ttl_ms());
+            }
+            for (const auto& old_id : conversation_.store_.episodes_exceeding_retention(
                      conversation_.memory_cfg_.max_active_episodes)) {
                 (void)conversation_.store_.archive(old_id, memoria::MutationOrigin::System);
-                conversation_.ledger_->mark_episode_state(old_id, "archived");
+                (void)conversation_.store_.mark_episode_consolidation_state(old_id, "archived");
             }
             (void)conversation_.store_.flush();
         }
         std::vector<int64_t> row_ids;
-        row_ids.reserve(seg->rows.size());
-        for (const auto& r : seg->rows) row_ids.push_back(r.id);
+        row_ids.reserve(seg->entries.size());
+        for (const auto& e : seg->entries) row_ids.push_back(e.id);
         conversation_.ledger_->mark_history_compressed(row_ids);
         consolidation_mode_.clear();
         ui_revision_.fetch_add(1, std::memory_order_release);
@@ -503,10 +508,31 @@ bool ThinkingLoop::consolidate_history_step(std::unique_lock<std::mutex>& lock) 
 }
 
 bool ThinkingLoop::associate_episode_step(std::unique_lock<std::mutex>& lock) {
-    auto ep = conversation_.ledger_->next_unassociated_episode();
-    if (!ep) return false;
-    const std::string key = "e:" + ep->episode_id;
+    auto queued = conversation_.store_.next_unconsolidated_episode();
+    if (!queued) return false;
+    const std::string key = "e:" + queued->episode_id;
     if (failed_consolidation_.count(key)) return false;
+
+    auto ep_rec = conversation_.store_.get(queued->episode_id);
+    if (!ep_rec.ok()) {
+        (void)conversation_.store_.mark_episode_consolidation_state(queued->episode_id, "archived");
+        return false;
+    }
+    EpisodeEntry ep_data;
+    ep_data.episode_id = queued->episode_id;
+    ep_data.session_id = queued->session_id;
+    ep_data.from_turn = queued->from_turn;
+    ep_data.to_turn = queued->to_turn;
+    ep_data.created_at_ms = queued->created_at_ms;
+    ep_data.state = queued->state;
+    ep_data.title = ep_rec.value.llm_content.value("title", std::string());
+    ep_data.summary = ep_rec.value.llm_content.value("summary", std::string());
+    if (ep_rec.value.llm_content.contains("events") && ep_rec.value.llm_content.at("events").is_array()) {
+        for (const auto& item : ep_rec.value.llm_content.at("events")) {
+            if (item.is_string()) ep_data.events.push_back(item.get<std::string>());
+        }
+    }
+    std::optional<EpisodeEntry> ep = std::move(ep_data);
 
     auto gather_atomics = [&](const std::string& query_text,
                               std::vector<memoria::MemoryRecord>& out) {
@@ -514,11 +540,10 @@ bool ThinkingLoop::associate_episode_step(std::unique_lock<std::mutex>& lock) {
         for (const auto& rec : out) seen.insert(rec.system.memory_id);
         memoria::RecallRequest req;
         req.query_text = query_text;
-        req.sectors = {"fact", "preference", "decision", "state", "procedure"};
-        req.template_ids = {"atomic.fact", "atomic.preference", "atomic.decision",
-                            "atomic.state", "atomic.procedure"};
+        req.sectors = conversation_.retrieval_cfg_.atomic.sectors;
+        req.template_ids = conversation_.retrieval_cfg_.atomic.template_ids;
         req.max_hits = 8;
-        req.token_budget = 1024;
+        req.token_budget = conversation_.retrieval_cfg_.atomic.token_budget;
         req.allow_graph_expansion = false;
         auto recalled = conversation_.store_.recall(req);
         if (recalled.ok()) {
@@ -527,7 +552,7 @@ bool ThinkingLoop::associate_episode_step(std::unique_lock<std::mutex>& lock) {
             }
         }
         if (out.size() < 6) {
-            for (const char* sec : {"fact", "preference", "decision", "state", "procedure"}) {
+            for (const auto& sec : conversation_.retrieval_cfg_.atomic.sectors) {
                 auto list = conversation_.store_.list_sector(sec);
                 if (!list.ok()) continue;
                 for (const auto& rec : list.value) {
@@ -650,7 +675,7 @@ bool ThinkingLoop::associate_episode_step(std::unique_lock<std::mutex>& lock) {
                                                 memoria::RelationType::RelatedTo, ep->episode_id);
             }
             (void)conversation_.store_.flush();
-            conversation_.ledger_->mark_episode_state(ep->episode_id, "associated");
+            (void)conversation_.store_.mark_episode_consolidation_state(ep->episode_id, "associated");
             if (!drive_events.empty()) {
                 conversation_.motivation_->evaluate(drive_events);
                 conversation_.refresh_objects();
@@ -790,7 +815,47 @@ void ThinkingLoop::run() {
                 conversation_.motivation_->complete(cp,item.id);
             if (cp.contains("drive_event"))
                 conversation_.motivation_->evaluate({{policy::Signal::Exploration,op,true}});
-            if (v::is_closed_status(item.status)) release();
+            if (v::is_closed_status(item.status)) {
+                ConsiliumHistoryEntry hist;
+                hist.event_id = "thinking:" + std::to_string(item.id) + ":" + std::to_string(item.updated_at_ms);
+                hist.timestamp_ms = item.updated_at_ms;
+                hist.voluntas_id = item.id;
+                hist.kind = v::intention_kind_name(item.kind);
+                hist.status = v::intention_status_name(item.status);
+                hist.visibility = "private";
+                hist.route = cp.contains("activity")
+                    ? ("spontaneous:" + cp.value("activity", std::string("unknown")))
+                    : "thinking";
+                hist.summary = item.summary;
+                const auto pstate = conversation_.persona_.state();
+                const auto dstate = conversation_.motivation_->snapshot();
+                Json ctx = {
+                    {"focus", item.topic_id},
+                    {"refs", cp.value("refs", Json::object())},
+                    {"results", cp.value("results", Json::array())},
+                    {"steps", cp.value("operations", Json::array())},
+                    {"persona", {
+                        {"profile_id", pstate.personality.profile_id},
+                        {"vigilance", pstate.emotion.vigilance},
+                        {"positive", pstate.emotion.positive.intensity},
+                        {"negative", pstate.emotion.negative.intensity}
+                    }},
+                    {"drives", {
+                        {"curiosity", dstate.curiosity},
+                        {"social", dstate.social},
+                        {"rest", dstate.rest},
+                        {"postpone", dstate.postpone()}
+                    }}
+                };
+                if (cp.contains("activity")) ctx["activity"] = cp.at("activity");
+                if (cp.contains("report")) ctx["report"] = cp.at("report");
+                if (cp.contains("proposals")) ctx["proposals"] = cp.at("proposals");
+                if (cp.contains("error")) ctx["error"] = cp.at("error");
+                hist.context = std::move(ctx);
+                hist.search_text = item.summary + (item.topic_id.empty() ? "" : (" " + item.topic_id));
+                conversation_.record_consilium_history(std::move(hist));
+                release();
+            }
             ui_revision_.fetch_add(1,std::memory_order_release);
         }
         conversation_.motivation_->evaluate();

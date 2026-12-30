@@ -140,4 +140,13 @@ struct DeleteResult {
     }
 };
 
+struct EpisodeQueueEntry {
+    std::string episode_id;
+    std::string session_id;
+    uint64_t from_turn = 0;
+    uint64_t to_turn = 0;
+    int64_t created_at_ms = 0;
+    std::string state = "unassociated"; // "unassociated", "associated", "archived"
+};
+
 } // namespace simulacrum::memoria

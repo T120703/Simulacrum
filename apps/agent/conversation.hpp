@@ -50,8 +50,16 @@ public:
     const memoria::MemoriaStore& memory() const { return store_; }
     const std::string& runtime() const { return runtime_; }
     std::optional<behavior::Phase> delivered() const { return delivered_; }
+    struct RetentionPruneResult {
+        size_t history_pruned = 0;
+        size_t episodes_archived = 0;
+    };
     uint64_t ui_revision() const;
     CognitiveSnapshot cognitive_snapshot() const;
+    std::vector<ConsiliumHistoryEntry> session_history(bool include_private = true) const;
+    std::vector<ConsiliumHistoryMatch> query_session_history(const HistoryQuery& query) const;
+    RetentionPruneResult enforce_retention(int64_t now_ms_override = 0);
+    const MemoryRetentionConfig& retention_config() const { return retention_cfg_; }
 
 private:
     friend class ThinkingLoop;
@@ -70,6 +78,7 @@ private:
     std::string persona_identity_context() const;
     void set_memory_wake(std::function<void()> wake);
     void notify_memory_work();
+    void record_consilium_history(ConsiliumHistoryEntry entry);
     struct Pending {
         std::string event, input, note;
         consilium::voluntas::IntentionId task;
@@ -80,9 +89,14 @@ private:
         bool ask_identity = false;
         bool classify_identity_answer = false;
         std::string answering;
+        std::string answering_event;
         bool learned = false;
         bool learned_identity = false;
         bool uncertain_hit = false;
+        std::string goal_summary;
+        std::vector<std::string> intents;
+        std::string route = "direct";
+        memoria::Json consilium_context = memoria::Json::object();
     };
     memoria::Json settings_, dimensions_, traits_;
     std::string storage_, runtime_, session_;
@@ -93,11 +107,13 @@ private:
     std::shared_ptr<behavior::detail::Motivation> motivation_;
     std::unique_ptr<behavior::Session> behavior_;
     MemoryPipelineConfig memory_cfg_;
+    MemoryRetrievalConfig retrieval_cfg_;
+    MemoryRetentionConfig retention_cfg_;
     std::unique_ptr<MemoryLedger> ledger_;
     mutable std::mutex wake_mutex_;
     std::function<void()> memory_wake_;
     History history_;
-    std::string previous_intent_, open_question_;
+    std::string previous_intent_, open_question_, open_question_event_, open_identity_event_;
     bool open_identity_gap_ = false;
     bool greeted_in_session_ = false;
     std::optional<Pending> pending_;

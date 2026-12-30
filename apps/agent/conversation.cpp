@@ -200,9 +200,27 @@ Conversation::Conversation(std::string storage)
     memory_cfg_.recall_history = mem_cfg.value("recall_history", true);
     memory_cfg_.recall_episodes = mem_cfg.value("recall_episodes", true);
     memory_cfg_.natural_statements = mem_cfg.value("natural_statements", true);
+    const char* ret_path = std::getenv("SIMULACRUM_RETRIEVAL_CONFIG");
+    const std::string ret_file = (ret_path && *ret_path) ? ret_path : "config/agent-m1/memory_retrieval.json";
+    if (std::filesystem::exists(ret_file)) {
+        retrieval_cfg_ = MemoryRetrievalConfig::from_json(read(ret_file));
+    }
+    const char* retention_path = std::getenv("SIMULACRUM_RETENTION_CONFIG");
+    const bool retention_override = retention_path && *retention_path;
+    const std::string retention_file = retention_override ? retention_path : "config/agent-m1/memory_retention.json";
+    if (std::filesystem::exists(retention_file)) {
+        retention_cfg_ = MemoryRetentionConfig::from_json(read(retention_file));
+        if (retention_cfg_.episode.has_max_active_episodes &&
+            (retention_override || !(mem_path && *mem_path))) {
+            memory_cfg_.max_active_episodes = retention_cfg_.episode.max_active_episodes;
+        }
+    }
     auto cfg = memoria::load_memoria_config("config/memory.json");
     cfg.storage_dir = storage_;
     checked(store_.open(cfg));
+    if (retrieval_cfg_.recall_config.is_object() && !retrieval_cfg_.recall_config.empty()) {
+        store_.set_recall_config(memoria::RecallConfig::from_json(retrieval_cfg_.recall_config));
+    }
     bootstrap(store_);
     const auto dir=std::filesystem::path(storage_)/"behavior";
     std::filesystem::create_directories(dir);
@@ -211,6 +229,13 @@ Conversation::Conversation(std::string storage)
         const auto hdir = std::filesystem::path(storage_) / "history";
         std::filesystem::create_directories(hdir);
         ledger_ = std::make_unique<MemoryLedger>((hdir / "memory_ledger.sqlite").string());
+    }
+    const auto boot_now = now_ms();
+    if (ledger_ && retention_cfg_.history.prune_on_startup) {
+        ledger_->prune_expired(boot_now, retention_cfg_.history.ttl_ms(), retention_cfg_.history.purge_links);
+    }
+    if (retention_cfg_.episode.prune_on_startup && retention_cfg_.episode.archive_expired) {
+        (void)store_.archive_expired_episodes(boot_now, retention_cfg_.episode.ttl_ms());
     }
     refresh_objects();
     clear();
@@ -235,6 +260,41 @@ void Conversation::notify_memory_work() {
         cb = memory_wake_;
     }
     if (cb) cb();
+}
+
+void Conversation::record_consilium_history(ConsiliumHistoryEntry entry) {
+    if (!memory_cfg_.enabled || !ledger_) return;
+    if (entry.session_id.empty()) entry.session_id = session_;
+    if (entry.timestamp_ms == 0) entry.timestamp_ms = now_ms();
+    ledger_->append_consilium(entry);
+}
+
+std::vector<ConsiliumHistoryEntry> Conversation::session_history(bool include_private) const {
+    if (!ledger_) return {};
+    return ledger_->list_session_history(session_, include_private);
+}
+
+std::vector<ConsiliumHistoryMatch> Conversation::query_session_history(const HistoryQuery& query) const {
+    if (!ledger_) return {};
+    HistoryQuery q = query;
+    if (q.min_timestamp_ms == 0 && retention_cfg_.history.ttl_ms() > 0) {
+        q.min_timestamp_ms = now_ms() - retention_cfg_.history.ttl_ms();
+    }
+    return ledger_->query_history(session_, q);
+}
+
+Conversation::RetentionPruneResult Conversation::enforce_retention(int64_t now_ms_override) {
+    RetentionPruneResult res;
+    const int64_t now = now_ms_override > 0 ? now_ms_override : now_ms();
+    if (ledger_ && retention_cfg_.history.ttl_ms() > 0) {
+        res.history_pruned = ledger_->prune_expired(
+            now, retention_cfg_.history.ttl_ms(), retention_cfg_.history.purge_links);
+    }
+    if (retention_cfg_.episode.archive_expired && retention_cfg_.episode.ttl_ms() > 0) {
+        auto ar = store_.archive_expired_episodes(now, retention_cfg_.episode.ttl_ms());
+        if (ar.ok()) res.episodes_archived = ar.value.size();
+    }
+    return res;
 }
 
 void Conversation::refresh_objects() {
@@ -274,7 +334,9 @@ void Conversation::clear() {
     history_ = {};
     previous_intent_.clear();
     open_question_.clear();
+    open_question_event_.clear();
     open_identity_gap_ = false;
+    open_identity_event_.clear();
     greeted_in_session_ = false;
     delivered_.reset();
     turn_ = 0;
@@ -292,21 +354,104 @@ void Conversation::clear() {
 
 Conversation::Evidence Conversation::recall_evidence(const std::string& input) const {
     Evidence out;
-    std::vector<contextus::Entry> hist_hits, ep_hits;
-    if (memory_cfg_.enabled && ledger_) {
-        if (memory_cfg_.recall_history) hist_hits = ledger_->search_history(session_, input, 4);
-        if (memory_cfg_.recall_episodes) ep_hits = ledger_->search_episodes(input, 4);
+    auto domain_allowed = [&](const std::string& domain) {
+        if (!memory_cfg_.enabled) return domain == "explicit-user-note";
+        return std::find(retrieval_cfg_.atomic.domains.begin(),
+                         retrieval_cfg_.atomic.domains.end(),
+                         domain) != retrieval_cfg_.atomic.domains.end();
+    };
+    const size_t total_limit = memory_cfg_.enabled ? retrieval_cfg_.max_total_hits : 4;
+    std::set<std::string> seen;
+    auto push_entries = [&](const std::vector<contextus::Entry>& entries, size_t& counter) {
+        for (const auto& e : entries) {
+            if (!seen.insert(e.content).second) continue;
+            auto copy = e;
+            copy.priority = -int(out.notes.size());
+            out.notes.push_back(std::move(copy));
+            ++counter;
+            if (out.notes.size() >= total_limit) break;
+        }
+    };
+
+    if (memory_cfg_.enabled) {
+        // Tier 1: Active session history (MemoryLedger + Memoria LexicalIndex BM25 + related Consilium links)
+        if (ledger_ && memory_cfg_.recall_history && retrieval_cfg_.history.enabled) {
+            const int64_t hist_ttl = retention_cfg_.history.ttl_ms();
+            const int64_t min_ts = hist_ttl > 0 ? (now_ms() - hist_ttl) : 0;
+            auto hist_hits = ledger_->search_history(
+                session_, input,
+                retrieval_cfg_.history.max_hits,
+                retrieval_cfg_.history.min_score,
+                retrieval_cfg_.history.label_prefix,
+                false,
+                retrieval_cfg_.history.include_related,
+                retrieval_cfg_.history.max_related_per_hit,
+                retrieval_cfg_.history.max_hops,
+                min_ts);
+            if (!hist_hits.empty()) {
+                push_entries(hist_hits, out.history_hits);
+                out.source_tier = "history";
+                out.status = memoria::GroundingStatus::Grounded;
+                out.reason = "session_history_match";
+                if (retrieval_cfg_.early_stop || out.notes.size() >= total_limit) return out;
+            }
+        }
+
+        // Tier 2: Compressed episodes stored entirely in MemoriaStore
+        if (memory_cfg_.recall_episodes && retrieval_cfg_.episode.enabled && out.notes.size() < total_limit) {
+            auto ep_res = checked(store_.search_episodes(
+                input,
+                retrieval_cfg_.episode.max_hits,
+                retrieval_cfg_.episode.min_score,
+                retrieval_cfg_.episode.token_budget));
+            out.has_oov = out.has_oov || !ep_res.telemetry.oov_identifiers.empty();
+            if (ep_res.grounding.status == memoria::GroundingStatus::Grounded && !ep_res.hits.empty()) {
+                std::vector<contextus::Entry> ep_entries;
+                ep_entries.reserve(ep_res.hits.size());
+                for (const auto& h : ep_res.hits) {
+                    out.top_score = std::max<double>(out.top_score, h.score);
+                    const auto& rec = h.record;
+                    std::string text = rec.llm_content.value("title", std::string()) + ": " +
+                                       rec.llm_content.value("summary", std::string());
+                    if (rec.llm_content.contains("events") && rec.llm_content.at("events").is_array()) {
+                        for (const auto& ev : rec.llm_content.at("events")) {
+                            if (ev.is_string() && !ev.get<std::string>().empty()) {
+                                text += " | " + ev.get<std::string>();
+                            }
+                        }
+                    }
+                    const std::string formatted = retrieval_cfg_.episode.label_prefix + text;
+                    ep_entries.push_back({"ep:" + rec.system.memory_id, {}, formatted, formatted.size() + 32, 0});
+                }
+                push_entries(ep_entries, out.episode_hits);
+                if (out.source_tier == "none" && out.episode_hits > 0) {
+                    out.source_tier = "episode";
+                    out.status = memoria::GroundingStatus::Grounded;
+                    out.reason = ep_res.grounding.reason.empty() ? "episode_match" : ep_res.grounding.reason;
+                }
+                if (retrieval_cfg_.early_stop || out.notes.size() >= total_limit) return out;
+            }
+        }
+    }
+
+    // Tier 3: Atomic graph records in MemoriaStore
+    if (memory_cfg_.enabled && !retrieval_cfg_.atomic.enabled) {
+        if (out.notes.empty()) {
+            out.status = memoria::GroundingStatus::Empty;
+            out.reason = "no_usable_evidence";
+        }
+        return out;
     }
 
     memoria::RecallRequest request;
     request.query_text = input;
     if (memory_cfg_.enabled) {
-        request.sectors = {"fact", "preference", "decision", "state", "procedure"};
-        request.template_ids = {"atomic.fact", "atomic.preference", "atomic.decision",
-                                "atomic.state", "atomic.procedure"};
-        request.max_hits = 6;
-        request.token_budget = 1024;
-        request.allow_graph_expansion = true;
+        request.sectors = retrieval_cfg_.atomic.sectors;
+        request.template_ids = retrieval_cfg_.atomic.template_ids;
+        request.max_hits = retrieval_cfg_.atomic.max_hits;
+        request.token_budget = retrieval_cfg_.atomic.token_budget;
+        request.allow_graph_expansion = retrieval_cfg_.atomic.allow_graph_expansion;
+        request.max_graph_hops = retrieval_cfg_.atomic.max_graph_hops;
     } else {
         request.sectors = {"fact"};
         request.template_ids = {"atomic.fact"};
@@ -315,56 +460,36 @@ Conversation::Evidence Conversation::recall_evidence(const std::string& input) c
         request.allow_graph_expansion = false;
     }
     auto recalled = checked(store_.recall(request));
-    out.status = recalled.grounding.status;
-    out.reason = recalled.grounding.reason;
-    out.has_oov = !recalled.telemetry.oov_identifiers.empty();
+    if (out.source_tier == "none") {
+        out.status = recalled.grounding.status;
+        out.reason = recalled.grounding.reason;
+    }
+    out.has_oov = out.has_oov || !recalled.telemetry.oov_identifiers.empty();
     std::vector<contextus::Entry> atomic_hits;
     for (const auto& hit : recalled.hits) {
         const auto& record = hit.record;
         if (record.system.has_conflict || !record.metadata.value("inject_to_llm", true)) continue;
         const auto domain = record.metadata.value("domain", std::string());
         if (memory_cfg_.enabled) {
-            if (domain != "explicit-user-note" && domain != "consolidated-memory") continue;
+            if (!domain_allowed(domain)) continue;
         } else {
-            if (record.system.template_id != "atomic.fact" || domain != "explicit-user-note") continue;
+            if (record.system.template_id != "atomic.fact" || !domain_allowed(domain)) continue;
         }
         const auto text = record.llm_content.at("text").get<std::string>();
         out.top_score = std::max<double>(out.top_score, hit.score);
-        const std::string formatted = memory_cfg_.enabled ? ("[Memori] " + text) : text;
+        const std::string formatted = memory_cfg_.enabled ? (retrieval_cfg_.atomic.label_prefix + text) : text;
         atomic_hits.push_back({record.system.memory_id, {}, formatted, formatted.size() + 32, 0});
     }
 
     if (memory_cfg_.enabled) {
-        // Strict recall priority: History -> Episode -> Atomic.
-        std::set<std::string> seen;
-        auto push_tier = [&](const std::vector<contextus::Entry>& entries, size_t& counter) {
-            for (const auto& e : entries) {
-                if (!seen.insert(e.content).second) continue;
-                auto copy = e;
-                copy.priority = -int(out.notes.size());
-                out.notes.push_back(std::move(copy));
-                ++counter;
-                if (out.notes.size() >= 6) break;
-            }
-        };
-        push_tier(hist_hits, out.history_hits);
-        if (out.notes.size() < 6) push_tier(ep_hits, out.episode_hits);
-        if (out.notes.size() < 6 && recalled.grounding.status == memoria::GroundingStatus::Grounded) {
-            push_tier(atomic_hits, out.atomic_hits);
+        if (out.notes.size() < total_limit &&
+            recalled.grounding.status == memoria::GroundingStatus::Grounded) {
+            push_entries(atomic_hits, out.atomic_hits);
         }
-        if (out.history_hits > 0) {
-            out.source_tier = "history";
-            out.status = memoria::GroundingStatus::Grounded;
-            out.reason = "session_history_match";
-        } else if (out.episode_hits > 0) {
-            out.source_tier = "episode";
-            out.status = memoria::GroundingStatus::Grounded;
-            out.reason = "episode_match";
-        } else if (out.atomic_hits > 0) {
-            out.source_tier = "atomic";
-        } else {
-            out.source_tier = "none";
-            if (out.status == memoria::GroundingStatus::Grounded) {
+        if (out.source_tier == "none") {
+            if (out.atomic_hits > 0) {
+                out.source_tier = "atomic";
+            } else if (out.status == memoria::GroundingStatus::Grounded) {
                 out.status = memoria::GroundingStatus::Empty;
                 out.reason = "no_usable_evidence";
             }
@@ -440,13 +565,20 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
     result.revision = ++revision_;
     delivered_.reset();
 
+    if (ledger_ && retention_cfg_.history.prune_on_query && retention_cfg_.history.ttl_ms() > 0) {
+        ledger_->prune_expired(now, retention_cfg_.history.ttl_ms(), retention_cfg_.history.purge_links);
+    }
+    if (retention_cfg_.episode.prune_on_query && retention_cfg_.episode.archive_expired &&
+        retention_cfg_.episode.ttl_ms() > 0) {
+        (void)store_.archive_expired_episodes(now, retention_cfg_.episode.ttl_ms());
+    }
     auto evidence = recall_evidence(input);
     const auto& notes = evidence.notes;
     const auto interlocutor = recall_interlocutor_notes();
     const bool interlocutor_known = !interlocutor.empty();
     const auto stats = store_.stats();
     const bool has_prior_episodes =
-        (ledger_ && ledger_->active_episode_count() > 0) ||
+        (store_.active_episode_count() > 0) ||
         (stats.count_by_sector.count("episode") && stats.count_by_sector.at("episode") > 0);
     auto note = explicit_note(input);
     const bool grounding = settings_.at("first-memory-grounding").get<bool>();
@@ -636,9 +768,58 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
         result.speaker = history_.prepare(message,budget-(guidance.empty()?0:guidance.size()+16));
         if (!guidance.empty()) result.speaker.messages.insert(result.speaker.messages.begin(),{"system",guidance});
         const std::string expression_label = plan.primary.empty() ? "fallback" : plan.primary;
-        pending_ = Pending{result.event,input,std::move(note),id,std::move(plan),
-                           grounding_mode,allow_tools,ask_gap,ask_identity,
-                           classify_identity_answer,std::move(answering)};
+        Json evidence_ids = Json::array();
+        for (const auto& n : notes) evidence_ids.push_back(n.id);
+        Json contextus_items = Json::array();
+        for (const auto& e : public_context.entries) {
+            if (e.source == "notes") {
+                contextus_items.push_back({{"id", e.id}, {"source", e.source}});
+            } else {
+                contextus_items.push_back({{"id", e.id}, {"source", e.source}, {"content", e.content}});
+            }
+        }
+        Json consilium_ctx = {
+            {"input", input},
+            {"grounding", {
+                {"mode", grounding_mode},
+                {"status", memoria::grounding_status_name(evidence.status)},
+                {"reason", evidence.reason},
+                {"source_tier", evidence.source_tier},
+                {"evidence_ids", std::move(evidence_ids)}
+            }},
+            {"persona", {
+                {"profile_id", persona_snapshot.personality.profile_id},
+                {"vigilance", persona_snapshot.emotion.vigilance},
+                {"positive", persona_snapshot.emotion.positive.intensity},
+                {"negative", persona_snapshot.emotion.negative.intensity}
+            }},
+            {"drives", {
+                {"curiosity", drives_snapshot.curiosity},
+                {"social", drives_snapshot.social},
+                {"rest", drives_snapshot.rest},
+                {"postpone", drives_snapshot.postpone()}
+            }},
+            {"contextus", std::move(contextus_items)}
+        };
+        Pending pend;
+        pend.event = result.event;
+        pend.input = input;
+        pend.note = std::move(note);
+        pend.task = id;
+        pend.plan = std::move(plan);
+        pend.grounding_mode = grounding_mode;
+        pend.allow_tools = allow_tools;
+        pend.ask_gap = ask_gap;
+        pend.ask_identity = ask_identity;
+        pend.classify_identity_answer = classify_identity_answer;
+        pend.answering = std::move(answering);
+        pend.answering_event = classify_gap_answer ? open_question_event_
+                              : (classify_identity_answer ? open_identity_event_ : std::string());
+        pend.goal_summary = selected.item.summary;
+        pend.intents = result.intents;
+        pend.route = grounding_mode.empty() ? "direct" : grounding_mode;
+        pend.consilium_context = std::move(consilium_ctx);
+        pending_ = std::move(pend);
         previous_intent_ = intent;
         {
             std::lock_guard lock(ui_mutex_);
@@ -662,9 +843,29 @@ void Conversation::save(const Pending& p, const std::string& text) {
     const bool asked = p.ask_gap && text.find('?')!=std::string::npos;
     const bool asked_identity = p.ask_identity && text.find('?')!=std::string::npos;
     if (memory_cfg_.enabled && ledger_) {
-        // Tier 1: Persist full uncompressed turn to session history.
+        // Tier 1: Persist executed Consilium Reply entry along with its execution context.
         // Episodes are created asynchronously via Thinking compression (History -> Episode).
-        ledger_->append_history(session_, turn_, p.event, now_ms(), p.input, text);
+        ConsiliumHistoryEntry entry;
+        entry.session_id = session_;
+        entry.seq_no = 0; // auto-assign monotonic per-session Consilium sequence
+        entry.event_id = p.event;
+        entry.timestamp_ms = now_ms();
+        entry.voluntas_id = p.task;
+        entry.kind = cv::intention_kind_name(cv::IntentionKind::Reply);
+        entry.status = cv::intention_status_name(cv::IntentionStatus::Completed);
+        entry.visibility = "public";
+        entry.route = p.route;
+        entry.summary = p.goal_summary;
+        entry.expression = p.plan.primary.empty() ? "fallback" : p.plan.primary;
+        entry.intents = p.intents;
+        entry.context = p.consilium_context;
+        entry.context["outcome"] = text;
+        entry.context["steps"] = Json::array();
+        entry.search_text = p.input;
+        if ((p.learned || p.learned_identity) && !p.answering_event.empty()) {
+            entry.links.push_back({"answers", p.answering_event});
+        }
+        ledger_->append_consilium(entry);
         events.push_back({Signal::Conversation, p.event, true});
         if (asked) events.push_back({Signal::KnowledgeGap, p.event, true});
         if (!p.note.empty()) {
@@ -713,8 +914,14 @@ void Conversation::save(const Pending& p, const std::string& text) {
     if (p.grounding_mode == "social_unknown" || p.grounding_mode == "social_known") {
         greeted_in_session_ = true;
     }
-    if (asked) open_question_ = p.input;
-    if (asked_identity) open_identity_gap_ = true;
+    if (asked) {
+        open_question_ = p.input;
+        open_question_event_ = p.event;
+    }
+    if (asked_identity) {
+        open_identity_gap_ = true;
+        open_identity_event_ = p.event;
+    }
 }
 
 void Conversation::acknowledge(const std::string& event, const std::string& text, bool complete) {
@@ -722,7 +929,9 @@ void Conversation::acknowledge(const std::string& event, const std::string& text
     auto p = std::move(*pending_);
     pending_.reset();
     open_question_.clear();
+    open_question_event_.clear();
     open_identity_gap_ = false;
+    open_identity_event_.clear();
     complete = complete && text.find_first_not_of(" \t\r\n")!=std::string::npos;
     if (!coordinator_.voluntas().set_status(p.task, complete ? cv::IntentionStatus::Completed :
                                              cv::IntentionStatus::Cancelled,now_ms()))
