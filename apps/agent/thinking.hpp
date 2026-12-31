@@ -1,5 +1,6 @@
 #pragma once
 #include "conversation.hpp"
+#include "orchestrator.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <thread>
@@ -39,6 +40,9 @@ public:
     std::string status() const;
     uint64_t ui_revision() const { return ui_revision_.load(std::memory_order_acquire); }
     ThinkingSnapshot snapshot() const;
+    OrchestratorReport orchestrate(const Turn&, const OrchestrationRequest&,
+                                   std::shared_ptr<std::atomic<bool>> cancel = {},
+                                   Orchestrator::WorkerExecutor custom_worker = {});
     std::string respond(const Turn&, const Generate& speaker,
                         std::shared_ptr<std::atomic<bool>> cancel = {},
                         StatusCallback on_status = {});

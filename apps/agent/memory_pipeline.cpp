@@ -246,6 +246,10 @@ std::string inverse_relation(const std::string& rel) {
     if (rel == "precedes") return "follows";
     if (rel == "assists") return "assisted_by";
     if (rel == "assisted_by") return "assists";
+    if (rel == "delegates_to") return "delegated_by";
+    if (rel == "delegated_by") return "delegates_to";
+    if (rel == "reports_to") return "reported_by";
+    if (rel == "reported_by") return "reports_to";
     if (rel == "answers") return "answered_by";
     if (rel == "answered_by") return "answers";
     if (rel == "used_history") return "referenced_by";
@@ -255,7 +259,9 @@ std::string inverse_relation(const std::string& rel) {
 
 int relation_priority(const std::string& rel) {
     if (rel == "answers" || rel == "answered_by") return 0;
-    if (rel == "assists" || rel == "assisted_by") return 1;
+    if (rel == "assists" || rel == "assisted_by" ||
+        rel == "delegates_to" || rel == "delegated_by" ||
+        rel == "reports_to" || rel == "reported_by") return 1;
     if (rel == "used_history" || rel == "referenced_by") return 2;
     if (rel == "shared_evidence" || rel == "related_to") return 3;
     return 4; // sequential: follows / precedes

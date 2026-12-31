@@ -1,10 +1,13 @@
 #pragma once
+#include "agent_roles.hpp"
 #include "history.hpp"
 #include "memory_pipeline.hpp"
+#include "utterance.hpp"
 #include "consilium/behavior.hpp"
 #include "consilium/consilium.hpp"
 #include <functional>
 #include <mutex>
+#include <unordered_map>
 
 namespace simulacrum::consilium::behavior::detail { class Motivation; }
 
@@ -17,6 +20,9 @@ struct Turn {
     contextus::Assembly thinking;
     std::vector<std::string> intents;
     bool stimulated = false;
+    std::string role_profile;
+    UtteranceFrame utterance;
+    std::vector<std::string> evidence_ids;
 };
 
 struct ObjectSummary {
@@ -60,9 +66,18 @@ public:
     std::vector<ConsiliumHistoryMatch> query_session_history(const HistoryQuery& query) const;
     RetentionPruneResult enforce_retention(int64_t now_ms_override = 0);
     const MemoryRetentionConfig& retention_config() const { return retention_cfg_; }
+    void set_context_length(size_t context_length) { context_length_ = context_length; }
+    size_t context_length() const { return context_length_; }
+    void set_parallel_workers(bool enabled) { parallel_workers_ = enabled; }
+    bool parallel_workers_supported() const { return parallel_workers_; }
+    const AgentRolesConfig& roles_config() const { return roles_cfg_; }
+    const UtteranceConfig& utterance_config() const { return utterance_cfg_; }
+    std::string active_role_profile_name(size_t budget = 0) const;
+    const RoleProfileConfig& active_role_profile(size_t budget = 0) const;
 
 private:
     friend class ThinkingLoop;
+    friend class Orchestrator;
     struct Evidence {
         std::vector<contextus::Entry> notes;
         memoria::GroundingStatus status = memoria::GroundingStatus::Empty;
@@ -71,10 +86,29 @@ private:
         size_t history_hits = 0, episode_hits = 0, atomic_hits = 0;
         double top_score = 0.0;
         bool has_oov = false;
+        std::unordered_map<std::string, std::string> history_user_texts;
     };
-    Evidence recall_evidence(const std::string& input) const;
+    Evidence recall_evidence(const std::string& input, const RoleProfileConfig* role_profile = nullptr) const;
     std::vector<contextus::Entry> recall_notes(const std::string& input) const;
     std::vector<contextus::Entry> recall_interlocutor_notes() const;
+    struct RetrievalHit {
+        std::string ref_id;
+        std::string tier;       // "history" | "episode" | "atomic"
+        std::string snippet;
+        std::string epistemic = "user_fact";
+        std::string visibility = "public";
+        float score = 0.0f;
+    };
+    std::vector<RetrievalHit> worker_search_memory(const std::string& tier,
+                                                   const std::string& query,
+                                                   size_t max_hits = 4) const;
+    std::optional<std::pair<std::string, std::string>> worker_read_excerpt(
+        const std::string& ref_id,
+        const std::string& focus,
+        size_t max_excerpt_chars) const; // returns {tier, verbatim_excerpt}
+    std::vector<RetrievalHit> worker_traverse_links(const std::string& ref_id,
+                                                    uint32_t max_hops = 1) const;
+    bool has_any_memory() const;
     std::string persona_identity_context() const;
     void set_memory_wake(std::function<void()> wake);
     void notify_memory_work();
@@ -109,6 +143,11 @@ private:
     MemoryPipelineConfig memory_cfg_;
     MemoryRetrievalConfig retrieval_cfg_;
     MemoryRetentionConfig retention_cfg_;
+    AgentRolesConfig roles_cfg_ = AgentRolesConfig::defaults();
+    UtteranceConfig utterance_cfg_ = UtteranceConfig::defaults();
+    UtteranceAnalyzer utterance_{UtteranceConfig::defaults()};
+    size_t context_length_ = 0;
+    bool parallel_workers_ = false;
     std::unique_ptr<MemoryLedger> ledger_;
     mutable std::mutex wake_mutex_;
     std::function<void()> memory_wake_;

@@ -17,7 +17,7 @@ if(TARGET Simulacrum::ContextusRuntime AND TARGET Simulacrum::Consilium)
         Simulacrum::ContextusRuntime Simulacrum::Consilium)
 endif()
 
-add_library(agent-conversation STATIC conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
+add_library(agent-conversation STATIC agent_roles.cpp utterance.cpp orchestrator.cpp conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
 target_include_directories(agent-conversation PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/orchestration/consilium-coordinator/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")
@@ -129,3 +129,23 @@ add_executable(agent-memory-pipeline-tests test_memory_pipeline.cpp)
 target_link_libraries(agent-memory-pipeline-tests PRIVATE agent-conversation)
 add_test(NAME agent-memory-pipeline COMMAND agent-memory-pipeline-tests)
 set_tests_properties(agent-memory-pipeline PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-roles-tests test_agent_roles.cpp)
+target_link_libraries(agent-roles-tests PRIVATE agent-conversation)
+add_test(NAME agent-roles COMMAND agent-roles-tests)
+set_tests_properties(agent-roles PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-utterance-tests test_utterance.cpp)
+target_link_libraries(agent-utterance-tests PRIVATE agent-conversation)
+add_test(NAME agent-utterance COMMAND agent-utterance-tests)
+set_tests_properties(agent-utterance PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-orchestrator-tests test_orchestrator.cpp)
+target_link_libraries(agent-orchestrator-tests PRIVATE agent-conversation)
+add_test(NAME agent-orchestrator COMMAND agent-orchestrator-tests)
+set_tests_properties(agent-orchestrator PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-retrieval-worker-tests test_retrieval_worker.cpp)
+target_link_libraries(agent-retrieval-worker-tests PRIVATE agent-conversation)
+add_test(NAME agent-retrieval-worker COMMAND agent-retrieval-worker-tests)
+set_tests_properties(agent-retrieval-worker PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)

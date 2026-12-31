@@ -435,6 +435,17 @@
             }
           },
           {
+            "key": "chat.explicit_note",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "grounding.enabled", "op": "eq", "value": "true"},
+                {"source": "state", "key": "memory.consolidation_enabled", "op": "eq", "value": "true"},
+                {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "true"}
+              ]
+            }
+          },
+          {
             "key": "chat.natural_statement",
             "when": {
               "match": "all",
@@ -443,6 +454,7 @@
                 {"source": "state", "key": "memory.natural_statements", "op": "eq", "value": "true"},
                 {"source": "state", "key": "memory_miss", "op": "eq", "value": "true"},
                 {"source": "state", "key": "input.is_explicit_note", "op": "eq", "value": "false"},
+                {"source": "state", "key": "utterance.is_command", "op": "eq", "value": "false"},
                 {"source": "state", "key": "conversation.has_open_question", "op": "eq", "value": "false"},
                 {"source": "state", "key": "conversation.has_open_identity_gap", "op": "eq", "value": "false"},
                 {"source": "intent", "key": "grounding.is_question", "op": "not_active"},
@@ -462,6 +474,7 @@
                 {"source": "state", "key": "memory_miss", "op": "eq", "value": "true"},
                 {"source": "intent", "key": "chat.greeting_unknown", "op": "not_active"},
                 {"source": "intent", "key": "chat.greeting_known", "op": "not_active"},
+                {"source": "intent", "key": "chat.explicit_note", "op": "not_active"},
                 {"source": "intent", "key": "chat.natural_statement", "op": "not_active"}
               ]
             }
@@ -576,6 +589,12 @@
           "behavior.tag": "social_greeting",
           "behavior.tag_extra": "known_interlocutor"
         },
+        "chat.explicit_note": {
+          "grounding.mode": "explicit_note",
+          "grounding.allow_tools": "false",
+          "persona.stimulus": "natural_statement",
+          "behavior.tag": "natural_statement"
+        },
         "chat.natural_statement": {
           "grounding.mode": "natural_statement",
           "grounding.allow_tools": "false",
@@ -628,6 +647,7 @@
             "conditions": [
               {"source": "intent", "key": "chat.greeting_unknown", "op": "active"},
               {"source": "intent", "key": "chat.greeting_known", "op": "active"},
+              {"source": "intent", "key": "chat.explicit_note", "op": "active"},
               {"source": "intent", "key": "chat.natural_statement", "op": "active"}
             ]
           }

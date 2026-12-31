@@ -1,0 +1,200 @@
+{
+  "default_profile": "auto",
+  "compact_threshold_context": 8192,
+  "profiles": {
+    "compact": {
+      "speaker": {
+        "token_budget": 1024,
+        "max_tokens": 256,
+        "history_window_turns": 4,
+        "max_evidence_hits": 4,
+        "max_entry_chars": 220,
+        "dedupe_active_chat": true,
+        "episode_render_mode": "compact",
+        "allowed_tools": [
+          "request_orchestrator"
+        ],
+        "disallowed_grounding_modes": [
+          "memory_miss",
+          "social_unknown",
+          "natural_statement",
+          "explicit_note"
+        ]
+      },
+      "orchestrator": {
+        "token_budget": 2048,
+        "max_tokens": 384,
+        "max_iterations": 4,
+        "max_parallel_workers": 1,
+        "allowed_tools": [
+          "dispatch_worker",
+          "report_to_speaker",
+          "finish_background"
+        ],
+        "closing_tools": [
+          "report_to_speaker",
+          "finish_background"
+        ]
+      },
+      "workers": {
+        "retrieval": {
+          "token_budget": 1536,
+          "max_tokens": 256,
+          "max_iterations": 3,
+          "max_excerpt_chars": 360,
+          "read_only": true,
+          "allowed_tools": [
+            "search_memory",
+            "read_excerpt",
+            "traverse_links",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "analysis": {
+          "token_budget": 1536,
+          "max_tokens": 256,
+          "max_iterations": 3,
+          "max_excerpt_chars": 360,
+          "read_only": true,
+          "allowed_tools": [
+            "recall",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "consolidation": {
+          "token_budget": 2048,
+          "max_tokens": 384,
+          "max_iterations": 3,
+          "max_excerpt_chars": 512,
+          "read_only": false,
+          "allowed_tools": [
+            "compress_episode",
+            "recall",
+            "commit_atomic"
+          ],
+          "closing_tools": [
+            "compress_episode",
+            "commit_atomic"
+          ]
+        },
+        "exploration": {
+          "token_budget": 1536,
+          "max_tokens": 256,
+          "max_iterations": 3,
+          "max_excerpt_chars": 360,
+          "read_only": true,
+          "allowed_tools": [
+            "choose_focus",
+            "report_result"
+          ],
+          "closing_tools": [
+            "report_result"
+          ]
+        }
+      }
+    },
+    "standard": {
+      "speaker": {
+        "token_budget": 2048,
+        "max_tokens": 512,
+        "history_window_turns": 6,
+        "max_evidence_hits": 6,
+        "max_entry_chars": 480,
+        "dedupe_active_chat": true,
+        "episode_render_mode": "compact",
+        "allowed_tools": [
+          "request_orchestrator"
+        ],
+        "disallowed_grounding_modes": [
+          "memory_miss",
+          "social_unknown",
+          "natural_statement",
+          "explicit_note"
+        ]
+      },
+      "orchestrator": {
+        "token_budget": 4096,
+        "max_tokens": 512,
+        "max_iterations": 6,
+        "max_parallel_workers": 3,
+        "allowed_tools": [
+          "dispatch_worker",
+          "report_to_speaker",
+          "finish_background"
+        ],
+        "closing_tools": [
+          "report_to_speaker",
+          "finish_background"
+        ]
+      },
+      "workers": {
+        "retrieval": {
+          "token_budget": 3072,
+          "max_tokens": 512,
+          "max_iterations": 4,
+          "max_excerpt_chars": 720,
+          "read_only": true,
+          "allowed_tools": [
+            "search_memory",
+            "read_excerpt",
+            "traverse_links",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "analysis": {
+          "token_budget": 3072,
+          "max_tokens": 512,
+          "max_iterations": 4,
+          "max_excerpt_chars": 720,
+          "read_only": true,
+          "allowed_tools": [
+            "recall",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "consolidation": {
+          "token_budget": 4096,
+          "max_tokens": 512,
+          "max_iterations": 4,
+          "max_excerpt_chars": 1024,
+          "read_only": false,
+          "allowed_tools": [
+            "compress_episode",
+            "recall",
+            "commit_atomic"
+          ],
+          "closing_tools": [
+            "compress_episode",
+            "commit_atomic"
+          ]
+        },
+        "exploration": {
+          "token_budget": 3072,
+          "max_tokens": 512,
+          "max_iterations": 4,
+          "max_excerpt_chars": 720,
+          "read_only": true,
+          "allowed_tools": [
+            "choose_focus",
+            "report_result"
+          ],
+          "closing_tools": [
+            "report_result"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -54,6 +54,8 @@ int main(int argc, char** argv) try {
     machina::Machina engine;
     const char* storage = std::getenv("SIMULACRUM_AGENT_STORAGE");
     agent::Conversation conversation(storage ? storage : "");
+    conversation.set_context_length(model.context_length);
+    conversation.set_parallel_workers(model.backend == "openai_api");
     const auto env = machina::load_machina_config(conversation.runtime());
     engine.configure(machina::ConfigSource<machina::MachinaConfig>(env));
     auto think = [&](const machina::GenerateRequest& request) {
