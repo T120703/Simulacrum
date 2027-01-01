@@ -66,12 +66,14 @@ int main() {
             check(full && !full->has_more && full->content == long_body,
                   "full note_read should preserve entire detailed content verbatim");
 
-            auto updated = store.update("N-000001", "Revisi 2: Kode otorisasi HELIOS-SAFE-774.", "append",
+            auto updated = store.update("N-000001", "\\n\\nRevisi 2: Kode otorisasi HELIOS-SAFE-774.\\nStatus: aktif.", "append",
                                         std::nullopt, std::nullopt,
                                         std::vector<std::string>{"https://example.com/rev2"}, 2000);
             check(updated && updated->content.find("HELIOS-SAFE-774") != std::string::npos &&
+                  updated->content.find("\\n") == std::string::npos &&
+                  updated->content.find("HELIOS-SAFE-774.\nStatus: aktif.") != std::string::npos &&
                   updated->source_refs.size() == 2,
-                  "note_update append failed");
+                  "note_update append/newline normalization failed");
         }
         // Reopen to verify SQLite durability
         {

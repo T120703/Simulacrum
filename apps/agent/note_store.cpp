@@ -27,6 +27,32 @@ std::string trim_ws(const std::string& s) {
     return s.substr(l, r - l + 1);
 }
 
+std::string normalize_note_newlines(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == '\\' && i + 1 < raw.size()) {
+            if (raw[i + 1] == 'r' && i + 3 < raw.size() && raw[i + 2] == '\\' && raw[i + 3] == 'n') {
+                out.push_back('\n');
+                i += 3;
+                continue;
+            }
+            if (raw[i + 1] == 'n') {
+                out.push_back('\n');
+                ++i;
+                continue;
+            }
+        }
+        if (raw[i] == '\r') {
+            if (i + 1 < raw.size() && raw[i + 1] == '\n') continue;
+            out.push_back('\n');
+            continue;
+        }
+        out.push_back(raw[i]);
+    }
+    return trim_ws(out);
+}
+
 std::string to_lower_copy(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
@@ -209,8 +235,8 @@ NoteRecord NoteStore::create(const std::string& title,
     std::lock_guard<std::mutex> lock(mutex_);
     NoteRecord rec;
     rec.note_id = next_note_id_locked();
-    rec.title = derive_title(title, content);
-    rec.content = trim_ws(content);
+    rec.content = normalize_note_newlines(content);
+    rec.title = derive_title(title, rec.content);
     rec.tags = tags;
     rec.source_refs = source_refs;
     rec.created_at_ms = now_ms > 0 ? now_ms : wall_now_ms();
@@ -269,7 +295,7 @@ std::optional<NoteRecord> NoteStore::update(const std::string& note_id,
     sqlite3_finalize(st);
     if (!existing) return std::nullopt;
 
-    const std::string clean_new = trim_ws(content);
+    const std::string clean_new = normalize_note_newlines(content);
     if (mode == "append") {
         if (!clean_new.empty()) {
             if (!existing->content.empty()) existing->content += "\n\n";
