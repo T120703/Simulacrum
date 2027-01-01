@@ -1,6 +1,7 @@
 #include "thinking.hpp"
 #include "assistance_policy.hpp"
 #include "envelope.hpp"
+#include "web_browser.hpp"
 
 namespace simulacrum::agent {
 namespace {
@@ -335,19 +336,25 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         : (social_unknown ? "Halo, siapa kamu?" : "Saya tidak tahu karena belum menemukan ingatan yang sesuai.");
     if (missing) {
         route="memory-miss";
-        // Option B (M11 Stage 4): 1x Orchestrator deep-retrieval escalation before giving up,
-        // only when M10/M11 memory pipeline is active, storage is non-empty, and input is a question/command.
-        if (conversation_.memory_cfg_.enabled && conversation_.has_any_memory() &&
-            (turn.utterance.is_question || turn.utterance.is_command)) {
-            if (on_status) on_status("Menelusuri memori lebih dalam lewat Orchestrator...");
+        const bool web_task = needs_web_research(pending.input) && role_profile.worker("web") != nullptr;
+        // Option B (M11 Stage 4 + M12 Web Worker): 1x Orchestrator escalation before giving up,
+        // when local memory is non-empty (deep retrieval) OR when the user explicitly requests web/browser research.
+        if ((web_task || (conversation_.memory_cfg_.enabled && conversation_.has_any_memory())) &&
+            (web_task || turn.utterance.is_question || turn.utterance.is_command)) {
+            if (on_status) {
+                on_status(web_task ? "Menelusuri web lewat Orchestrator & Web Worker..."
+                                   : "Menelusuri memori lebih dalam lewat Orchestrator...");
+            }
             OrchestrationRequest oreq;
             oreq.session_id = conversation_.session_;
             oreq.turn_event = turn.event;
             oreq.turn_revision = turn.revision;
-            oreq.correlation_id = turn.event + "/orch-miss";
+            oreq.correlation_id = turn.event + (web_task ? "/orch-web" : "/orch-miss");
             oreq.input = pending.input;
-            oreq.goal = "Cari dan verifikasi bukti memori untuk menjawab: " + pending.input;
-            oreq.reason = "memory_miss_deep_retrieval";
+            oreq.goal = web_task
+                ? ("Kumpulkan dan verifikasi informasi web melalui worker 'web' untuk: " + pending.input)
+                : ("Cari dan verifikasi bukti memori untuk menjawab: " + pending.input);
+            oreq.reason = web_task ? "web_research" : "memory_miss_deep_retrieval";
             try {
                 auto orep = orchestrate(turn, oreq, cancel);
                 if (cancel->load() || orep.status == "cancelled") return {};
@@ -355,7 +362,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
                     (!orep.conclusion.empty() || !orep.verified_evidence.empty())) {
                     missing = false;
                     verify_evidence = true;
-                    route = "orchestrator-recovery";
+                    route = web_task ? "orchestrator-web" : "orchestrator-recovery";
                     report = orep.to_json().dump();
                 }
             } catch (const std::exception&) {

@@ -169,7 +169,10 @@ AgentRolesConfig AgentRolesConfig::defaults() {
             {"compress_episode", "commit_atomic"}}},
         {"exploration", {1536, 256, 3, 360, true,
             {"choose_focus", "report_result"},
-            {"report_result"}}}
+            {"report_result"}}},
+        {"web", {2048, 384, 4, 700, true,
+            {"web_search", "web_fetch", "finish_worker"},
+            {"finish_worker"}}}
     };
 
     cfg.standard.name = "standard";
@@ -195,7 +198,10 @@ AgentRolesConfig AgentRolesConfig::defaults() {
             {"compress_episode", "commit_atomic"}}},
         {"exploration", {3072, 512, 4, 720, true,
             {"choose_focus", "report_result"},
-            {"report_result"}}}
+            {"report_result"}}},
+        {"web", {3072, 512, 6, 1400, true,
+            {"web_search", "web_fetch", "finish_worker"},
+            {"finish_worker"}}}
     };
     return cfg;
 }

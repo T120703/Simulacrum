@@ -17,12 +17,17 @@ if(TARGET Simulacrum::ContextusRuntime AND TARGET Simulacrum::Consilium)
         Simulacrum::ContextusRuntime Simulacrum::Consilium)
 endif()
 
-add_library(agent-conversation STATIC agent_roles.cpp utterance.cpp memory_retriever.cpp orchestrator.cpp conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
+add_library(agent-conversation STATIC agent_roles.cpp utterance.cpp memory_retriever.cpp web_browser.cpp orchestrator.cpp conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
 target_include_directories(agent-conversation PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/orchestration/consilium-coordinator/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")
 target_link_libraries(agent-conversation PUBLIC Simulacrum::Consilium
     Simulacrum::Consilium::Behavior Simulacrum::Contextus Simulacrum::Machina PRIVATE sqlite3-static)
+find_package(CURL QUIET)
+if(CURL_FOUND)
+    target_link_libraries(agent-conversation PRIVATE CURL::libcurl)
+    target_compile_definitions(agent-conversation PRIVATE SIMULACRUM_HAS_CURL=1)
+endif()
 target_link_libraries(simulacrum-agent PRIVATE agent-conversation)
 add_executable(agent-conversation-tests test_conversation.cpp)
 target_link_libraries(agent-conversation-tests PRIVATE agent-conversation)
@@ -149,3 +154,8 @@ add_executable(agent-retrieval-worker-tests test_retrieval_worker.cpp)
 target_link_libraries(agent-retrieval-worker-tests PRIVATE agent-conversation)
 add_test(NAME agent-retrieval-worker COMMAND agent-retrieval-worker-tests)
 set_tests_properties(agent-retrieval-worker PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-web-browser-tests test_web_browser.cpp)
+target_link_libraries(agent-web-browser-tests PRIVATE agent-conversation)
+add_test(NAME agent-web-browser COMMAND agent-web-browser-tests)
+set_tests_properties(agent-web-browser PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)

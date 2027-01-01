@@ -96,6 +96,21 @@
           "closing_tools": [
             "report_result"
           ]
+        },
+        "web": {
+          "token_budget": 2048,
+          "max_tokens": 384,
+          "max_iterations": 4,
+          "max_excerpt_chars": 700,
+          "read_only": true,
+          "allowed_tools": [
+            "web_search",
+            "web_fetch",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
         }
       }
     },
@@ -192,6 +207,21 @@
           ],
           "closing_tools": [
             "report_result"
+          ]
+        },
+        "web": {
+          "token_budget": 3072,
+          "max_tokens": 512,
+          "max_iterations": 6,
+          "max_excerpt_chars": 1400,
+          "read_only": true,
+          "allowed_tools": [
+            "web_search",
+            "web_fetch",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
           ]
         }
       }

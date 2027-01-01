@@ -1,6 +1,7 @@
 #include "orchestrator.hpp"
 #include "conversation.hpp"
 #include "envelope.hpp"
+#include "web_browser.hpp"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -65,7 +66,7 @@ void add_orchestrator_tools(machina::ChatInput& chat,
         Json task_item = {
             {"type", "object"},
             {"properties", {
-                {"worker_type", {{"type", "string"}, {"description", "Jenis worker (mis. retrieval, analysis, exploration)"}}},
+                {"worker_type", {{"type", "string"}, {"description", "Jenis worker (mis. retrieval, web, analysis, exploration)"}}},
                 {"brief", {{"type", "string"}, {"description", "Instruksi tugas sempit untuk satu worker"}}},
                 {"ref_ids", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                 {"depends_on", {{"type", "array"}, {"items", {{"type", "integer"}}}}}
@@ -76,7 +77,7 @@ void add_orchestrator_tools(machina::ChatInput& chat,
         Json schema = {
             {"type", "object"},
             {"properties", {
-                {"worker_type", {{"type", "string"}, {"description", "Jenis worker tunggal (mis. retrieval, analysis, exploration)"}}},
+                {"worker_type", {{"type", "string"}, {"description", "Jenis worker tunggal (mis. retrieval, web, analysis, exploration)"}}},
                 {"brief", {{"type", "string"}, {"description", "Instruksi tugas sempit untuk satu worker"}}},
                 {"ref_ids", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                 {"depends_on", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
@@ -187,6 +188,38 @@ void add_worker_tools(machina::ChatInput& chat, const std::vector<std::string>& 
             {"additionalProperties", false}
         };
         chat.tools.push_back({"recall", "Cari catatan memori terkait query", schema.dump()});
+    }
+    if (has("web_search")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"query", {{"type", "string"}, {"description", "Kata kunci pencarian web (gunakan bahasa Inggris atau Indonesia)"}}},
+                {"source", {{"type", "string"}, {"enum", Json::array({"wikipedia_en", "wikipedia_id", "hn"})}, {"description", "Sumber pencarian (default wikipedia_en)"}}}
+            }},
+            {"required", Json::array({"query"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "web_search",
+            "Cari artikel atau halaman web publik dan dapatkan judul, URL, serta ringkasan singkat",
+            schema.dump()
+        });
+    }
+    if (has("web_fetch")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"url", {{"type", "string"}, {"description", "URL http:// atau https:// yang akan dibuka dan dibaca"}}},
+                {"focus", {{"type", "string"}, {"description", "Opsional: kata kunci topik untuk mengekstrak potongan teks paling relevan"}}}
+            }},
+            {"required", Json::array({"url"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "web_fetch",
+            "Buka halaman web (browser read-only), ekstrak judul, teks bersih, dan daftar tautan keluar",
+            schema.dump()
+        });
     }
     if (has("finish_worker")) {
         Json schema = {
@@ -383,6 +416,10 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
         if (task.worker_type == "retrieval") {
             worker_sys += " Jika hasil search_memory menunjukkan truncated=true atau snippet berakhir '...', "
                           "WAJIB panggil read_excerpt(ref_id, focus) dengan kata kunci spesifik sebelum menyimpulkan tidak ditemukan.";
+        } else if (task.worker_type == "web") {
+            worker_sys += " Kamu punya akses browser read-only (web_search, web_fetch). "
+                          "Cari sumber relevan lalu buka URL penting dengan web_fetch(url, focus) untuk membaca fakta secara akurat. "
+                          "Sertakan URL sumber pada evidence_ids saat memanggil finish_worker.";
         }
         chat.messages.push_back({"system", std::move(worker_sys)});
         Json user_payload = {
@@ -511,6 +548,64 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
             continue;
         }
 
+        if (call.name == "web_search") {
+            require_orch(call.args.contains("query") && call.args.at("query").is_string(),
+                         "web_search memerlukan query string.");
+            const auto query = call.args.at("query").get<std::string>();
+            const auto source = call.args.value("source", std::string("wikipedia_en"));
+            require_clean_field(query);
+            const auto sr = WebBrowser::search(query, source, 5, cancel);
+            Json hits = Json::array();
+            for (const auto& h : sr.hits) {
+                hits.push_back({{"title", h.title}, {"url", h.url}, {"snippet", h.snippet}});
+                gathered_ids.insert(h.url);
+                gathered_facts.push_back({h.title + ": " + h.snippet, "web", h.url, "web_source", "public"});
+            }
+            collected_notes.push_back({
+                {"tool", "web_search"},
+                {"query", query},
+                {"engine", sr.engine},
+                {"ok", sr.ok},
+                {"error", sr.error},
+                {"hits", std::move(hits)}
+            });
+            continue;
+        }
+
+        if (call.name == "web_fetch") {
+            require_orch(call.args.contains("url") && call.args.at("url").is_string(),
+                         "web_fetch memerlukan url string.");
+            const auto url = call.args.at("url").get<std::string>();
+            const auto focus = call.args.value("focus", std::string());
+            require_clean_field(url);
+            if (!focus.empty()) require_clean_field(focus);
+            const auto page = WebBrowser::fetch(url, focus, cfg.max_excerpt_chars, cancel);
+            Json links_j = Json::array();
+            for (const auto& lk : page.links) {
+                links_j.push_back({{"text", lk.text}, {"url", lk.url}});
+            }
+            if (page.ok && !page.excerpt.empty()) {
+                const std::string ref = page.final_url.empty() ? url : page.final_url;
+                gathered_ids.insert(ref);
+                const std::string fact_text = (page.title.empty() ? std::string() : (page.title + " — ")) + page.excerpt;
+                gathered_facts.push_back({fact_text, "web", ref, "web_source", "public"});
+            }
+            collected_notes.push_back({
+                {"tool", "web_fetch"},
+                {"url", url},
+                {"final_url", page.final_url},
+                {"http_status", page.http_status},
+                {"ok", page.ok},
+                {"title", page.title},
+                {"excerpt", page.excerpt},
+                {"truncated", page.truncated},
+                {"total_chars", page.total_chars},
+                {"links", std::move(links_j)},
+                {"error", page.error}
+            });
+            continue;
+        }
+
         if (call.name == "finish_worker") {
             require_orch(call.args.contains("status") && call.args.at("status").is_string() &&
                          call.args.contains("summary") && call.args.at("summary").is_string(),
@@ -629,9 +724,10 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                 "Pecah tujuan menjadi subtugas Worker lewat dispatch_worker jika perlu, "
                 "validasi hasil Worker (tolak hipotesis untuk fakta publik), lalu akhiri dengan "
                 + std::string(request.background ? "finish_background." : "report_to_speaker.") +
-                " Aturan wajib: (1) Jika SEBAGIAN pertanyaan terjawab oleh bukti memori terverifikasi dan sebagian lain tidak ditemukan, "
+                " Aturan wajib: (1) Jika SEBAGIAN pertanyaan terjawab oleh bukti terverifikasi dan sebagian lain tidak ditemukan, "
                 "tetap gunakan grounding_status='grounded', isi conclusion hanya dengan bagian terverifikasi, dan cantumkan bagian yang belum ditemukan pada open_gaps. "
                 "(2) Jika ada angka, penjumlahan, batas, atau revisi terbaru, rincikan setiap komponen perhitungan secara eksplisit (mis. A + B + C = total vs batas) agar tidak tertukar. "
+                "(3) Jika pengguna meminta mencari/mengumpulkan informasi dari internet, Wikipedia, atau membuka URL, delegasikan ke worker bertipe 'web' (boleh beberapa subtugas independen lewat tasks[]). "
                 "Panggil tepat satu fungsi."});
             chat.messages.push_back({"user", user_payload.dump()});
             add_orchestrator_tools(chat, step_tools, request.background);
