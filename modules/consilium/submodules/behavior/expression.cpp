@@ -79,7 +79,9 @@ void Session::express(Plan& p,const persona::PersonaState& state,const std::vect
     double shift=0;
     for (const auto& [id,x] : previous_emotion)
         if (p.expressed.count(id)) shift=std::max(shift,std::abs(x-p.expressed.at(id)));
-    for (const auto& [key,d] : axes.items()) {
+    for (const auto& item : axes.items()) {
+        const auto& key = item.key();
+        const auto& d = item.value();
         double b=p.baseline[key]=unit(d.at("base").get<double>()+dot(d.at("traits"),state.personality.traits,true));
         double f=dot(d.at("emotion"),p.expressed);
         double target=f>0 ? b+(1-b)*(1-std::exp(-f)) : b*std::exp(f);

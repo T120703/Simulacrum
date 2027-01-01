@@ -304,9 +304,11 @@ Plan Session::preview(const persona::PersonaState& s,const Context& c) const {
                 else if (mutual.score>0) rel.score=std::min(rel.score,mutual.score);
                 penalty=std::max(penalty,conflict(other,m));
             }
-            for (const auto& [k,r] : m.at("emotion").items())
+            for (const auto& item : m.at("emotion").items()) {
+                const auto& k = item.key();
                 if (std::none_of(selected.begin(),selected.end(),[&](auto& a){return a.at("emotion").contains(k);}))
                     coverage=std::max(coverage,emotion.at(k));
+            }
             double score=(.40*std::max(0.,candidate.fit)+.35*rel.score+.15*declared.value(id,0.)+
                           .10*coverage)*(1-penalty)*m.value("base_weight",1.);
             if (c.explain) p.trace["secondary"][id]={{"score",score},{"compatibility",rel.score},

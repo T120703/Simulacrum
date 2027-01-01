@@ -85,7 +85,9 @@ void build_intent_catalog(const IntentDefinitionSet& d){std::set<std::string> pa
    }
  }
  for(const auto& p:d.packs){if(!packs.insert(p.pack_id).second)throw std::runtime_error("duplicate pack");for(const auto& x:p.derived)if(!keys.insert(x.key).second)throw std::runtime_error("duplicate derived intent");}for(const auto& r:d.records){if(!packs.count(r.pack_id)||!keys.insert(r.key).second)throw std::runtime_error("unknown pack or duplicate key");}for(const auto& g:d.config.gates){for(const auto& p:g.packs)if(!packs.count(p))throw std::runtime_error("unknown gate pack "+p);for(const auto& p:g.packs){for(const auto& r:d.records)if(r.pack_id==p)depth[r.key]=std::min(depth.count(r.key)?depth[r.key]:g.depth,g.depth);for(const auto& x:d.packs)if(x.pack_id==p)for(const auto& v:x.derived)depth[v.key]=std::min(depth.count(v.key)?depth[v.key]:g.depth,g.depth);}}auto check=[&](const StateTrigger& t,int current){for(const auto& c:t.conditions){if(c.source==ConditionSource::Intent){if(!keys.count(c.key)|| (current>=0&&(!depth.count(c.key)||depth.at(c.key)>=current)))throw std::runtime_error("unknown/forward intent "+c.key);}else if(c.source==ConditionSource::Group&&(!packs.count(c.key)||(current>=0&&(!group_depth.count(c.key)||group_depth.at(c.key)>=current))))throw std::runtime_error("unknown group "+c.key);}};for(const auto& g:d.config.gates)check(g.when,g.depth);for(const auto& p:d.packs){check(p.guards,-1);
- for(const auto& [name,guard]:p.intent_guards){
+ for(const auto& guard_entry:p.intent_guards){
+   const auto& name=guard_entry.first;
+   const auto& guard=guard_entry.second;
    const bool own=std::any_of(d.records.begin(),d.records.end(),[&](const auto& r){return r.pack_id==p.pack_id&&r.key==name;}) ||
      std::any_of(p.derived.begin(),p.derived.end(),[&](const auto& r){return r.key==name;});
    if(!own)throw std::runtime_error("unknown guarded intent "+name);
