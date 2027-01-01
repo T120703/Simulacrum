@@ -58,7 +58,7 @@ struct Statement { sqlite3_stmt* p=nullptr; Statement(sqlite3*db,const char*sql)
 void bind(sqlite3_stmt*p,int n,const std::string& s){sqlite3_bind_text(p,n,s.c_str(),static_cast<int>(s.size()),SQLITE_TRANSIENT);}
 std::string text(sqlite3_stmt*p,int n){const auto*x=sqlite3_column_text(p,n);return x?std::string(reinterpret_cast<const char*>(x),sqlite3_column_bytes(p,n)):std::string{};}
 IntentionId next_id(sqlite3*db){Statement st(db,"SELECT value FROM voluntas_meta WHERE key='next_id'");if(st&&sqlite3_step(st.p)==SQLITE_ROW)return std::stoll(text(st.p,0));return 1;}
-bool save_next(sqlite3*db,IntentionId id){Statement st(db,"INSERT OR REPLACE INTO voluntas_meta(key,value) VALUES('next_id',?1)");if(!st)return false;bind(st.p,1,std::to_string(id));return sqlite3_step(st.p)==SQLITE_DONE;}
+bool save_next(sqlite3*db,IntentionId id){Statement st(db,"INSERT OR REPLACE INTO voluntas_meta(key,value) VALUES('next_id',CAST(?1 AS TEXT))");if(!st)return false;if(sqlite3_bind_int64(st.p,1,id)!=SQLITE_OK)return false;return sqlite3_step(st.p)==SQLITE_DONE;}
 bool schema_v1(sqlite3*db){Statement st(db,"SELECT value FROM voluntas_meta WHERE key='schema_version'");return st&&sqlite3_step(st.p)==SQLITE_ROW&&text(st.p,0)=="1";}
 constexpr const char* item_columns = "id,parent_id,kind,status,horizon,session_id,topic_id,summary,blocked_reason,paused,sequence_order,urgency,importance,social_expectation,defer_until_ms,batch_correlation_id,external_emitted_id,payload,created_at_ms,updated_at_ms";
 constexpr const char* schema =
