@@ -15,7 +15,7 @@ struct SpeakerRoleConfig {
     size_t max_entry_chars = 220;
     bool dedupe_active_chat = true;
     std::string episode_render_mode = "compact"; // "compact" or "full"
-    std::vector<std::string> allowed_tools = {"request_orchestrator"};
+    std::vector<std::string> allowed_tools = {"request_orchestrator", "manage_tasks"};
     std::vector<std::string> disallowed_grounding_modes = {
         "memory_miss", "social_unknown", "natural_statement", "explicit_note"
     };

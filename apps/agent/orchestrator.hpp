@@ -120,8 +120,20 @@ public:
 
     explicit Orchestrator(Dependencies deps);
 
+    struct StepResult {
+        bool done = false;
+        bool progressed = false;
+        bool paused_or_cancelled = false;
+        OrchestratorReport report;
+    };
+
     OrchestratorReport run(const OrchestrationRequest& request,
                            const std::shared_ptr<std::atomic<bool>>& cancel = {});
+
+    // Multi-task resumable background execution (1 time-sliced step per call, persisted in Voluntas).
+    consilium::voluntas::IntentionId start_background_task(const OrchestrationRequest& request, int urgency = 1);
+    StepResult step_background_task(consilium::voluntas::IntentionId parent_id,
+                                    const std::shared_ptr<std::atomic<bool>>& cancel = {});
 
 private:
     WorkerResult run_builtin_worker(const WorkerTask& task,

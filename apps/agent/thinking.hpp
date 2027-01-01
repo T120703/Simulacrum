@@ -19,6 +19,19 @@ struct ThinkingSnapshot {
     std::string failure;
 };
 
+struct BackgroundTaskInfo {
+    consilium::voluntas::IntentionId id = 0;
+    std::string goal;
+    std::string status; // "pending" | "active" | "paused" | "completed" | "blocked" | "cancelled"
+    bool paused = false;
+    int urgency = 1;
+    size_t done_steps = 0;
+    size_t total_steps = 0;
+    size_t step_index = 0;
+    std::string conclusion;
+    std::vector<std::string> open_gaps;
+};
+
 // Internal application adapter. The coordinator owns the shared Voluntas agenda.
 class ThinkingLoop {
 public:
@@ -37,6 +50,17 @@ public:
 
     Id schedule(const std::string& focus, bool urgent = false,
                 std::chrono::milliseconds delay = {});
+    Id schedule_background_task(const std::string& input,
+                                const std::string& goal = {},
+                                int urgency = 1);
+    bool pause_task(Id id = 0);
+    bool resume_task(Id id = 0);
+    bool cancel_task(Id id = 0);
+    bool reprioritize_task(Id id, int urgency);
+    std::vector<BackgroundTaskInfo> list_background_tasks(bool include_closed = true) const;
+    std::string format_tasks_status() const;
+    void set_background_worker(Orchestrator::WorkerExecutor custom_worker);
+
     std::string status() const;
     uint64_t ui_revision() const { return ui_revision_.load(std::memory_order_acquire); }
     ThinkingSnapshot snapshot() const;
@@ -75,12 +99,17 @@ private:
     std::string last_route_ = "-";
     std::string consolidation_mode_;
     std::set<std::string> failed_consolidation_;
+    Orchestrator::WorkerExecutor bg_worker_;
+    std::unordered_map<Id, uint64_t> bg_rr_order_;
+    uint64_t bg_rr_tick_ = 0;
+    bool active_multitask_ = false;
     std::thread worker_;
 
     int64_t last_speaker_ms_ = 0;
     bool resting_ = false;
     int64_t idle_ms() const;
     bool start_spontaneous(int64_t quiet);
+    bool step_background_multitask(std::unique_lock<std::mutex>& lock);
     bool consolidate_memory(std::unique_lock<std::mutex>& lock);
     bool consolidate_history_step(std::unique_lock<std::mutex>& lock);
     bool associate_episode_step(std::unique_lock<std::mutex>& lock);

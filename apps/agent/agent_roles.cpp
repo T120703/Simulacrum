@@ -150,7 +150,7 @@ AgentRolesConfig AgentRolesConfig::defaults() {
     cfg.compact.name = "compact";
     cfg.compact.speaker = {
         1024, 256, 4, 4, 220, true, "compact",
-        {"request_orchestrator"},
+        {"request_orchestrator", "manage_tasks"},
         {"memory_miss", "social_unknown", "natural_statement", "explicit_note"}
     };
     cfg.compact.orchestrator = {
@@ -182,7 +182,7 @@ AgentRolesConfig AgentRolesConfig::defaults() {
     cfg.standard.name = "standard";
     cfg.standard.speaker = {
         2048, 512, 6, 6, 480, true, "compact",
-        {"request_orchestrator"},
+        {"request_orchestrator", "manage_tasks"},
         {"memory_miss", "social_unknown", "natural_statement", "explicit_note"}
     };
     cfg.standard.orchestrator = {

@@ -164,3 +164,8 @@ add_executable(agent-note-store-tests test_note_store.cpp)
 target_link_libraries(agent-note-store-tests PRIVATE agent-conversation)
 add_test(NAME agent-note-store COMMAND agent-note-store-tests)
 set_tests_properties(agent-note-store PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-multitask-tests test_multitask.cpp)
+target_link_libraries(agent-multitask-tests PRIVATE agent-conversation)
+add_test(NAME agent-multitask COMMAND agent-multitask-tests)
+set_tests_properties(agent-multitask PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)

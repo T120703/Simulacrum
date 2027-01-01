@@ -1598,4 +1598,446 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
     }
 }
 
+v::IntentionId Orchestrator::start_background_task(const OrchestrationRequest& request, int urgency) {
+    const int64_t created_ms = deps_.now_ms ? deps_.now_ms() : 0;
+    v::AgendaItem parent;
+    parent.kind = v::IntentionKind::Goal;
+    parent.session_id = kOrchestratorSession;
+    parent.topic_id = request.turn_event.empty() ? ("bg-" + std::to_string(created_ms)) : request.turn_event;
+    parent.summary = request.goal.empty() ? request.input : request.goal;
+    if (parent.summary.empty()) parent.summary = "Tugas latar belakang";
+    parent.batch_correlation_id = request.correlation_id.empty()
+        ? (parent.topic_id + "/orch-bg")
+        : request.correlation_id;
+    parent.created_at_ms = parent.updated_at_ms = created_ms;
+    parent.urgency = std::clamp(urgency, 1, 10);
+    parent.status = v::IntentionStatus::Pending;
+
+    Json cp = {
+        {"background_task", true},
+        {"session_id", request.session_id},
+        {"input", request.input},
+        {"goal", parent.summary},
+        {"reason", request.reason.empty() ? std::string("background_multitask") : request.reason},
+        {"ref_ids", request.ref_ids},
+        {"plan", Json::array()},
+        {"worker_results", Json::array()},
+        {"evidence_ids", request.ref_ids},
+        {"child_ids", Json::array()},
+        {"completed_children", Json::array()},
+        {"steps", Json::array()},
+        {"step_index", 0},
+        {"no_progress_streak", 0},
+        {"last_run_ms", 0}
+    };
+    parent.payload = cp.dump();
+    parent.id = deps_.agenda.add(parent);
+    require_orch(parent.id > 0, "Gagal mendaftarkan background task di Voluntas.");
+    return parent.id;
+}
+
+Orchestrator::StepResult Orchestrator::step_background_task(v::IntentionId parent_id,
+                                                            const std::shared_ptr<std::atomic<bool>>& cancel_in) {
+    StepResult out;
+    const auto cancel = cancel_in ? cancel_in : std::make_shared<std::atomic<bool>>(false);
+    auto parent_opt = deps_.agenda.get(parent_id);
+    if (!parent_opt) {
+        out.done = true;
+        return out;
+    }
+    auto parent = *parent_opt;
+    if (v::is_closed_status(parent.status)) {
+        out.done = true;
+        return out;
+    }
+    if (parent.paused || cancel->load()) {
+        out.paused_or_cancelled = true;
+        return out;
+    }
+
+    Json cp = Json::object();
+    try {
+        cp = Json::parse(parent.payload);
+    } catch (...) {
+        cp = Json::object();
+    }
+    if (!cp.is_object()) cp = Json::object();
+
+    const std::string req_session = cp.value("session_id", std::string());
+    const std::string req_input = cp.value("input", parent.summary);
+    const std::string req_goal = cp.value("goal", parent.summary);
+    const std::string req_reason = cp.value("reason", std::string("background_multitask"));
+    size_t cur_step = cp.value("step_index", size_t{0});
+    size_t no_progress_streak = cp.value("no_progress_streak", size_t{0});
+
+    std::vector<PlanStep> plan;
+    if (cp.contains("plan") && cp.at("plan").is_array()) {
+        for (const auto& item : cp.at("plan")) {
+            if (!item.is_object()) continue;
+            PlanStep ps;
+            ps.id = item.value("id", std::string());
+            ps.title = item.value("title", std::string());
+            ps.worker_type = item.value("worker_type", std::string());
+            ps.status = item.value("status", std::string("pending"));
+            ps.output_ref = item.value("output_ref", std::string());
+            ps.child_voluntas_id = item.value("child_voluntas_id", v::IntentionId{0});
+            if (!ps.id.empty()) plan.push_back(std::move(ps));
+        }
+    }
+    Json worker_results_json = cp.contains("worker_results") && cp.at("worker_results").is_array()
+        ? cp.at("worker_results") : Json::array();
+    std::set<std::string> all_evidence_ids;
+    if (cp.contains("evidence_ids") && cp.at("evidence_ids").is_array()) {
+        for (const auto& e : cp.at("evidence_ids")) {
+            if (e.is_string() && !e.get<std::string>().empty()) all_evidence_ids.insert(e.get<std::string>());
+        }
+    }
+    std::vector<v::IntentionId> child_ids;
+    if (cp.contains("child_ids") && cp.at("child_ids").is_array()) {
+        for (const auto& cid : cp.at("child_ids")) {
+            if (cid.is_number_integer()) child_ids.push_back(cid.get<v::IntentionId>());
+        }
+    }
+    std::set<v::IntentionId> completed_children;
+    if (cp.contains("completed_children") && cp.at("completed_children").is_array()) {
+        for (const auto& cid : cp.at("completed_children")) {
+            if (cid.is_number_integer()) completed_children.insert(cid.get<v::IntentionId>());
+        }
+    }
+    if (!cp.contains("steps") || !cp.at("steps").is_array()) cp["steps"] = Json::array();
+
+    auto find_plan_step = [&](const std::string& sid) -> PlanStep* {
+        for (auto& s : plan) {
+            if (s.id == sid) return &s;
+        }
+        return nullptr;
+    };
+    auto extract_output_ref = [](const WorkerResult& wres) -> std::string {
+        const auto pos = wres.summary.find("[[");
+        if (pos != std::string::npos) {
+            const auto close = wres.summary.find("]]", pos + 2);
+            if (close != std::string::npos) return wres.summary.substr(pos, close + 2 - pos);
+        }
+        for (const auto& eid : wres.evidence_ids) {
+            if (!eid.empty()) return eid;
+        }
+        return {};
+    };
+    auto compact_worker_results = [&]() -> Json {
+        if (worker_results_json.size() <= 2) return worker_results_json;
+        Json compact = Json::array();
+        const size_t full_from = worker_results_json.size() - 2;
+        for (size_t idx = 0; idx < worker_results_json.size(); ++idx) {
+            if (idx >= full_from) {
+                compact.push_back(worker_results_json[idx]);
+            } else {
+                const auto& r = worker_results_json[idx];
+                Json slim = {
+                    {"voluntas_id", r.value("voluntas_id", int64_t{0})},
+                    {"worker_type", r.value("worker_type", std::string())},
+                    {"status", r.value("status", std::string())},
+                    {"summary", truncate_utf8_safe(r.value("summary", std::string()), 160)}
+                };
+                if (r.contains("plan_step_id")) slim["plan_step_id"] = r.at("plan_step_id");
+                if (r.contains("output_ref")) slim["output_ref"] = r.at("output_ref");
+                compact.push_back(std::move(slim));
+            }
+        }
+        return compact;
+    };
+
+    const auto& profile = deps_.conversation.active_role_profile(deps_.budget);
+    const auto& orch_cfg = profile.orchestrator;
+    const size_t base_max_iters = std::max<size_t>(1, orch_cfg.max_iterations);
+    const size_t plan_cap = std::max<size_t>(base_max_iters, orch_cfg.max_plan_iterations);
+    const size_t effective_max_iters = plan.empty()
+        ? base_max_iters
+        : std::min<size_t>(plan_cap, std::max<size_t>(base_max_iters, plan.size() + 3));
+
+    const int64_t t_start = deps_.now_ms ? deps_.now_ms() : 0;
+    parent.status = v::IntentionStatus::Active;
+    parent.updated_at_ms = t_start;
+    (void)deps_.agenda.update(parent);
+
+    auto save_yield = [&]() {
+        // Re-read to preserve any external Pause/Cancel directive applied during this step!
+        auto latest = deps_.agenda.get(parent_id);
+        if (!latest || v::is_closed_status(latest->status)) {
+            out.done = true;
+            return;
+        }
+        cp["plan"] = plan_to_json(plan);
+        cp["worker_results"] = worker_results_json;
+        cp["evidence_ids"] = std::vector<std::string>(all_evidence_ids.begin(), all_evidence_ids.end());
+        cp["child_ids"] = child_ids;
+        cp["completed_children"] = std::vector<v::IntentionId>(completed_children.begin(), completed_children.end());
+        cp["step_index"] = cur_step;
+        cp["no_progress_streak"] = no_progress_streak;
+        cp["last_run_ms"] = deps_.now_ms ? deps_.now_ms() : t_start;
+        latest->status = v::IntentionStatus::Pending;
+        latest->updated_at_ms = cp.at("last_run_ms").get<int64_t>();
+        latest->payload = cp.dump();
+        (void)deps_.agenda.update(*latest);
+    };
+
+    try {
+        auto step_tools = (no_progress_streak >= 2 || cur_step + 1 >= effective_max_iters)
+            ? orch_cfg.closing_tools
+            : orch_cfg.tools_for_step(cur_step, effective_max_iters);
+        const bool has_pending_plan = std::any_of(plan.begin(), plan.end(), [](const PlanStep& s) {
+            return s.status == "pending";
+        });
+        if (has_pending_plan && child_ids.empty() && cur_step + 1 < effective_max_iters && no_progress_streak < 2) {
+            step_tools.erase(std::remove_if(step_tools.begin(), step_tools.end(), [&](const std::string& t) {
+                return std::find(orch_cfg.closing_tools.begin(), orch_cfg.closing_tools.end(), t) != orch_cfg.closing_tools.end();
+            }), step_tools.end());
+        }
+
+        Json user_payload = {
+            {"input", req_input},
+            {"goal", req_goal},
+            {"reason", req_reason},
+            {"worker_results", compact_worker_results()},
+            {"step", cur_step + 1},
+            {"max_steps", effective_max_iters}
+        };
+        if (!plan.empty()) user_payload["plan"] = plan_to_json(plan);
+
+        machina::ChatInput chat;
+        chat.messages.push_back({"system",
+            "Kamu adalah Orchestrator latar belakang (multi-task, tanpa gaya persona). "
+            "Untuk tugas panjang/multi-bagian, WAJIB mulai dengan manage_plan(action='create', steps=[...]) (1 bab/bagian per langkah), "
+            "lalu kerjakan tiap langkah lewat dispatch_worker(..., plan_step_id='S1') hingga semua selesai. "
+            "Gunakan worker 'web' untuk riset internet dan worker 'notes' untuk menyimpan/membaca catatan tahan lama. "
+            "Jika catatan panjang perlu ditampilkan nanti, sertakan alias referensinya (mis. [[N-000001:all]]) di summary finish_background. "
+            "Akhiri dengan finish_background jika semua langkah selesai. Panggil tepat satu fungsi."});
+        chat.messages.push_back({"user", user_payload.dump()});
+        add_orchestrator_tools(chat, step_tools, true);
+
+        machina::GenerateRequest req;
+        req.input = std::move(chat);
+        req.session_id = kOrchestratorSession;
+        req.options.reset_session = true;
+        req.options.max_tokens = static_cast<int>(orch_cfg.max_tokens);
+        req.abort_signal = cancel;
+
+        const std::string raw = deps_.generate(req);
+        if (cancel->load()) {
+            save_yield();
+            out.paused_or_cancelled = true;
+            return out;
+        }
+
+        const auto call = parse_tool_call(raw);
+        require_orch(std::find(step_tools.begin(), step_tools.end(), call.name) != step_tools.end(),
+                     "Background Orchestrator memanggil tool di luar daftar izin.");
+
+        if (call.name == "manage_plan") {
+            const auto action = call.args.value("action", std::string());
+            require_orch(action == "create" || action == "add_steps" || action == "skip_step",
+                         "action manage_plan tidak valid.");
+            bool changed = false;
+            if (action == "create" || action == "add_steps") {
+                require_orch(call.args.contains("steps") && call.args.at("steps").is_array() && !call.args.at("steps").empty(),
+                             "manage_plan memerlukan steps[].");
+                if (action == "create") plan.clear();
+                for (const auto& s : call.args.at("steps")) {
+                    if (plan.size() >= 8) break;
+                    if (!s.is_object() || !s.contains("id") || !s.contains("title") || !s.contains("worker_type")) continue;
+                    PlanStep ps;
+                    ps.id = s.at("id").get<std::string>();
+                    ps.title = s.at("title").get<std::string>();
+                    ps.worker_type = s.at("worker_type").get<std::string>();
+                    require_clean_field(ps.id);
+                    require_clean_field(ps.title);
+                    require_clean_field(ps.worker_type);
+                    if (find_plan_step(ps.id) != nullptr) continue;
+                    ps.status = "pending";
+                    plan.push_back(std::move(ps));
+                    changed = true;
+                }
+            } else if (action == "skip_step") {
+                const auto sid = call.args.value("step_id", std::string());
+                if (auto* ps = find_plan_step(sid)) {
+                    if (ps->status != "done") { ps->status = "skipped"; changed = true; }
+                }
+            }
+            no_progress_streak = (changed && (cur_step == 0 || action == "skip_step")) ? 0 : (no_progress_streak + 1);
+            ++cur_step;
+            cp["steps"].push_back({{"step", cur_step}, {"name", "manage_plan"}, {"action", action}, {"count", plan.size()}});
+            save_yield();
+            out.progressed = true;
+            return out;
+        }
+
+        if (call.name == "dispatch_worker") {
+            std::vector<Json> raw_items;
+            if (call.args.contains("tasks") && call.args.at("tasks").is_array() && !call.args.at("tasks").empty()) {
+                for (const auto& it : call.args.at("tasks")) raw_items.push_back(it);
+            } else {
+                raw_items.push_back(call.args);
+            }
+            bool any_ok = false;
+            const int64_t t_disp = deps_.now_ms ? deps_.now_ms() : t_start;
+            for (const auto& item : raw_items) {
+                require_orch(item.contains("worker_type") && item.at("worker_type").is_string() &&
+                             item.contains("brief") && item.at("brief").is_string(),
+                             "dispatch_worker memerlukan worker_type dan brief.");
+                const auto wtype = item.at("worker_type").get<std::string>();
+                const auto brief = item.at("brief").get<std::string>();
+                const auto psid = item.value("plan_step_id", std::string());
+                require_clean_field(wtype);
+                require_clean_field(brief);
+                const auto* wcfg = profile.worker(wtype);
+                require_orch(wcfg != nullptr, "worker_type tidak terdaftar.");
+
+                if (!psid.empty()) {
+                    if (auto* ps = find_plan_step(psid)) ps->status = "in_progress";
+                }
+                v::AgendaItem child;
+                child.parent_id = parent.id;
+                child.kind = v::IntentionKind::Action;
+                child.session_id = kOrchestratorSession;
+                child.topic_id = parent.topic_id;
+                child.summary = "[" + wtype + "] " + brief;
+                child.batch_correlation_id = parent.batch_correlation_id + "/w/" + std::to_string(child_ids.size() + 1);
+                child.created_at_ms = child.updated_at_ms = t_disp;
+                child.urgency = parent.urgency;
+                child.status = v::IntentionStatus::Active;
+                child.payload = Json{{"worker_type", wtype}, {"brief", brief}, {"plan_step_id", psid}, {"parent_id", parent.id}}.dump();
+                child.id = deps_.agenda.add(child);
+                require_orch(child.id > 0, "Gagal mendaftarkan child Worker background.");
+                child_ids.push_back(child.id);
+
+                WorkerTask wt;
+                wt.voluntas_id = child.id;
+                wt.parent_id = parent.id;
+                wt.worker_type = wtype;
+                wt.brief = brief;
+                wt.ref_ids = read_str_list(item, "ref_ids");
+                wt.correlation_id = child.batch_correlation_id;
+
+                WorkerResult wres;
+                try {
+                    wres = deps_.custom_worker
+                        ? deps_.custom_worker(wt, *wcfg, cancel)
+                        : run_builtin_worker(wt, *wcfg, cancel);
+                    wres.voluntas_id = child.id;
+                    wres.worker_type = wtype;
+                } catch (const std::exception& ex) {
+                    if (cancel->load()) {
+                        (void)deps_.agenda.set_status(child.id, v::IntentionStatus::Cancelled, deps_.now_ms ? deps_.now_ms() : t_disp);
+                        if (!psid.empty()) {
+                            if (auto* ps = find_plan_step(psid)) ps->status = "pending";
+                        }
+                        save_yield();
+                        out.paused_or_cancelled = true;
+                        return out;
+                    }
+                    wres.voluntas_id = child.id;
+                    wres.worker_type = wtype;
+                    wres.status = "error";
+                    wres.summary = std::string("Worker gagal: ") + ex.what();
+                }
+
+                const int64_t t_cdone = deps_.now_ms ? deps_.now_ms() : t_disp;
+                const auto verified_facts = filter_verified_public_facts(wres.facts);
+                const std::string out_ref = extract_output_ref(wres);
+                child.status = (wres.status == "error") ? v::IntentionStatus::Cancelled : v::IntentionStatus::Completed;
+                child.updated_at_ms = t_cdone;
+                child.payload = Json{
+                    {"worker_type", wtype}, {"brief", brief}, {"plan_step_id", psid},
+                    {"result", worker_result_to_json(wres, verified_facts)}
+                }.dump();
+                (void)deps_.agenda.update(child);
+                if (child.status == v::IntentionStatus::Completed) {
+                    completed_children.insert(child.id);
+                    if (wres.status == "ok") any_ok = true;
+                }
+                if (!psid.empty()) {
+                    if (auto* ps = find_plan_step(psid)) {
+                        ps->child_voluntas_id = child.id;
+                        ps->status = (wres.status == "ok" || wres.status == "empty") ? "done" : "failed";
+                        if (!out_ref.empty()) ps->output_ref = out_ref;
+                    }
+                }
+                for (const auto& vf : verified_facts) {
+                    if (!vf.ref_id.empty()) all_evidence_ids.insert(vf.ref_id);
+                }
+                for (const auto& eid : wres.evidence_ids) all_evidence_ids.insert(eid);
+                Json wr_j = worker_result_to_json(wres, verified_facts);
+                if (!psid.empty()) wr_j["plan_step_id"] = psid;
+                if (!out_ref.empty()) wr_j["output_ref"] = out_ref;
+                worker_results_json.push_back(std::move(wr_j));
+                cp["steps"].push_back({{"step", cur_step + 1}, {"name", "dispatch_worker"}, {"plan_step_id", psid}, {"child_voluntas_id", child.id}, {"status", wres.status}});
+            }
+            no_progress_streak = any_ok ? 0 : (no_progress_streak + 1);
+            ++cur_step;
+            save_yield();
+            out.progressed = true;
+            return out;
+        }
+
+        if (call.name == "finish_background") {
+            OrchestratorReport rep;
+            rep.status = call.args.value("status", std::string("ok"));
+            rep.conclusion = call.args.value("summary", std::string("Tugas latar belakang selesai."));
+            rep.grounding_status = (rep.status == "ok") ? "grounded" : "empty";
+            rep.plan = plan;
+            for (const auto& ps : plan) {
+                if (ps.status == "pending" || ps.status == "in_progress") {
+                    rep.open_gaps.push_back("Langkah plan belum selesai: " + ps.id + " (" + ps.title + ")");
+                }
+            }
+            rep.evidence_ids.assign(all_evidence_ids.begin(), all_evidence_ids.end());
+            rep.parent_voluntas_id = parent.id;
+            rep.child_voluntas_ids = child_ids;
+
+            const int64_t t_done = deps_.now_ms ? deps_.now_ms() : t_start;
+            cp["plan"] = plan_to_json(plan);
+            cp["worker_results"] = worker_results_json;
+            cp["evidence_ids"] = rep.evidence_ids;
+            cp["child_ids"] = child_ids;
+            cp["step_index"] = cur_step + 1;
+            cp["last_run_ms"] = t_done;
+            cp["report"] = rep.to_json();
+            cp["steps"].push_back({{"step", cur_step + 1}, {"name", "finish_background"}, {"status", rep.status}});
+
+            auto latest = deps_.agenda.get(parent_id);
+            if (latest && !v::is_closed_status(latest->status)) {
+                latest->status = (rep.status == "blocked") ? v::IntentionStatus::Blocked : v::IntentionStatus::Completed;
+                latest->updated_at_ms = t_done;
+                latest->payload = cp.dump();
+                (void)deps_.agenda.update(*latest);
+            }
+            out.done = true;
+            out.progressed = true;
+            out.report = std::move(rep);
+            return out;
+        }
+    } catch (const std::exception& ex) {
+        if (cancel->load()) {
+            save_yield();
+            out.paused_or_cancelled = true;
+            return out;
+        }
+        ++no_progress_streak;
+        ++cur_step;
+        cp["last_error"] = ex.what();
+        if (no_progress_streak >= 2 || cur_step >= effective_max_iters) {
+            auto latest = deps_.agenda.get(parent_id);
+            if (latest && !v::is_closed_status(latest->status)) {
+                latest->status = v::IntentionStatus::Blocked;
+                latest->updated_at_ms = deps_.now_ms ? deps_.now_ms() : t_start;
+                latest->payload = cp.dump();
+                (void)deps_.agenda.update(*latest);
+            }
+            out.done = true;
+            return out;
+        }
+        save_yield();
+    }
+    return out;
+}
+
 } // namespace simulacrum::agent

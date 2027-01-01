@@ -711,6 +711,7 @@ void ThinkingLoop::run() {
                 changed_.wait(lock,[&]{ return stopping_ || !speakers_; });
                 continue;
             }
+            if (step_background_multitask(lock)) continue;
             const auto selection = agenda_.select_next(now_ms(),session);
             if (!selection.has_selection) {
                 if (consolidate_memory(lock)) continue;
@@ -932,6 +933,250 @@ ThinkingSnapshot ThinkingLoop::snapshot() const {
     assist_filter.include_persistent = false;
     assist_filter.open_only = false;
     out.assist_tasks = agenda_.list(assist_filter).size();
+    if (active_multitask_) {
+        out.state = "active";
+        out.active_mode = "multitask";
+    }
     return out;
+}
+
+void ThinkingLoop::set_background_worker(Orchestrator::WorkerExecutor custom_worker) {
+    std::lock_guard lock(mutex_);
+    bg_worker_ = std::move(custom_worker);
+}
+
+ThinkingLoop::Id ThinkingLoop::schedule_background_task(const std::string& input,
+                                                        const std::string& goal,
+                                                        int urgency) {
+    OrchestrationRequest req;
+    req.session_id = conversation_.session_;
+    req.input = input;
+    req.goal = goal.empty() ? input : goal;
+    req.reason = "background_multitask";
+    req.background = true;
+
+    Orchestrator::Dependencies deps{
+        conversation_,
+        agenda_,
+        budget_,
+        generate_,
+        [this] { return now_ms(); },
+        [this] { return active_ms(); },
+        {},
+        {},
+        consilium::detail::AssistancePolicy::timeout_ms,
+        conversation_.parallel_workers_supported()
+    };
+    Id id = 0;
+    {
+        std::lock_guard lock(mutex_);
+        Orchestrator orch(std::move(deps));
+        id = orch.start_background_task(req, urgency);
+        bg_rr_order_[id] = 0;
+        ui_revision_.fetch_add(1, std::memory_order_release);
+    }
+    changed_.notify_all();
+    return id;
+}
+
+bool ThinkingLoop::pause_task(Id id) {
+    std::lock_guard lock(mutex_);
+    if (id == 0) {
+        for (const auto& t : list_background_tasks(false)) {
+            if (!t.paused) { id = t.id; break; }
+        }
+    }
+    if (id <= 0) return false;
+    const auto res = agenda_.apply_directive({v::WorkDirective::Pause, id, Orchestrator::kOrchestratorSession, {}, now_ms()});
+    if (res.accepted) {
+        if (active_ == id && abort_) abort_->store(true);
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        changed_.notify_all();
+    }
+    return res.accepted;
+}
+
+bool ThinkingLoop::resume_task(Id id) {
+    std::lock_guard lock(mutex_);
+    if (id == 0) {
+        for (const auto& t : list_background_tasks(false)) {
+            if (t.paused) { id = t.id; break; }
+        }
+    }
+    if (id <= 0) return false;
+    const auto res = agenda_.apply_directive({v::WorkDirective::Resume, id, Orchestrator::kOrchestratorSession, {}, now_ms()});
+    if (res.accepted) {
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        changed_.notify_all();
+    }
+    return res.accepted;
+}
+
+bool ThinkingLoop::cancel_task(Id id) {
+    std::lock_guard lock(mutex_);
+    if (id == 0) {
+        for (const auto& t : list_background_tasks(false)) {
+            id = t.id;
+            break;
+        }
+    }
+    if (id <= 0) return false;
+    const auto res = agenda_.apply_directive({v::WorkDirective::Cancel, id, Orchestrator::kOrchestratorSession, {}, now_ms()});
+    if (res.accepted) {
+        if (active_ == id && abort_) abort_->store(true);
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        changed_.notify_all();
+    }
+    return res.accepted;
+}
+
+bool ThinkingLoop::reprioritize_task(Id id, int urgency) {
+    std::lock_guard lock(mutex_);
+    auto item = agenda_.get(id);
+    if (!item || item->session_id != Orchestrator::kOrchestratorSession || v::is_closed_status(item->status)) {
+        return false;
+    }
+    item->urgency = std::clamp(urgency, 1, 10);
+    item->updated_at_ms = now_ms();
+    const bool ok = agenda_.update(*item);
+    if (ok) {
+        ui_revision_.fetch_add(1, std::memory_order_release);
+        changed_.notify_all();
+    }
+    return ok;
+}
+
+std::vector<BackgroundTaskInfo> ThinkingLoop::list_background_tasks(bool include_closed) const {
+    v::AgendaFilter f;
+    f.session_id = Orchestrator::kOrchestratorSession;
+    f.open_only = !include_closed;
+    f.include_persistent = false;
+    std::vector<BackgroundTaskInfo> out;
+    for (const auto& item : agenda_.list(f)) {
+        if (item.parent_id != 0 || item.kind != v::IntentionKind::Goal) continue;
+        const auto cp = Json::parse(item.payload, nullptr, false);
+        if (!cp.is_object() || !cp.value("background_task", false)) continue;
+        BackgroundTaskInfo info;
+        info.id = item.id;
+        info.goal = item.summary;
+        info.paused = item.paused;
+        info.urgency = item.urgency;
+        info.status = item.paused ? "paused" : v::intention_status_name(item.status);
+        info.step_index = cp.value("step_index", size_t{0});
+        if (cp.contains("plan") && cp.at("plan").is_array()) {
+            info.total_steps = cp.at("plan").size();
+            for (const auto& s : cp.at("plan")) {
+                const auto st = s.value("status", std::string());
+                if (st == "done" || st == "skipped") ++info.done_steps;
+            }
+        }
+        if (cp.contains("report") && cp.at("report").is_object()) {
+            info.conclusion = cp.at("report").value("conclusion", std::string());
+            if (cp.at("report").contains("open_gaps") && cp.at("report").at("open_gaps").is_array()) {
+                for (const auto& g : cp.at("report").at("open_gaps")) {
+                    if (g.is_string()) info.open_gaps.push_back(g.get<std::string>());
+                }
+            }
+        }
+        out.push_back(std::move(info));
+    }
+    std::sort(out.begin(), out.end(), [](const BackgroundTaskInfo& a, const BackgroundTaskInfo& b) {
+        return a.id < b.id;
+    });
+    return out;
+}
+
+std::string ThinkingLoop::format_tasks_status() const {
+    const auto tasks = list_background_tasks(true);
+    if (tasks.empty()) return "Belum ada tugas latar belakang yang terdaftar.";
+    std::ostringstream oss;
+    oss << "Daftar tugas latar belakang (" << tasks.size() << "):\n";
+    for (const auto& t : tasks) {
+        oss << "- #" << t.id << " [" << t.status << ", prioritas=" << t.urgency;
+        if (t.total_steps > 0) oss << ", progres=" << t.done_steps << "/" << t.total_steps;
+        else oss << ", langkah=" << t.step_index;
+        oss << "] " << truncate_utf8_safe(t.goal, 90);
+        if (!t.conclusion.empty()) {
+            oss << "\n  Hasil: " << conversation_.notes().expand_aliases(t.conclusion);
+        }
+        if (!t.open_gaps.empty()) {
+            oss << "\n  Belum selesai: ";
+            for (size_t i = 0; i < t.open_gaps.size(); ++i) {
+                if (i > 0) oss << "; ";
+                oss << t.open_gaps[i];
+            }
+        }
+        oss << "\n";
+    }
+    auto text = oss.str();
+    if (!text.empty() && text.back() == '\n') text.pop_back();
+    return text;
+}
+
+bool ThinkingLoop::step_background_multitask(std::unique_lock<std::mutex>& lock) {
+    v::AgendaFilter f;
+    f.session_id = Orchestrator::kOrchestratorSession;
+    f.open_only = true;
+    f.include_persistent = false;
+    const auto items = agenda_.list(f);
+
+    struct Candidate {
+        Id id = 0;
+        float urgency = 0.0f;
+        uint64_t rr_order = 0;
+    };
+    std::optional<Candidate> best;
+    for (const auto& item : items) {
+        if (item.parent_id != 0 || item.kind != v::IntentionKind::Goal) continue;
+        if (item.paused || v::is_closed_status(item.status)) continue;
+        if (item.status != v::IntentionStatus::Pending && item.status != v::IntentionStatus::Active) continue;
+        const auto cp = Json::parse(item.payload, nullptr, false);
+        if (!cp.is_object() || !cp.value("background_task", false)) continue;
+        const uint64_t rr = bg_rr_order_.count(item.id) ? bg_rr_order_.at(item.id) : 0;
+        Candidate c{item.id, item.urgency, rr};
+        // Highest urgency first; equal urgency breaks ties by oldest rr_order (strict round-robin!), then id.
+        if (!best ||
+            c.urgency > best->urgency ||
+            (c.urgency == best->urgency && c.rr_order < best->rr_order) ||
+            (c.urgency == best->urgency && c.rr_order == best->rr_order && c.id < best->id)) {
+            best = c;
+        }
+    }
+    if (!best) return false;
+
+    const Id chosen_id = best->id;
+    bg_rr_order_[chosen_id] = ++bg_rr_tick_;
+    active_ = chosen_id;
+    active_multitask_ = true;
+    abort_ = std::make_shared<std::atomic<bool>>(false);
+    auto signal = abort_;
+    auto custom_worker = bg_worker_;
+    ui_revision_.fetch_add(1, std::memory_order_release);
+
+    lock.unlock();
+    try {
+        Orchestrator::Dependencies deps{
+            conversation_,
+            agenda_,
+            budget_,
+            generate_,
+            [this] { return now_ms(); },
+            [this] { return active_ms(); },
+            {},
+            std::move(custom_worker),
+            consilium::detail::AssistancePolicy::timeout_ms,
+            conversation_.parallel_workers_supported()
+        };
+        Orchestrator orch(std::move(deps));
+        (void)orch.step_background_task(chosen_id, signal);
+    } catch (const std::exception&) {
+    }
+    lock.lock();
+    abort_.reset();
+    active_ = 0;
+    active_multitask_ = false;
+    changed_.notify_all();
+    ui_revision_.fetch_add(1, std::memory_order_release);
+    return true;
 }
 }

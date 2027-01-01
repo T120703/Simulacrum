@@ -12,7 +12,8 @@
         "dedupe_active_chat": true,
         "episode_render_mode": "compact",
         "allowed_tools": [
-          "request_orchestrator"
+          "request_orchestrator",
+          "manage_tasks"
         ],
         "disallowed_grounding_modes": [
           "memory_miss",
@@ -145,7 +146,8 @@
         "dedupe_active_chat": true,
         "episode_render_mode": "compact",
         "allowed_tools": [
-          "request_orchestrator"
+          "request_orchestrator",
+          "manage_tasks"
         ],
         "disallowed_grounding_modes": [
           "memory_miss",
