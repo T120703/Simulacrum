@@ -1,0 +1,36 @@
+{
+  "modality": "llm",
+  "backend": "llama_cpp",
+  "path": "models/model.gguf",
+  "threads": 4,
+  "context_length": 4096,
+  "session_id": "agent-main",
+  "params": {
+    "system_prompt": "Kamu adalah LAM, asisten AI lokal yang membantu, jelas, dan jujur. Utamakan catatan memori yang diberikan saat menjawab.",
+    "chat_template": "model",
+    "thinking_mode": "disabled",
+    "reasoning_format": "none",
+    "sampler": {
+      "mode": "standard",
+      "temperature": 0.35,
+      "top_p": 0.9,
+      "top_k": 30,
+      "min_p": 0.05,
+      "penalty_repeat": 1.1,
+      "penalty_freq": 0.0,
+      "penalty_present": 0.0,
+      "penalty_last_n": 64,
+      "seed": 42
+    },
+    "max_token_repeat_streak": 16
+  },
+  "backends": {
+    "llama_cpp": {
+      "n_gpu_layers": 0,
+      "load_mode": "mmap",
+      "n_batch": 256,
+      "n_ubatch": 256,
+      "flash_attn": "auto"
+    }
+  }
+}
