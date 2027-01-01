@@ -351,13 +351,43 @@ bool NoteStore::remove(const std::string& note_id) {
     return changed > 0;
 }
 
+std::vector<std::string> NoteStore::split_lines(const std::string& content) {
+    std::vector<std::string> lines;
+    if (content.empty()) return lines;
+    size_t pos = 0;
+    while (pos <= content.size()) {
+        const auto nl = content.find('\n', pos);
+        std::string line = (nl == std::string::npos)
+            ? content.substr(pos)
+            : content.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(std::move(line));
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return lines;
+}
+
+std::string NoteStore::make_alias(const std::string& note_id,
+                                  size_t start_line,
+                                  size_t end_line,
+                                  size_t total_lines) {
+    if (note_id.empty()) return {};
+    if (total_lines == 0 || start_line == 0) return "[[" + note_id + ":all]]";
+    if (end_line < start_line) end_line = start_line;
+    if (start_line == end_line) {
+        return "[[" + note_id + ":L" + std::to_string(start_line) + "]]";
+    }
+    return "[[" + note_id + ":L" + std::to_string(start_line) + "-L" + std::to_string(end_line) + "]]";
+}
+
 std::vector<NoteSummary> NoteStore::list(size_t limit, const std::string& tag_filter) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<NoteSummary> out;
     const size_t cap = std::clamp<size_t>(limit, 1, 50);
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db_,
-            "SELECT note_id, title, tags, length(content), updated_at_ms "
+            "SELECT note_id, title, tags, content, updated_at_ms "
             "FROM notes ORDER BY updated_at_ms DESC",
             -1, &st, nullptr) != SQLITE_OK) {
         return out;
@@ -365,11 +395,15 @@ std::vector<NoteSummary> NoteStore::list(size_t limit, const std::string& tag_fi
     while (sqlite3_step(st) == SQLITE_ROW && out.size() < cap) {
         auto tags = json_to_vec(col_text(st, 2));
         if (!has_tag_ci(tags, tag_filter)) continue;
+        const std::string content = col_text(st, 3);
+        const size_t lines = split_lines(content).size();
         NoteSummary s;
         s.note_id = col_text(st, 0);
         s.title = col_text(st, 1);
         s.tags = std::move(tags);
-        s.total_chars = static_cast<size_t>(std::max<int64_t>(0, sqlite3_column_int64(st, 3)));
+        s.total_chars = content.size();
+        s.total_lines = lines;
+        s.alias = make_alias(s.note_id, lines > 0 ? 1 : 0, lines, lines);
         s.updated_at_ms = sqlite3_column_int64(st, 4);
         out.push_back(std::move(s));
     }
@@ -428,12 +462,15 @@ std::vector<NoteSearchHit> NoteStore::search(const std::string& query,
             score = 1.0; // tag-only search
         }
 
+        const size_t total_lines = split_lines(content).size();
         NoteSearchHit h;
         h.note_id = id;
         h.title = title;
         h.tags = std::move(tags);
         h.score = score;
         h.total_chars = content.size();
+        h.total_lines = total_lines;
+        h.alias = make_alias(id, total_lines > 0 ? 1 : 0, total_lines, total_lines);
         h.truncated = content.size() > snip_cap;
         h.snippet = h.truncated
             ? MemoryRetriever::extract_focused_excerpt(content, query, snip_cap)
@@ -454,7 +491,9 @@ std::vector<NoteSearchHit> NoteStore::search(const std::string& query,
 std::optional<NoteReadResult> NoteStore::read_detail(const std::string& note_id,
                                                      const std::string& focus,
                                                      size_t offset,
-                                                     size_t max_chars) const {
+                                                     size_t max_chars,
+                                                     size_t start_line,
+                                                     size_t end_line) const {
     auto rec = get(note_id);
     if (!rec) return std::nullopt;
     NoteReadResult out;
@@ -466,23 +505,222 @@ std::optional<NoteReadResult> NoteStore::read_detail(const std::string& note_id,
     out.updated_at_ms = rec->updated_at_ms;
     const size_t cap = std::max<size_t>(160, max_chars);
 
-    if (!trim_ws(focus).empty() && rec->content.size() > cap) {
-        out.content = MemoryRetriever::extract_focused_excerpt(rec->content, focus, cap);
-        out.offset = 0;
-        out.next_offset = 0;
-        out.has_more = true;
+    const auto lines = split_lines(rec->content);
+    out.total_lines = lines.size();
+    if (lines.empty()) {
+        out.start_line = 0;
+        out.end_line = 0;
+        out.alias = make_alias(rec->note_id, 0, 0, 0);
         return out;
     }
 
-    size_t start = std::min(offset, rec->content.size());
-    start = utf8_advance(rec->content, start);
-    size_t end = std::min(rec->content.size(), start + cap);
-    end = utf8_retreat(rec->content, end);
-    if (end < start) end = start;
-    out.offset = start;
-    out.next_offset = end;
-    out.has_more = end < rec->content.size();
-    out.content = rec->content.substr(start, end - start);
+    auto emit_line_range = [&](size_t s_line, size_t e_line) {
+        s_line = std::clamp<size_t>(s_line, 1, lines.size());
+        e_line = (e_line == 0) ? lines.size() : std::clamp<size_t>(e_line, s_line, lines.size());
+        std::string raw;
+        std::string numbered;
+        size_t actual_end = s_line;
+        bool clipped = false;
+        for (size_t ln = s_line; ln <= e_line; ++ln) {
+            const std::string& text = lines[ln - 1];
+            const std::string num_line = "L" + std::to_string(ln) + ": " + text;
+            const size_t next_raw = raw.size() + (raw.empty() ? 0 : 1) + text.size();
+            const size_t next_num = numbered.size() + (numbered.empty() ? 0 : 1) + num_line.size();
+            if (ln > s_line && (next_raw > cap || next_num > cap + 64)) {
+                clipped = true;
+                break;
+            }
+            if (!raw.empty()) raw.push_back('\n');
+            if (!numbered.empty()) numbered.push_back('\n');
+            raw += text;
+            numbered += num_line;
+            actual_end = ln;
+        }
+        if (raw.size() > cap) {
+            raw = truncate_utf8_safe(raw, cap);
+            numbered = "L" + std::to_string(s_line) + ": " + raw;
+            clipped = true;
+        }
+        out.start_line = s_line;
+        out.end_line = actual_end;
+        out.content = std::move(raw);
+        out.numbered_content = std::move(numbered);
+        out.alias = make_alias(rec->note_id, out.start_line, out.end_line, lines.size());
+        out.has_more = clipped || (actual_end < lines.size());
+    };
+
+    if (start_line > 0) {
+        emit_line_range(start_line, end_line);
+        return out;
+    }
+
+    if (!trim_ws(focus).empty() && rec->content.size() > cap) {
+        // Find the best line matching focus tokens, then emit a numbered line window around it.
+        const auto terms = tokenize_query(focus);
+        const std::string low_focus = to_lower_copy(trim_ws(focus));
+        size_t best_line = 1;
+        double best_score = -1.0;
+        for (size_t idx = 0; idx < lines.size(); ++idx) {
+            const std::string low = to_lower_copy(lines[idx]);
+            double sc = 0.0;
+            if (!low_focus.empty() && low.find(low_focus) != std::string::npos) sc += 5.0;
+            for (const auto& t : terms) {
+                if (low.find(t) != std::string::npos) sc += 1.0;
+            }
+            if (sc > best_score) {
+                best_score = sc;
+                best_line = idx + 1;
+            }
+        }
+        if (best_score <= 0.0) {
+            out.start_line = 1;
+            out.end_line = 1;
+            out.content = MemoryRetriever::extract_focused_excerpt(rec->content, focus, cap);
+            out.numbered_content = "L1: " + out.content;
+            out.alias = make_alias(rec->note_id, 1, lines.size(), lines.size());
+            out.has_more = true;
+            return out;
+        }
+        if (lines[best_line - 1].size() > cap) {
+            out.start_line = best_line;
+            out.end_line = best_line;
+            out.content = MemoryRetriever::extract_focused_excerpt(lines[best_line - 1], focus, cap);
+            out.numbered_content = "L" + std::to_string(best_line) + ": " + out.content;
+            out.alias = make_alias(rec->note_id, best_line, best_line, lines.size());
+            out.has_more = true;
+            return out;
+        }
+        size_t s_line = best_line;
+        if (best_line > 1 && lines[best_line - 2].size() + lines[best_line - 1].size() + 16 <= cap) {
+            s_line = best_line - 1;
+        }
+        emit_line_range(s_line, lines.size());
+        return out;
+    }
+
+    if (offset > 0) {
+        size_t start = std::min(offset, rec->content.size());
+        start = utf8_advance(rec->content, start);
+        size_t end = std::min(rec->content.size(), start + cap);
+        end = utf8_retreat(rec->content, end);
+        if (end < start) end = start;
+        out.offset = start;
+        out.next_offset = end;
+        out.has_more = end < rec->content.size();
+        out.content = rec->content.substr(start, end - start);
+        // Compute 1-based line range corresponding to [start, end)
+        size_t s_line = 1 + static_cast<size_t>(std::count(rec->content.begin(), rec->content.begin() + static_cast<std::ptrdiff_t>(start), '\n'));
+        size_t e_line = s_line + static_cast<size_t>(std::count(out.content.begin(), out.content.end(), '\n'));
+        out.start_line = s_line;
+        out.end_line = std::min(lines.size(), e_line);
+        std::string numbered;
+        const auto slice_lines = split_lines(out.content);
+        for (size_t k = 0; k < slice_lines.size(); ++k) {
+            if (!numbered.empty()) numbered.push_back('\n');
+            numbered += "L" + std::to_string(s_line + k) + ": " + slice_lines[k];
+        }
+        out.numbered_content = std::move(numbered);
+        out.alias = make_alias(rec->note_id, out.start_line, out.end_line, lines.size());
+        return out;
+    }
+
+    // Default: read from line 1 up to max_chars with clean L1..Lx markers
+    emit_line_range(1, lines.size());
+    out.offset = 0;
+    out.next_offset = out.content.size();
+    return out;
+}
+
+std::string NoteStore::expand_aliases(const std::string& text) const {
+    if (text.find("[[") == std::string::npos) return text;
+    constexpr size_t kMaxExpansions = 32;
+    constexpr size_t kMaxExpandedBytes = 64 * 1024;
+
+    std::string out;
+    out.reserve(text.size());
+    size_t pos = 0;
+    size_t expansions = 0;
+
+    while (pos < text.size()) {
+        const auto open = text.find("[[", pos);
+        if (open == std::string::npos || expansions >= kMaxExpansions || out.size() >= kMaxExpandedBytes) {
+            out.append(text, pos, text.size() - pos);
+            break;
+        }
+        out.append(text, pos, open - pos);
+        const auto close = text.find("]]", open + 2);
+        if (close == std::string::npos) {
+            out.append(text, open, text.size() - open);
+            break;
+        }
+
+        const std::string raw_token = text.substr(open, close + 2 - open);
+        std::string inner = trim_ws(text.substr(open + 2, close - (open + 2)));
+        // Strip optional "note:" prefix
+        if (inner.size() > 5 && to_lower_copy(inner.substr(0, 5)) == "note:") {
+            inner = trim_ws(inner.substr(5));
+        }
+
+        std::string note_id = inner;
+        std::string spec;
+        const auto sep = inner.find_first_of(":#");
+        if (sep != std::string::npos) {
+            note_id = trim_ws(inner.substr(0, sep));
+            spec = trim_ws(inner.substr(sep + 1));
+        }
+
+        bool replaced = false;
+        if (note_id.size() >= 3 && (note_id[0] == 'N' || note_id[0] == 'n') && note_id[1] == '-') {
+            note_id[0] = 'N';
+            if (auto rec = get(note_id)) {
+                const auto lines = split_lines(rec->content);
+                std::string expanded;
+                const std::string low_spec = to_lower_copy(spec);
+                if (low_spec.empty() || low_spec == "all") {
+                    expanded = rec->content;
+                    replaced = true;
+                } else {
+                    // Parse L<n>, L<start>-L<end>, L<start>-<end>, or <start>-<end>
+                    auto parse_line_num = [](std::string s) -> size_t {
+                        s = trim_ws(s);
+                        if (!s.empty() && (s[0] == 'l' || s[0] == 'L')) s.erase(s.begin());
+                        if (s.empty()) return 0;
+                        for (unsigned char c : s) {
+                            if (!std::isdigit(c)) return 0;
+                        }
+                        try { return static_cast<size_t>(std::stoull(s)); } catch (...) { return 0; }
+                    };
+                    size_t s_line = 0;
+                    size_t e_line = 0;
+                    const auto dash = low_spec.find('-');
+                    if (dash == std::string::npos) {
+                        s_line = parse_line_num(low_spec);
+                        e_line = s_line;
+                    } else {
+                        s_line = parse_line_num(low_spec.substr(0, dash));
+                        e_line = parse_line_num(low_spec.substr(dash + 1));
+                    }
+                    if (s_line >= 1 && e_line >= s_line && !lines.empty()) {
+                        s_line = std::min(s_line, lines.size());
+                        e_line = std::min(e_line, lines.size());
+                        for (size_t ln = s_line; ln <= e_line; ++ln) {
+                            if (!expanded.empty()) expanded.push_back('\n');
+                            expanded += lines[ln - 1];
+                        }
+                        replaced = true;
+                    }
+                }
+                if (replaced) {
+                    const size_t avail = kMaxExpandedBytes > out.size() ? (kMaxExpandedBytes - out.size()) : 0;
+                    if (expanded.size() > avail) expanded = truncate_utf8_safe(expanded, avail);
+                    out += expanded;
+                    ++expansions;
+                }
+            }
+        }
+        if (!replaced) out += raw_token;
+        pos = close + 2;
+    }
     return out;
 }
 

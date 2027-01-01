@@ -24,6 +24,8 @@ struct NoteSummary {
     std::string title;
     std::vector<std::string> tags;
     size_t total_chars = 0;
+    size_t total_lines = 0;
+    std::string alias;
     int64_t updated_at_ms = 0;
 };
 
@@ -35,6 +37,8 @@ struct NoteSearchHit {
     std::string snippet;
     bool truncated = false;
     size_t total_chars = 0;
+    size_t total_lines = 0;
+    std::string alias;
     int64_t updated_at_ms = 0;
 };
 
@@ -44,6 +48,11 @@ struct NoteReadResult {
     std::vector<std::string> tags;
     std::vector<std::string> source_refs;
     std::string content;
+    std::string numbered_content;
+    std::string alias;
+    size_t start_line = 1;
+    size_t end_line = 0;
+    size_t total_lines = 0;
     size_t offset = 0;
     size_t next_offset = 0;
     size_t total_chars = 0;
@@ -84,7 +93,16 @@ public:
     std::optional<NoteReadResult> read_detail(const std::string& note_id,
                                               const std::string& focus = {},
                                               size_t offset = 0,
-                                              size_t max_chars = 2400) const;
+                                              size_t max_chars = 2400,
+                                              size_t start_line = 0,
+                                              size_t end_line = 0) const;
+
+    // Expand compact note reference aliases (e.g. [[N-000001:L1-L5]], [[N-000001:L3]], [[N-000001:all]])
+    // into verbatim note text so narrow-context Speakers can emit arbitrarily long notes safely.
+    std::string expand_aliases(const std::string& text) const;
+    static std::vector<std::string> split_lines(const std::string& content);
+    static std::string make_alias(const std::string& note_id, size_t start_line, size_t end_line, size_t total_lines);
+
     size_t count() const;
 
 private:

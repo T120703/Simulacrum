@@ -257,6 +257,8 @@ void add_worker_tools(machina::ChatInput& chat, const std::vector<std::string>& 
             {"type", "object"},
             {"properties", {
                 {"note_id", {{"type", "string"}}},
+                {"start_line", {{"type", "integer"}, {"minimum", 1}, {"description", "Opsional: baris awal (1-based) yang ingin dibaca"}}},
+                {"end_line", {{"type", "integer"}, {"minimum", 1}, {"description", "Opsional: baris akhir (1-based, inklusif) yang ingin dibaca"}}},
                 {"focus", {{"type", "string"}, {"description", "Opsional: kata kunci fokus untuk catatan sangat panjang"}}},
                 {"offset", {{"type", "integer"}, {"minimum", 0}, {"description", "Opsional: offset karakter untuk membaca bagian lanjutan"}}}
             }},
@@ -265,7 +267,7 @@ void add_worker_tools(machina::ChatInput& chat, const std::vector<std::string>& 
         };
         chat.tools.push_back({
             "note_read",
-            "Baca isi detail catatan tahan lama secara utuh atau per bagian berdasarkan note_id",
+            "Baca isi detail catatan bernomor baris (L1..Lx) beserta alias referensi berdasarkan note_id",
             schema.dump()
         });
     }
@@ -521,8 +523,9 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
                           "Sertakan URL sumber pada evidence_ids saat memanggil finish_worker.";
         } else if (task.worker_type == "notes") {
             worker_sys += " Kamu mengelola Catatan Tahan Lama (terpisah dari memori proaktif) lewat note_list, note_search, "
-                          "note_read, note_create, note_update, dan note_delete. Gunakan note_read(note_id) untuk membaca isi detail "
-                          "secara utuh jika snippet note_search terpotong (truncated=true). Sertakan note_id pada evidence_ids saat finish_worker.";
+                          "note_read, note_create, note_update, dan note_delete. Setiap baris catatan diberi nomor L1..Lx dan punya alias referensi "
+                          "(mis. [[N-000001:L1-L8]] atau [[N-000001:all]]). Untuk teks panjang yang perlu ditampilkan utuh, cukup kembalikan alias "
+                          "referensi tersebut di summary tanpa menyalin ulang seluruh teks. Sertakan note_id pada evidence_ids saat finish_worker.";
         }
         chat.messages.push_back({"system", std::move(worker_sys)});
         Json user_payload = {
@@ -722,10 +725,12 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
                     {"title", s.title},
                     {"tags", s.tags},
                     {"total_chars", s.total_chars},
+                    {"total_lines", s.total_lines},
+                    {"alias", s.alias},
                     {"updated_at_ms", s.updated_at_ms}
                 });
                 gathered_ids.insert(s.note_id);
-                gathered_facts.push_back({s.note_id + " — " + s.title, "notes", s.note_id, "user_note", "public"});
+                gathered_facts.push_back({s.note_id + " (" + s.alias + ") — " + s.title, "notes", s.note_id, "user_note", "public"});
             }
             collected_notes.push_back({{"tool", "note_list"}, {"count", items.size()}, {"notes", std::move(items)}});
             continue;
@@ -747,10 +752,12 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
                     {"snippet", h.snippet},
                     {"truncated", h.truncated},
                     {"total_chars", h.total_chars},
+                    {"total_lines", h.total_lines},
+                    {"alias", h.alias},
                     {"updated_at_ms", h.updated_at_ms}
                 });
                 gathered_ids.insert(h.note_id);
-                gathered_facts.push_back({h.title + ": " + h.snippet, "notes", h.note_id, "user_note", "public"});
+                gathered_facts.push_back({h.title + " (" + h.alias + "): " + h.snippet, "notes", h.note_id, "user_note", "public"});
             }
             collected_notes.push_back({{"tool", "note_search"}, {"query", query}, {"hits", std::move(hits)}});
             continue;
@@ -762,15 +769,29 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
             const auto note_id = call.args.at("note_id").get<std::string>();
             const auto focus = call.args.value("focus", std::string());
             size_t offset = 0;
+            size_t start_line = 0;
+            size_t end_line = 0;
             if (call.args.contains("offset") && call.args.at("offset").is_number_integer()) {
                 offset = static_cast<size_t>(std::max<int64_t>(0, call.args.at("offset").get<int64_t>()));
             }
+            if (call.args.contains("start_line") && call.args.at("start_line").is_number_integer()) {
+                start_line = static_cast<size_t>(std::max<int64_t>(0, call.args.at("start_line").get<int64_t>()));
+            }
+            if (call.args.contains("end_line") && call.args.at("end_line").is_number_integer()) {
+                end_line = static_cast<size_t>(std::max<int64_t>(0, call.args.at("end_line").get<int64_t>()));
+            }
             require_clean_field(note_id);
             if (!focus.empty()) require_clean_field(focus);
-            const auto res = deps_.conversation.notes().read_detail(note_id, focus, offset, cfg.max_excerpt_chars);
+            const auto res = deps_.conversation.notes().read_detail(
+                note_id, focus, offset, cfg.max_excerpt_chars, start_line, end_line);
             if (res) {
                 gathered_ids.insert(res->note_id);
-                gathered_facts.push_back({res->title + " — " + res->content, "notes", res->note_id, "user_note", "public"});
+                // Keep Orchestrator/Speaker context compact: pass alias + concise preview instead of huge raw body
+                const std::string fact_preview = (res->content.size() > 360)
+                    ? (res->title + " " + res->alias + " (" + std::to_string(res->total_lines) + " baris, " +
+                       std::to_string(res->total_chars) + " karakter) — " + truncate_utf8_safe(res->content, 240))
+                    : (res->title + " " + res->alias + " — " + res->content);
+                gathered_facts.push_back({fact_preview, "notes", res->note_id, "user_note", "public"});
                 collected_notes.push_back({
                     {"tool", "note_read"},
                     {"found", true},
@@ -778,7 +799,12 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
                     {"title", res->title},
                     {"tags", res->tags},
                     {"source_refs", res->source_refs},
+                    {"alias", res->alias},
+                    {"start_line", res->start_line},
+                    {"end_line", res->end_line},
+                    {"total_lines", res->total_lines},
                     {"content", res->content},
+                    {"numbered_content", res->numbered_content},
                     {"offset", res->offset},
                     {"next_offset", res->next_offset},
                     {"total_chars", res->total_chars},
@@ -983,7 +1009,7 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                 "tetap gunakan grounding_status='grounded', isi conclusion hanya dengan bagian terverifikasi, dan cantumkan bagian yang belum ditemukan pada open_gaps. "
                 "(2) Jika ada angka, penjumlahan, batas, atau revisi terbaru, rincikan setiap komponen perhitungan secara eksplisit (mis. A + B + C = total vs batas) agar tidak tertukar. "
                 "(3) Jika pengguna meminta mencari/mengumpulkan informasi dari internet, Wikipedia, atau membuka URL, delegasikan ke worker bertipe 'web' (boleh beberapa subtugas independen lewat tasks[]). "
-                "(4) Catatan tahan lama terpisah dari memori proaktif dan bersifat reaktif: delegasikan ke worker bertipe 'notes' (note_list, note_search, note_read, note_create, note_update, note_delete) saat pengguna meminta melihat/membaca/membuat/memperbarui catatan atau saat memori tidak memiliki jawaban. Jika tugas menggabungkan riset web dan catatan, gunakan worker 'web' lalu 'notes' (atau paralel via tasks[]). "
+                "(4) Catatan tahan lama terpisah dari memori proaktif dan bersifat reaktif: delegasikan ke worker bertipe 'notes' (note_list, note_search, note_read, note_create, note_update, note_delete) saat pengguna meminta melihat/membaca/membuat/memperbarui catatan atau saat memori tidak memiliki jawaban. Jika catatan panjang perlu ditampilkan utuh ke pengguna, cukup sertakan alias referensinya (mis. [[N-000001:L1-L10]] atau [[N-000001:all]]) di conclusion agar diekspansi otomatis oleh Speaker tanpa menghabiskan konteks. Jika tugas menggabungkan riset web dan catatan, gunakan worker 'web' lalu 'notes' (atau paralel via tasks[]). "
                 "Panggil tepat satu fungsi."});
             chat.messages.push_back({"user", user_payload.dump()});
             add_orchestrator_tools(chat, step_tools, request.background);

@@ -159,6 +159,82 @@ int main() {
               "notes Worker note_update did not persist");
     }
 
+    // 3. Line numbering (L1..Lx), line-range read_detail, and Speaker pass-by-reference alias expansion
+    {
+        EnvGuard env_mem("SIMULACRUM_MEMORY_CONFIG", "");
+        const auto conv_dir = dir / "alias_test";
+        agent::Conversation conv(conv_dir.string());
+        conv.set_context_length(4096); // compact profile (Speaker max_tokens=256)
+
+        std::string long_doc;
+        for (int ln = 1; ln <= 20; ++ln) {
+            if (!long_doc.empty()) long_doc.push_back('\n');
+            long_doc += "Baris ke-" + std::to_string(ln) +
+                        ": Spesifikasi detail subsistem Helios-9 modul #" + std::to_string(ln) +
+                        " dengan kode kalibrasi CAL-90" + std::to_string(ln) + " dan catatan panjang operasional.";
+        }
+        check(long_doc.size() > 1800, "test doc should exceed compact Speaker context/max_tokens");
+        auto created = conv.notes().create("Dokumen Panjang Helios-9", long_doc, {"helios-9"}, {}, 3000);
+        check(created.note_id == "N-000001", "expected N-000001");
+
+        // 3A. Numbered line-range reading
+        auto slice = conv.notes().read_detail("N-000001", "", 0, 2400, 3, 5);
+        check(slice && slice->start_line == 3 && slice->end_line == 5 && slice->total_lines == 20,
+              "line range metadata mismatch");
+        check(slice->alias == "[[N-000001:L3-L5]]", "unexpected slice alias: " + slice->alias);
+        check(slice->numbered_content.find("L3: Baris ke-3:") != std::string::npos &&
+              slice->numbered_content.find("L5: Baris ke-5:") != std::string::npos &&
+              slice->numbered_content.find("L6:") == std::string::npos,
+              "numbered_content L3..L5 mismatch");
+
+        // 3B. Direct expand_aliases unit checks
+        const auto exp_single = conv.notes().expand_aliases("Cek: [[N-000001:L7]]");
+        check(exp_single.find("Baris ke-7:") != std::string::npos && exp_single.find("CAL-907") != std::string::npos,
+              "single-line alias expansion failed");
+        const auto exp_range = conv.notes().expand_aliases("Rentang:\n[[N-000001:L2-L4]]");
+        check(exp_range.find("Baris ke-2:") != std::string::npos &&
+              exp_range.find("Baris ke-4:") != std::string::npos &&
+              exp_range.find("Baris ke-5:") == std::string::npos,
+              "range alias expansion failed");
+        const auto exp_unknown = conv.notes().expand_aliases("Tetap: [[N-999999:L1-L2]]");
+        check(exp_unknown == "Tetap: [[N-999999:L1-L2]]", "unknown note alias must remain safely untouched");
+
+        // 3C. End-to-end compact Speaker emits ONLY compact alias `[[N-000001:L1-L20]]` (~30 tokens),
+        // and runtime automatically expands it to the full >1800-char verbatim note!
+        int orch_step = 0;
+        int worker_step = 0;
+        agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest& req) -> std::string {
+            if (req.session_id == agent::Orchestrator::kOrchestratorSession) {
+                ++orch_step;
+                if (orch_step == 1) {
+                    return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"notes","brief":"Baca alias catatan Dokumen Panjang Helios-9"}}</tool_call>)";
+                }
+                return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"Berikut isi lengkap Dokumen Panjang Helios-9: [[N-000001:L1-L20]]","evidence_ids":["N-000001"],"grounding_status":"grounded"}}</tool_call>)";
+            }
+            ++worker_step;
+            if (worker_step == 1) {
+                return R"(<tool_call>{"name":"note_read","arguments":{"note_id":"N-000001","start_line":1,"end_line":5}}</tool_call>)";
+            }
+            return R"(<tool_call>{"name":"finish_worker","arguments":{"status":"ok","summary":"Catatan panjang 20 baris siap direferensikan via [[N-000001:L1-L20]]","evidence_ids":["N-000001"]}}</tool_call>)";
+        });
+
+        auto show_turn = conv.begin("Buka catatan Dokumen Panjang Helios-9 dan tampilkan seluruh isinya.", 4096);
+        auto expanded_reply = loop.respond(show_turn, [](const machina::GenerateRequest& req) {
+            const auto& chat = std::get<machina::ChatInput>(req.input);
+            check(chat.messages.front().content.find("[[N-000001:L1-L20]]") != std::string::npos,
+                  "Speaker did not receive compact alias in OrchestratorReport");
+            // Speaker only outputs the tiny alias!
+            return R"({"type":"public","text":"Berikut isi lengkap Dokumen Panjang Helios-9:\n[[N-000001:L1-L20]]"})";
+        });
+        check(expanded_reply.size() > 1800, "Speaker alias was not expanded to full >1800-char note");
+        check(expanded_reply.find("Baris ke-1:") != std::string::npos &&
+              expanded_reply.find("Baris ke-20:") != std::string::npos &&
+              expanded_reply.find("CAL-9020") != std::string::npos &&
+              expanded_reply.find("[[N-000001") == std::string::npos,
+              "Speaker alias expansion incomplete");
+        conv.acknowledge(show_turn.event, expanded_reply, true);
+    }
+
     std::filesystem::remove_all(dir);
     std::cout << "agent-note-store-tests passed\n";
     return 0;
