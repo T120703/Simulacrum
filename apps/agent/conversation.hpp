@@ -2,6 +2,7 @@
 #include "agent_roles.hpp"
 #include "history.hpp"
 #include "memory_pipeline.hpp"
+#include "memory_retriever.hpp"
 #include "utterance.hpp"
 #include "consilium/behavior.hpp"
 #include "consilium/consilium.hpp"
@@ -78,34 +79,18 @@ public:
 private:
     friend class ThinkingLoop;
     friend class Orchestrator;
-    struct Evidence {
-        std::vector<contextus::Entry> notes;
-        memoria::GroundingStatus status = memoria::GroundingStatus::Empty;
-        std::string reason = "no_evidence";
-        std::string source_tier = "none"; // "history", "episode", "atomic", "none"
-        size_t history_hits = 0, episode_hits = 0, atomic_hits = 0;
-        double top_score = 0.0;
-        bool has_oov = false;
-        std::unordered_map<std::string, std::string> history_user_texts;
-    };
+    using Evidence = EvidenceBundle;
+    MemoryRetriever make_retriever() const;
     Evidence recall_evidence(const std::string& input, const RoleProfileConfig* role_profile = nullptr) const;
     std::vector<contextus::Entry> recall_notes(const std::string& input) const;
     std::vector<contextus::Entry> recall_interlocutor_notes() const;
-    struct RetrievalHit {
-        std::string ref_id;
-        std::string tier;       // "history" | "episode" | "atomic"
-        std::string snippet;
-        std::string epistemic = "user_fact";
-        std::string visibility = "public";
-        float score = 0.0f;
-    };
     std::vector<RetrievalHit> worker_search_memory(const std::string& tier,
                                                    const std::string& query,
                                                    size_t max_hits = 4) const;
     std::optional<std::pair<std::string, std::string>> worker_read_excerpt(
         const std::string& ref_id,
         const std::string& focus,
-        size_t max_excerpt_chars) const; // returns {tier, verbatim_excerpt}
+        size_t max_excerpt_chars) const;
     std::vector<RetrievalHit> worker_traverse_links(const std::string& ref_id,
                                                     uint32_t max_hops = 1) const;
     bool has_any_memory() const;

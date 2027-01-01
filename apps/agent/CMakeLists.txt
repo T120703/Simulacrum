@@ -17,7 +17,7 @@ if(TARGET Simulacrum::ContextusRuntime AND TARGET Simulacrum::Consilium)
         Simulacrum::ContextusRuntime Simulacrum::Consilium)
 endif()
 
-add_library(agent-conversation STATIC agent_roles.cpp utterance.cpp orchestrator.cpp conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
+add_library(agent-conversation STATIC agent_roles.cpp utterance.cpp memory_retriever.cpp orchestrator.cpp conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
 target_include_directories(agent-conversation PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/orchestration/consilium-coordinator/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")

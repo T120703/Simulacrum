@@ -124,7 +124,10 @@ int main() try {
                 check(!collected.empty() && !collected.back().at("hits").empty(), "search_memory returned no atomic hits");
                 found_ref_id = collected.back().at("hits").front().at("ref_id").get<std::string>();
                 // Verify Level 1 snippet did NOT reach XRAY-9921-OMEGA (truncated at 220 bytes in compact)
+                // and search_memory explicitly flags truncated=true so Retrieval Worker calls read_excerpt!
                 const auto snippet = collected.back().at("hits").front().at("snippet").get<std::string>();
+                check(collected.back().at("hits").front().value("truncated", false),
+                      "search_memory must set truncated=true on long atomic note");
                 check(snippet.size() <= 220 && snippet.find("XRAY-9921-OMEGA") == std::string::npos,
                       "expected Level 1 compact snippet to truncate before XRAY-9921-OMEGA");
                 return "<tool_call>{\"name\":\"read_excerpt\",\"arguments\":{\"ref_id\":\"" + found_ref_id +
@@ -286,6 +289,17 @@ int main() try {
         check(fallback.find("tidak tahu") != std::string::npos && fallback.find("karangan") == std::string::npos,
               "Layer-1 grounding violated on empty OrchestratorReport");
         conv.acknowledge(miss_absent.event, fallback, true);
+    }
+
+    // 3. Deterministic Auto-Excerpt (M12 Stage 1): 0-LLM focused window reaches XRAY-9921-OMEGA within 220 bytes!
+    {
+        const auto focused = agent::MemoryRetriever::extract_focused_excerpt(
+            long_note,
+            "Apa token pemutus darurat pada prosedur darurat lapangan Proyek Helios-9?",
+            220);
+        check(focused.size() <= 220, "focused auto-excerpt exceeded 220 bytes");
+        check(focused.find("XRAY-9921-OMEGA") != std::string::npos,
+              "deterministic auto-excerpt failed to center on token pemutus darurat XRAY-9921-OMEGA");
     }
 
     std::cout << "PASS agent-retrieval-worker\n";
