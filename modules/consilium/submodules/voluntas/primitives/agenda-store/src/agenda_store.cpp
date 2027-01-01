@@ -161,15 +161,30 @@ std::vector<WorkRevision> InMemoryAgendaStore::list_revisions(IntentionId id)con
 PruneResult InMemoryAgendaStore::prune_closed(const PruneOptions&o){std::unique_lock l(mutex_);std::sort(items_.begin(),items_.end(),[](const auto&a,const auto&b){auto ta=a.updated_at_ms>0?a.updated_at_ms:a.created_at_ms;auto tb=b.updated_at_ms>0?b.updated_at_ms:b.created_at_ms;return ta==tb?a.id<b.id:ta<tb;});PruneResult r;std::unordered_set<IntentionId>refs;if(o.keep_open_dependencies)for(auto&i:items_)if(is_open_status(i.status)){if(i.parent_id>0)refs.insert(i.parent_id);for(auto d:i.depends_on)refs.insert(d);}for(auto it=items_.begin();it!=items_.end();){bool eligible=(it->status==IntentionStatus::Completed&&o.include_completed)||(it->status==IntentionStatus::Cancelled&&o.include_cancelled);auto ts=it->updated_at_ms>0?it->updated_at_ms:it->created_at_ms;if(!eligible||(o.min_age_ms>0&&(o.now_ms<=0||ts>o.now_ms-o.min_age_ms))){++it;continue;}if(o.keep_open_dependencies&&refs.count(it->id)){++r.skipped_referenced;++it;continue;}if(o.max_items&&r.pruned_items>=o.max_items)break;auto id=it->id;it=items_.erase(it);++r.pruned_items;revisions_.erase(std::remove_if(revisions_.begin(),revisions_.end(),[&](auto&x){return x.item_id==id;}),revisions_.end());}return r;}
 void InMemoryAgendaStore::clear(){std::unique_lock l(mutex_);items_.clear();revisions_.clear();next_id_=1;next_revision_id_=1;}
 SqliteAgendaStore::~SqliteAgendaStore(){close();}
-bool SqliteAgendaStore::open(const std::string&path,std::string*e){std::unique_lock state(state_mutex_);close_locked();sqlite3* db=nullptr;if(sqlite3_open(path.c_str(),&db)!=SQLITE_OK){if(e)*e=db?sqlite3_errmsg(db):"sqlite open failed";sqlite3_close(db);return false;}std::unique_lock lock(owned_db_mutex_);if(!exec(db,"PRAGMA foreign_keys=ON")||!initialize(db)){if(e)*e="SQLite schema initialization failed or unsupported schema_version";sqlite3_close(db);return false;}db_=db;db_mutex_=&owned_db_mutex_;owns_db_=true;if(e)e->clear();return true;}
-bool SqliteAgendaStore::attach(SqliteHandleView h,std::string*e){if(!h.db||!h.mutex){if(e)*e="invalid borrowed sqlite handle";return false;}std::unique_lock state(state_mutex_);close_locked();std::unique_lock lock(*h.mutex);if(!initialize(h.db)){if(e)*e="SQLite schema initialization failed or unsupported schema_version";return false;}db_=h.db;db_mutex_=h.mutex;owns_db_=false;if(e)e->clear();return true;}
+bool SqliteAgendaStore::open(const std::string&path,std::string*e){std::unique_lock state(state_mutex_);close_locked();sqlite3* db=nullptr;if(sqlite3_open(path.c_str(),&db)!=SQLITE_OK){if(e)*e=db?sqlite3_errmsg(db):"sqlite open failed";sqlite3_close(db);return false;}sqlite3_busy_timeout(db,5000);std::unique_lock lock(owned_db_mutex_);if(!exec(db,"PRAGMA temp_store=MEMORY")||!exec(db,"PRAGMA foreign_keys=ON")||!initialize(db)){if(e)*e=std::string("SQLite schema initialization failed: ")+sqlite3_errmsg(db);sqlite3_close(db);return false;}db_=db;db_mutex_=&owned_db_mutex_;owns_db_=true;last_error_.clear();if(e)e->clear();return true;}
+bool SqliteAgendaStore::attach(SqliteHandleView h,std::string*e){if(!h.db||!h.mutex){if(e)*e="invalid borrowed sqlite handle";return false;}std::unique_lock state(state_mutex_);close_locked();std::unique_lock lock(*h.mutex);if(!initialize(h.db)){if(e)*e="SQLite schema initialization failed or unsupported schema_version";return false;}db_=h.db;db_mutex_=h.mutex;owns_db_=false;last_error_.clear();if(e)e->clear();return true;}
 void SqliteAgendaStore::close(){
     std::unique_lock state(state_mutex_);
     close_locked();
 }
 void SqliteAgendaStore::close_locked(){if(db_){std::unique_lock lock(*db_mutex_);if(owns_db_)sqlite3_close(db_);}db_=nullptr;db_mutex_=nullptr;owns_db_=false;}
 bool SqliteAgendaStore::is_open()const{std::shared_lock l(state_mutex_);return db_!=nullptr;}
-IntentionId SqliteAgendaStore::create(AgendaItem i){std::shared_lock state(state_mutex_);if(!db_||!valid(i))return 0;std::unique_lock lock(*db_mutex_);if(!exec(db_,"BEGIN IMMEDIATE"))return 0;auto next=next_id(db_);if(i.id==0)i.id=next;bool ok=put(db_,i,false);if(ok)ok=save_next(db_,std::max(next,i.id+1));if(ok)ok=exec(db_,"COMMIT");if(!ok)exec(db_,"ROLLBACK");return ok?i.id:0;}
+IntentionId SqliteAgendaStore::create(AgendaItem i){
+    std::shared_lock state(state_mutex_);
+    if(!db_){last_error_="db not open";return 0;}
+    if(!valid(i)){last_error_="invalid agenda item";return 0;}
+    std::unique_lock lock(*db_mutex_);
+    if(!exec(db_,"BEGIN IMMEDIATE")){last_error_=std::string("BEGIN IMMEDIATE: ")+sqlite3_errmsg(db_);return 0;}
+    auto next=next_id(db_);
+    if(i.id==0)i.id=next;
+    bool ok=put(db_,i,false);
+    if(!ok)last_error_=std::string("put(id=")+std::to_string(i.id)+"): "+sqlite3_errmsg(db_);
+    if(ok){ok=save_next(db_,std::max(next,i.id+1));if(!ok)last_error_=std::string("save_next: ")+sqlite3_errmsg(db_);}
+    if(ok){ok=exec(db_,"COMMIT");if(!ok)last_error_=std::string("COMMIT: ")+sqlite3_errmsg(db_);}
+    if(!ok)exec(db_,"ROLLBACK");
+    else last_error_.clear();
+    return ok?i.id:0;
+}
 bool SqliteAgendaStore::update(const AgendaItem&i){std::shared_lock state(state_mutex_);if(!db_||!valid(i)||i.id<=0)return false;std::unique_lock lock(*db_mutex_);if(!exec(db_,"BEGIN IMMEDIATE"))return false;bool ok=put(db_,i,true);if(ok)ok=exec(db_,"COMMIT");if(!ok)exec(db_,"ROLLBACK");return ok;}
 bool SqliteAgendaStore::create_batch(const std::vector<AgendaBatchEntry>&es,std::vector<IntentionId>*out){std::shared_lock state(state_mutex_);if(!db_)return false;std::unique_lock lock(*db_mutex_);if(!exec(db_,"BEGIN IMMEDIATE"))return false;auto existing=load(db_);std::unordered_set<IntentionId> used;IntentionId next=next_id(db_);for(auto&i:existing)used.insert(i.id);std::vector<AgendaItem> rows;std::vector<IntentionId> ids;bool ok=resolve(es,used,next,rows,ids);for(auto&i:rows)if(ok){ok=put(db_,i,false);next=std::max(next,i.id+1);}if(ok)ok=save_next(db_,next);if(ok)ok=exec(db_,"COMMIT");if(!ok)exec(db_,"ROLLBACK");if(ok&&out)*out=std::move(ids);return ok;}
 std::optional<AgendaItem> SqliteAgendaStore::get(IntentionId id)const{std::shared_lock state(state_mutex_);if(!db_)return{};std::unique_lock lock(*db_mutex_);const std::string sql=std::string("SELECT ")+item_columns+" FROM voluntas_items WHERE id=?1";Statement st(db_,sql.c_str());if(!st)return{};sqlite3_bind_int64(st.p,1,id);if(sqlite3_step(st.p)!=SQLITE_ROW)return{};auto i=read_item(st.p);if(!dependencies(db_,i))return{};return i;}

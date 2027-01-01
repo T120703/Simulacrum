@@ -26,6 +26,7 @@ public:
     std::vector<AgendaItem> list_items(const AgendaFilter& filter={}) const{return list(filter);}
     PruneResult prune(const PruneOptions& options={}){return prune_closed(options);}
     virtual bool is_open() const = 0;
+    virtual std::string last_error() const { return {}; }
     virtual IntentionId create(AgendaItem item) = 0;
     virtual bool update(const AgendaItem& item) = 0;
     virtual bool create_batch(const std::vector<AgendaBatchEntry>& entries,
@@ -69,7 +70,7 @@ public:
     bool attach(SqliteHandleView handle, std::string* error_out = nullptr);
     void close();
     bool is_open() const override;
-    std::string last_error() const { std::shared_lock lock(state_mutex_);return last_error_; }
+    std::string last_error() const override { std::shared_lock lock(state_mutex_);return last_error_; }
     IntentionId create(AgendaItem item) override;
     bool update(const AgendaItem& item) override;
     bool create_batch(const std::vector<AgendaBatchEntry>& entries,

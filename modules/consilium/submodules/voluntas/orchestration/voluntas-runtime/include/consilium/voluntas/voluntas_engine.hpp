@@ -27,6 +27,7 @@ public:
  virtual bool remove_urgency_overlay(const std::string&) = 0;
  virtual void clear_urgency_overlays() = 0;
  virtual UrgencyProfile effective_urgency_profile() const = 0;
+ virtual std::string last_error() const { return {}; }
 };
 class VoluntasEngine final : public IVoluntasEngine {
 public:
@@ -50,6 +51,7 @@ public:
  bool remove_urgency_overlay(const std::string&) override;
  void clear_urgency_overlays() override;
  UrgencyProfile effective_urgency_profile() const override;
+ std::string last_error() const override { return store_ ? store_->last_error() : std::string{}; }
 private:
  bool transition(AgendaItem, IntentionStatus, int64_t, const std::string& session);
  mutable std::recursive_mutex mutex_;

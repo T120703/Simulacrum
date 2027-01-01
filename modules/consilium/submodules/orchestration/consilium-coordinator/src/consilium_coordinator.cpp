@@ -134,7 +134,12 @@ void dispatch(const TurnInput& input, TurnOutcome& out, voluntas::IVoluntasEngin
             const auto dependencies = agenda.depends_on;
             try {
                 auto id = engine.add(std::move(agenda));
-                if (id <= 0) { fail(i, "agenda registration failed"); advanced = true; continue; }
+                if (id <= 0) {
+                    const auto err = engine.last_error();
+                    fail(i, err.empty() ? "agenda registration failed" : ("agenda registration failed: " + err));
+                    advanced = true;
+                    continue;
+                }
                 registered[i] = id;
                 out.dispatched_intentions.push_back({emitted.emitted_id, id, emitted.kind,
                                                      emitted.sequence_order, dependencies});
