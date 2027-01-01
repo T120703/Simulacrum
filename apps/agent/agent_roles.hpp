@@ -27,9 +27,10 @@ struct OrchestratorRoleConfig {
     size_t token_budget = 2048;
     size_t max_tokens = 384;
     size_t max_iterations = 4;
+    size_t max_plan_iterations = 10;
     size_t max_parallel_workers = 1;
     std::vector<std::string> allowed_tools = {
-        "dispatch_worker", "report_to_speaker", "finish_background"
+        "manage_plan", "dispatch_worker", "report_to_speaker", "finish_background"
     };
     std::vector<std::string> closing_tools = {
         "report_to_speaker", "finish_background"

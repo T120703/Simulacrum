@@ -66,6 +66,7 @@ OrchestratorRoleConfig parse_orchestrator(const Json& j, OrchestratorRoleConfig 
     cfg.token_budget = read_min_size(j, "token_budget", cfg.token_budget, 64);
     cfg.max_tokens = read_min_size(j, "max_tokens", cfg.max_tokens, 16);
     cfg.max_iterations = read_min_size(j, "max_iterations", cfg.max_iterations, 1);
+    cfg.max_plan_iterations = read_min_size(j, "max_plan_iterations", cfg.max_plan_iterations, cfg.max_iterations);
     cfg.max_parallel_workers = read_min_size(j, "max_parallel_workers", cfg.max_parallel_workers, 1);
     cfg.allowed_tools = read_string_array(j, "allowed_tools", cfg.allowed_tools);
     cfg.closing_tools = read_string_array(j, "closing_tools", cfg.closing_tools);
@@ -153,8 +154,8 @@ AgentRolesConfig AgentRolesConfig::defaults() {
         {"memory_miss", "social_unknown", "natural_statement", "explicit_note"}
     };
     cfg.compact.orchestrator = {
-        2048, 384, 4, 1,
-        {"dispatch_worker", "report_to_speaker", "finish_background"},
+        2048, 384, 4, 10, 1,
+        {"manage_plan", "dispatch_worker", "report_to_speaker", "finish_background"},
         {"report_to_speaker", "finish_background"}
     };
     cfg.compact.workers = {
@@ -173,7 +174,7 @@ AgentRolesConfig AgentRolesConfig::defaults() {
         {"web", {2048, 384, 4, 700, true,
             {"web_search", "web_fetch", "finish_worker"},
             {"finish_worker"}}},
-        {"notes", {2048, 384, 4, 1200, false,
+        {"notes", {2048, 640, 4, 1200, false,
             {"note_list", "note_search", "note_read", "note_create", "note_update", "note_delete", "finish_worker"},
             {"finish_worker"}}}
     };
@@ -185,8 +186,8 @@ AgentRolesConfig AgentRolesConfig::defaults() {
         {"memory_miss", "social_unknown", "natural_statement", "explicit_note"}
     };
     cfg.standard.orchestrator = {
-        4096, 512, 6, 3,
-        {"dispatch_worker", "report_to_speaker", "finish_background"},
+        4096, 512, 6, 14, 3,
+        {"manage_plan", "dispatch_worker", "report_to_speaker", "finish_background"},
         {"report_to_speaker", "finish_background"}
     };
     cfg.standard.workers = {

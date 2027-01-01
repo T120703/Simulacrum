@@ -304,6 +304,79 @@ int main() try {
               "openai_api + standard profile must run workers in parallel (2..3)");
     }
 
+    // 6. Adaptive Draft Plan (manage_plan + plan_step_id + expanded iterations on compact + unfinished open_gaps)
+    {
+        conv.set_parallel_workers(false);
+        conv.set_context_length(4096); // compact profile: base max_iterations=4, max_plan_iterations=10
+        int step_num = 0;
+        bool saw_plan_in_payload = false;
+        bool saw_slim_old_result = false;
+        agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest& req) -> std::string {
+            ++step_num;
+            const auto& chat = std::get<machina::ChatInput>(req.input);
+            const auto payload = Json::parse(chat.messages.back().content);
+            if (step_num == 1) {
+                return R"(<tool_call>{"name":"manage_plan","arguments":{"action":"create","steps":[
+                    {"id":"S1","title":"Tulis Bab 1","worker_type":"notes"},
+                    {"id":"S2","title":"Tulis Bab 2","worker_type":"notes"},
+                    {"id":"S3","title":"Tulis Bab 3","worker_type":"notes"},
+                    {"id":"S4","title":"Tulis Bab 4","worker_type":"notes"},
+                    {"id":"S5","title":"Lampiran opsional","worker_type":"notes"}
+                ]}}</tool_call>)";
+            }
+            if (payload.contains("plan") && payload.at("plan").is_array() && payload.at("plan").size() >= 5) {
+                saw_plan_in_payload = true;
+            }
+            if (step_num == 2) {
+                check(payload.at("max_steps").get<size_t>() == 8, "expected adaptive max_steps=8 for 5-step plan");
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"notes","plan_step_id":"S1","brief":"Bab 1"}}</tool_call>)";
+            }
+            if (step_num == 3) {
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"notes","plan_step_id":"S2","brief":"Bab 2"}}</tool_call>)";
+            }
+            if (step_num == 4) {
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"notes","plan_step_id":"S3","brief":"Bab 3"}}</tool_call>)";
+            }
+            if (step_num == 5) {
+                // On step 5 (past base compact max_iterations=4!), worker_results[0] must be compacted (no verified_facts)!
+                const auto& wr = payload.at("worker_results");
+                if (wr.size() == 3 && !wr[0].contains("verified_facts") && wr[0].value("plan_step_id", "") == "S1") {
+                    saw_slim_old_result = true;
+                }
+                return R"(<tool_call>{"name":"manage_plan","arguments":{"action":"skip_step","step_id":"S5"}}</tool_call>)";
+            }
+            // Leave S4 intentionally pending to verify automatic open_gaps surfacing!
+            return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"Bab 1-3 selesai: [[N-000001:L1-L9]]","evidence_ids":["N-000001"],"grounding_status":"grounded"}}</tool_call>)";
+        });
+
+        auto t = conv.begin("Tulis cerita 4 bab dengan rencana bertahap.", 4096);
+        agent::OrchestrationRequest oreq;
+        oreq.input = "Tulis cerita 4 bab dengan rencana bertahap.";
+        oreq.goal = "Uji adaptive draft plan";
+        oreq.reason = "long_horizon_plan";
+        auto rep = loop.orchestrate(t, oreq, {}, [](const agent::WorkerTask& task,
+                                                    const agent::WorkerRoleConfig&,
+                                                    const std::shared_ptr<std::atomic<bool>>&) {
+            agent::WorkerResult r;
+            r.status = "ok";
+            r.summary = "Selesai " + task.brief + " [[N-000001:L1-L3]]";
+            r.evidence_ids = {"N-000001"};
+            r.facts.push_back({"Fakta " + task.brief, "notes", "N-000001", "user_note", "public"});
+            return r;
+        });
+        check(rep.status == "ok" && step_num == 6, "draft plan should exceed base compact max_iterations=4");
+        check(saw_plan_in_payload, "plan was not injected into Orchestrator user_payload");
+        check(saw_slim_old_result, "older completed worker_results were not compacted");
+        check(rep.plan.size() == 5, "expected 5 plan steps in report");
+        check(rep.plan[0].status == "done" && rep.plan[0].output_ref == "[[N-000001:L1-L3]]", "S1 status/output_ref mismatch");
+        check(rep.plan[3].status == "pending", "S4 should remain pending");
+        check(rep.plan[4].status == "skipped", "S5 should be skipped");
+        check(std::any_of(rep.open_gaps.begin(), rep.open_gaps.end(), [](const std::string& g) {
+            return g.find("S4") != std::string::npos;
+        }), "unfinished pending plan step S4 must be surfaced in open_gaps");
+        conv.acknowledge(t.event, "", false);
+    }
+
     std::cout << "PASS agent-orchestrator\n";
     return 0;
 } catch (const std::exception& e) {

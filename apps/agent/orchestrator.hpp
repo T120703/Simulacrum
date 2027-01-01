@@ -63,6 +63,15 @@ struct WorkerResult {
     std::string diagnostics;
 };
 
+struct PlanStep {
+    std::string id;
+    std::string title;
+    std::string worker_type;
+    std::string status = "pending"; // "pending" | "in_progress" | "done" | "failed" | "skipped"
+    std::string output_ref;
+    consilium::voluntas::IntentionId child_voluntas_id = 0;
+};
+
 struct OrchestratorReport {
     std::string status = "ok"; // "ok" | "empty" | "blocked" | "cancelled" | "error"
     std::string conclusion;
@@ -70,6 +79,7 @@ struct OrchestratorReport {
     std::vector<WorkerFact> verified_evidence;
     std::vector<std::string> evidence_ids;
     std::vector<std::string> open_gaps;
+    std::vector<PlanStep> plan;
     memoria::Json proposals = memoria::Json::array();
     consilium::voluntas::IntentionId parent_voluntas_id = 0;
     std::vector<consilium::voluntas::IntentionId> child_voluntas_ids;

@@ -62,12 +62,40 @@ void add_orchestrator_tools(machina::ChatInput& chat,
     auto has = [&](const std::string& name) {
         return std::find(tool_names.begin(), tool_names.end(), name) != tool_names.end();
     };
+    if (has("manage_plan")) {
+        Json step_item = {
+            {"type", "object"},
+            {"properties", {
+                {"id", {{"type", "string"}, {"description", "ID singkat langkah (mis. S1, S2)"}}},
+                {"title", {{"type", "string"}, {"description", "Judul singkat langkah kerja"}}},
+                {"worker_type", {{"type", "string"}, {"description", "Jenis worker (web, notes, retrieval, analysis)"}}}
+            }},
+            {"required", Json::array({"id", "title", "worker_type"})},
+            {"additionalProperties", false}
+        };
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"action", {{"type", "string"}, {"enum", Json::array({"create", "add_steps", "skip_step"})}}},
+                {"steps", {{"type", "array"}, {"items", step_item}, {"description", "Daftar langkah (maks 8) untuk action create atau add_steps"}}},
+                {"step_id", {{"type", "string"}, {"description", "ID langkah yang dilewati untuk action skip_step"}}}
+            }},
+            {"required", Json::array({"action"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "manage_plan",
+            "Buat atau perbarui draft plan terstruktur untuk tugas panjang/multi-bagian (opsional; lewati untuk tugas sederhana 1-2 langkah)",
+            schema.dump()
+        });
+    }
     if (has("dispatch_worker")) {
         Json task_item = {
             {"type", "object"},
             {"properties", {
-                {"worker_type", {{"type", "string"}, {"description", "Jenis worker (mis. retrieval, web, analysis, exploration)"}}},
+                {"worker_type", {{"type", "string"}, {"description", "Jenis worker (mis. retrieval, web, notes, analysis, exploration)"}}},
                 {"brief", {{"type", "string"}, {"description", "Instruksi tugas sempit untuk satu worker"}}},
+                {"plan_step_id", {{"type", "string"}, {"description", "Opsional: ID langkah plan (mis. S1) yang sedang dikerjakan"}}},
                 {"ref_ids", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                 {"depends_on", {{"type", "array"}, {"items", {{"type", "integer"}}}}}
             }},
@@ -77,8 +105,9 @@ void add_orchestrator_tools(machina::ChatInput& chat,
         Json schema = {
             {"type", "object"},
             {"properties", {
-                {"worker_type", {{"type", "string"}, {"description", "Jenis worker tunggal (mis. retrieval, web, analysis, exploration)"}}},
+                {"worker_type", {{"type", "string"}, {"description", "Jenis worker tunggal (mis. retrieval, web, notes, analysis, exploration)"}}},
                 {"brief", {{"type", "string"}, {"description", "Instruksi tugas sempit untuk satu worker"}}},
+                {"plan_step_id", {{"type", "string"}, {"description", "Opsional: ID langkah plan (mis. S1) yang sedang dikerjakan"}}},
                 {"ref_ids", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                 {"depends_on", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
                 {"tasks", {{"type", "array"}, {"items", task_item}, {"description", "Opsional: daftar subtugas independen untuk dijalankan bersamaan"}}}
@@ -435,6 +464,21 @@ Json worker_result_to_json(const WorkerResult& res, const std::vector<WorkerFact
         {"proposals", res.proposals}
     };
 }
+Json plan_to_json(const std::vector<PlanStep>& plan) {
+    Json arr = Json::array();
+    for (const auto& s : plan) {
+        Json item = {
+            {"id", s.id},
+            {"title", s.title},
+            {"worker_type", s.worker_type},
+            {"status", s.status}
+        };
+        if (!s.output_ref.empty()) item["output_ref"] = s.output_ref;
+        if (s.child_voluntas_id > 0) item["child_voluntas_id"] = s.child_voluntas_id;
+        arr.push_back(std::move(item));
+    }
+    return arr;
+}
 } // namespace
 
 Json OrchestratorReport::to_json() const {
@@ -447,7 +491,7 @@ Json OrchestratorReport::to_json() const {
             {"epistemic", f.epistemic}
         });
     }
-    return Json{
+    Json out = {
         {"status", status},
         {"conclusion", conclusion},
         {"grounding_status", grounding_status},
@@ -456,6 +500,8 @@ Json OrchestratorReport::to_json() const {
         {"open_gaps", open_gaps},
         {"proposals", proposals}
     };
+    if (!plan.empty()) out["plan"] = plan_to_json(plan);
+    return out;
 }
 
 std::vector<WorkerFact> filter_verified_public_facts(const std::vector<WorkerFact>& facts) {
@@ -969,15 +1015,72 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
     std::set<v::IntentionId> completed_children;
     std::vector<WorkerFact> all_verified_facts;
     std::set<std::string> all_evidence_ids(request.ref_ids.begin(), request.ref_ids.end());
+    std::vector<PlanStep> plan;
     Json worker_results_json = Json::array();
+    size_t no_progress_streak = 0;
+
+    auto find_plan_step = [&](const std::string& sid) -> PlanStep* {
+        for (auto& s : plan) {
+            if (s.id == sid) return &s;
+        }
+        return nullptr;
+    };
+    auto extract_output_ref = [](const WorkerResult& wres) -> std::string {
+        const auto pos = wres.summary.find("[[");
+        if (pos != std::string::npos) {
+            const auto close = wres.summary.find("]]", pos + 2);
+            if (close != std::string::npos) return wres.summary.substr(pos, close + 2 - pos);
+        }
+        for (const auto& eid : wres.evidence_ids) {
+            if (!eid.empty()) return eid;
+        }
+        return {};
+    };
+    auto compact_worker_results = [&]() -> Json {
+        if (plan.empty() || worker_results_json.size() <= 2) return worker_results_json;
+        Json compact = Json::array();
+        const size_t full_from = worker_results_json.size() - 2;
+        for (size_t idx = 0; idx < worker_results_json.size(); ++idx) {
+            if (idx >= full_from) {
+                compact.push_back(worker_results_json[idx]);
+            } else {
+                const auto& r = worker_results_json[idx];
+                Json slim = {
+                    {"voluntas_id", r.value("voluntas_id", int64_t{0})},
+                    {"worker_type", r.value("worker_type", std::string())},
+                    {"status", r.value("status", std::string())},
+                    {"summary", truncate_utf8_safe(r.value("summary", std::string()), 160)}
+                };
+                if (r.contains("plan_step_id")) slim["plan_step_id"] = r.at("plan_step_id");
+                if (r.contains("output_ref")) slim["output_ref"] = r.at("output_ref");
+                compact.push_back(std::move(slim));
+            }
+        }
+        return compact;
+    };
 
     try {
-        const size_t max_iters = std::max<size_t>(1, orch_cfg.max_iterations);
-        for (size_t step = 0; step < max_iters; ++step) {
+        const size_t base_max_iters = std::max<size_t>(1, orch_cfg.max_iterations);
+        const size_t plan_cap = std::max<size_t>(base_max_iters, orch_cfg.max_plan_iterations);
+        for (size_t step = 0;; ++step) {
+            const size_t effective_max_iters = plan.empty()
+                ? base_max_iters
+                : std::min<size_t>(plan_cap, std::max<size_t>(base_max_iters, plan.size() + 3));
+            if (step >= effective_max_iters) break;
             if (deps_.check_turn) deps_.check_turn();
             require_orch(!expired(), "Waktu orkestrasi habis atau dibatalkan.");
 
-            const auto step_tools = orch_cfg.tools_for_step(step, max_iters);
+            auto step_tools = (no_progress_streak >= 2 && !orch_cfg.closing_tools.empty())
+                ? orch_cfg.closing_tools
+                : orch_cfg.tools_for_step(step, effective_max_iters);
+            const bool has_pending_plan = std::any_of(plan.begin(), plan.end(), [](const PlanStep& s) {
+                return s.status == "pending";
+            });
+            if (has_pending_plan && child_ids.empty() && step + 1 < effective_max_iters && no_progress_streak < 2) {
+                step_tools.erase(std::remove_if(step_tools.begin(), step_tools.end(), [&](const std::string& t) {
+                    return std::find(orch_cfg.closing_tools.begin(), orch_cfg.closing_tools.end(), t) != orch_cfg.closing_tools.end();
+                }), step_tools.end());
+            }
             Json pointers_j = Json::array();
             for (const auto& p : request.pointers) {
                 pointers_j.push_back({
@@ -994,22 +1097,27 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                 {"reason", request.reason},
                 {"ref_ids", request.ref_ids},
                 {"pointers", std::move(pointers_j)},
-                {"worker_results", worker_results_json},
+                {"worker_results", compact_worker_results()},
                 {"step", step + 1},
-                {"max_steps", max_iters}
+                {"max_steps", effective_max_iters}
             };
+            if (!plan.empty()) user_payload["plan"] = plan_to_json(plan);
 
             machina::ChatInput chat;
             chat.messages.push_back({"system",
                 "Kamu adalah Orchestrator (koordinator internal tanpa gaya persona). "
-                "Pecah tujuan menjadi subtugas Worker lewat dispatch_worker jika perlu, "
-                "validasi hasil Worker (tolak hipotesis untuk fakta publik), lalu akhiri dengan "
+                "Untuk tugas panjang/multi-bagian (mis. menulis cerita beberapa bab, riset beberapa sumber, atau laporan bertahap), "
+                "WAJIB panggil manage_plan(action='create', steps=[...]) terlebih dahulu dengan 1 bab/bagian per langkah "
+                "(JANGAN gabungkan beberapa bab dalam satu dispatch_worker), lalu eksekusi tiap langkah berurutan lewat dispatch_worker(..., plan_step_id='S1') "
+                "hingga semua langkah selesai. Untuk tugas sederhana 1-2 langkah, langsung panggil dispatch_worker. "
+                "Validasi hasil Worker (tolak hipotesis untuk fakta publik), lalu akhiri dengan "
                 + std::string(request.background ? "finish_background." : "report_to_speaker.") +
                 " Aturan wajib: (1) Jika SEBAGIAN pertanyaan terjawab oleh bukti terverifikasi dan sebagian lain tidak ditemukan, "
                 "tetap gunakan grounding_status='grounded', isi conclusion hanya dengan bagian terverifikasi, dan cantumkan bagian yang belum ditemukan pada open_gaps. "
                 "(2) Jika ada angka, penjumlahan, batas, atau revisi terbaru, rincikan setiap komponen perhitungan secara eksplisit (mis. A + B + C = total vs batas) agar tidak tertukar. "
                 "(3) Jika pengguna meminta mencari/mengumpulkan informasi dari internet, Wikipedia, atau membuka URL, delegasikan ke worker bertipe 'web' (boleh beberapa subtugas independen lewat tasks[]). "
-                "(4) Catatan tahan lama terpisah dari memori proaktif dan bersifat reaktif: delegasikan ke worker bertipe 'notes' (note_list, note_search, note_read, note_create, note_update, note_delete) saat pengguna meminta melihat/membaca/membuat/memperbarui catatan atau saat memori tidak memiliki jawaban. Jika catatan panjang perlu ditampilkan utuh ke pengguna, cukup sertakan alias referensinya (mis. [[N-000001:L1-L10]] atau [[N-000001:all]]) di conclusion agar diekspansi otomatis oleh Speaker tanpa menghabiskan konteks. Jika tugas menggabungkan riset web dan catatan, gunakan worker 'web' lalu 'notes' (atau paralel via tasks[]). "
+                "(4) Catatan tahan lama terpisah dari memori proaktif dan bersifat reaktif: delegasikan ke worker bertipe 'notes' (note_list, note_search, note_read, note_create, note_update, note_delete). "
+                "Untuk menampilkan teks panjang catatan ke pengguna, cukup sertakan alias referensinya (mis. [[N-000001:L1-L10]] atau [[N-000001:all]]) di conclusion agar diekspansi otomatis oleh Speaker. "
                 "Panggil tepat satu fungsi."});
             chat.messages.push_back({"user", user_payload.dump()});
             add_orchestrator_tools(chat, step_tools, request.background);
@@ -1028,6 +1136,7 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                     OrchestratorReport cancelled;
                     cancelled.status = "cancelled";
                     cancelled.grounding_status = "empty";
+                    cancelled.plan = plan;
                     cancelled.parent_voluntas_id = parent.id;
                     cancelled.child_voluntas_ids = child_ids;
                     return cancelled;
@@ -1040,10 +1149,74 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
             require_orch(std::find(step_tools.begin(), step_tools.end(), call.name) != step_tools.end(),
                          "Orchestrator memanggil tool di luar daftar izin langkah ini.");
 
+            if (call.name == "manage_plan") {
+                require_orch(call.args.contains("action") && call.args.at("action").is_string(),
+                             "manage_plan memerlukan action string.");
+                const auto action = call.args.at("action").get<std::string>();
+                require_orch(action == "create" || action == "add_steps" || action == "skip_step",
+                             "action manage_plan tidak valid.");
+                const int64_t t_plan = deps_.now_ms ? deps_.now_ms() : 0;
+                bool made_plan_change = false;
+
+                if (action == "create" || action == "add_steps") {
+                    require_orch(call.args.contains("steps") && call.args.at("steps").is_array() &&
+                                 !call.args.at("steps").empty(),
+                                 "manage_plan create/add_steps memerlukan steps[] tidak kosong.");
+                    if (action == "create") plan.clear();
+                    for (const auto& s : call.args.at("steps")) {
+                        if (plan.size() >= 8) break;
+                        require_orch(s.is_object() &&
+                                     s.contains("id") && s.at("id").is_string() &&
+                                     s.contains("title") && s.at("title").is_string() &&
+                                     s.contains("worker_type") && s.at("worker_type").is_string(),
+                                     "Setiap langkah manage_plan memerlukan id, title, dan worker_type.");
+                        PlanStep ps;
+                        ps.id = s.at("id").get<std::string>();
+                        ps.title = s.at("title").get<std::string>();
+                        ps.worker_type = s.at("worker_type").get<std::string>();
+                        require_clean_field(ps.id);
+                        require_clean_field(ps.title);
+                        require_clean_field(ps.worker_type);
+                        if (find_plan_step(ps.id) != nullptr) continue;
+                        ps.status = "pending";
+                        plan.push_back(std::move(ps));
+                        made_plan_change = true;
+                    }
+                    require_orch(!plan.empty(), "Draft plan tidak boleh kosong.");
+                } else if (action == "skip_step") {
+                    require_orch(call.args.contains("step_id") && call.args.at("step_id").is_string(),
+                                 "manage_plan skip_step memerlukan step_id.");
+                    const auto sid = call.args.at("step_id").get<std::string>();
+                    require_clean_field(sid);
+                    if (auto* ps = find_plan_step(sid)) {
+                        if (ps->status != "done") {
+                            ps->status = "skipped";
+                            made_plan_change = true;
+                        }
+                    }
+                }
+
+                if (action == "create" && made_plan_change && step == 0) {
+                    no_progress_streak = 0;
+                } else if (action == "skip_step" && made_plan_change) {
+                    no_progress_streak = 0;
+                } else {
+                    ++no_progress_streak;
+                }
+
+                cp["plan"] = plan_to_json(plan);
+                cp["steps"].push_back({{"step", step + 1}, {"name", "manage_plan"}, {"action", action}, {"count", plan.size()}});
+                parent.updated_at_ms = t_plan;
+                parent.payload = cp.dump();
+                require_orch(deps_.agenda.update(parent), "Gagal menyimpan draft plan ke Voluntas.");
+                continue;
+            }
+
             if (call.name == "dispatch_worker") {
                 struct PendingDispatch {
                     std::string worker_type;
                     std::string brief;
+                    std::string plan_step_id;
                     std::vector<std::string> ref_ids;
                     std::vector<v::IntentionId> depends_on;
                     const WorkerRoleConfig* cfg = nullptr;
@@ -1072,6 +1245,10 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                     pd.brief = item.at("brief").get<std::string>();
                     require_clean_field(pd.worker_type);
                     require_clean_field(pd.brief);
+                    if (item.contains("plan_step_id") && item.at("plan_step_id").is_string()) {
+                        pd.plan_step_id = item.at("plan_step_id").get<std::string>();
+                        if (!pd.plan_step_id.empty()) require_clean_field(pd.plan_step_id);
+                    }
                     pd.cfg = profile.worker(pd.worker_type);
                     require_orch(pd.cfg != nullptr, "worker_type tidak terdaftar di agent_roles.json.");
                     pd.ref_ids = read_str_list(item, "ref_ids");
@@ -1085,8 +1262,15 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
 
                 // Transition parent to WaitingChildren before creating & executing child Worker(s).
                 const int64_t t_dispatch = deps_.now_ms ? deps_.now_ms() : 0;
+                for (const auto& pd : batch) {
+                    if (!pd.plan_step_id.empty()) {
+                        if (auto* ps = find_plan_step(pd.plan_step_id)) ps->status = "in_progress";
+                    }
+                }
+                if (!plan.empty()) cp["plan"] = plan_to_json(plan);
                 parent.status = v::IntentionStatus::WaitingChildren;
                 parent.updated_at_ms = t_dispatch;
+                parent.payload = cp.dump();
                 require_orch(deps_.agenda.update(parent), "Gagal memindahkan parent ke WaitingChildren.");
 
                 for (auto& pd : batch) {
@@ -1104,6 +1288,7 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                     pd.child.payload = Json{
                         {"worker_type", pd.worker_type},
                         {"brief", pd.brief},
+                        {"plan_step_id", pd.plan_step_id},
                         {"ref_ids", pd.ref_ids},
                         {"parent_id", parent.id}
                     }.dump();
@@ -1127,12 +1312,22 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                 std::vector<WorkerResult> results(batch.size());
                 auto exec_one = [&](size_t idx) -> WorkerResult {
                     const auto& pd = batch[idx];
-                    WorkerResult wres = deps_.custom_worker
-                        ? deps_.custom_worker(pd.task, *pd.cfg, deadline.stop)
-                        : run_builtin_worker(pd.task, *pd.cfg, deadline.stop);
-                    wres.voluntas_id = pd.child.id;
-                    wres.worker_type = pd.worker_type;
-                    return wres;
+                    try {
+                        WorkerResult wres = deps_.custom_worker
+                            ? deps_.custom_worker(pd.task, *pd.cfg, deadline.stop)
+                            : run_builtin_worker(pd.task, *pd.cfg, deadline.stop);
+                        wres.voluntas_id = pd.child.id;
+                        wres.worker_type = pd.worker_type;
+                        return wres;
+                    } catch (const std::exception& ex) {
+                        if (plan.empty() || expired() || deadline.stop->load()) throw;
+                        WorkerResult err;
+                        err.voluntas_id = pd.child.id;
+                        err.worker_type = pd.worker_type;
+                        err.status = "error";
+                        err.summary = std::string("Worker gagal pada langkah ini: ") + ex.what();
+                        return err;
+                    }
                 };
 
                 if (max_par <= 1) {
@@ -1172,6 +1367,7 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                         OrchestratorReport cancelled;
                         cancelled.status = "cancelled";
                         cancelled.grounding_status = "empty";
+                        cancelled.plan = plan;
                         cancelled.parent_voluntas_id = parent.id;
                         cancelled.child_voluntas_ids = child_ids;
                         return cancelled;
@@ -1180,6 +1376,7 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                 }
 
                 const int64_t t_child_done = deps_.now_ms ? deps_.now_ms() : 0;
+                bool batch_made_progress = false;
                 for (size_t i = 0; i < batch.size(); ++i) {
                     auto& pd = batch[i];
                     const auto& wres = results[i];
@@ -1187,16 +1384,27 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                         ? v::IntentionStatus::Blocked
                         : (wres.status == "error" ? v::IntentionStatus::Cancelled : v::IntentionStatus::Completed);
                     const auto verified_facts = filter_verified_public_facts(wres.facts);
+                    const std::string out_ref = extract_output_ref(wres);
                     pd.child.status = child_final_status;
                     pd.child.updated_at_ms = t_child_done;
                     pd.child.payload = Json{
                         {"worker_type", pd.worker_type},
                         {"brief", pd.brief},
+                        {"plan_step_id", pd.plan_step_id},
                         {"result", worker_result_to_json(wres, verified_facts)}
                     }.dump();
                     require_orch(deps_.agenda.update(pd.child), "Gagal menutup child Worker di Voluntas.");
                     if (child_final_status == v::IntentionStatus::Completed) {
                         completed_children.insert(pd.child.id);
+                        if (wres.status == "ok") batch_made_progress = true;
+                    }
+
+                    if (!pd.plan_step_id.empty()) {
+                        if (auto* ps = find_plan_step(pd.plan_step_id)) {
+                            ps->child_voluntas_id = pd.child.id;
+                            ps->status = (wres.status == "ok" || wres.status == "empty") ? "done" : "failed";
+                            if (!out_ref.empty()) ps->output_ref = out_ref;
+                        }
                     }
 
                     for (const auto& vf : verified_facts) {
@@ -1223,6 +1431,7 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                         {"input", pd.brief},
                         {"outcome", wres.summary},
                         {"worker_type", pd.worker_type},
+                        {"plan_step_id", pd.plan_step_id},
                         {"parent_voluntas_id", parent.id},
                         {"result", worker_result_to_json(wres, verified_facts)}
                     };
@@ -1230,15 +1439,22 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                     child_hist.links.push_back({"reports_to", parent_event_id});
                     deps_.conversation.record_consilium_history(std::move(child_hist));
 
-                    worker_results_json.push_back(worker_result_to_json(wres, verified_facts));
+                    Json wr_j = worker_result_to_json(wres, verified_facts);
+                    if (!pd.plan_step_id.empty()) wr_j["plan_step_id"] = pd.plan_step_id;
+                    if (!out_ref.empty()) wr_j["output_ref"] = out_ref;
+                    worker_results_json.push_back(std::move(wr_j));
                     cp["steps"].push_back({
                         {"step", step + 1},
                         {"name", "dispatch_worker"},
+                        {"plan_step_id", pd.plan_step_id},
                         {"child_voluntas_id", pd.child.id},
                         {"worker_type", pd.worker_type},
                         {"status", wres.status}
                     });
                 }
+
+                no_progress_streak = batch_made_progress ? 0 : (no_progress_streak + 1);
+                if (!plan.empty()) cp["plan"] = plan_to_json(plan);
 
                 // Resume parent from WaitingChildren -> Active.
                 parent.status = v::IntentionStatus::Active;
@@ -1262,12 +1478,23 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                     all_evidence_ids.insert(id);
                 }
                 report.open_gaps = read_str_list(call.args, "open_gaps");
+                // Automatically surface any unfinished draft-plan steps into open_gaps for honest reporting.
+                for (const auto& ps : plan) {
+                    if (ps.status == "pending" || ps.status == "in_progress") {
+                        const std::string gap = "Langkah plan belum selesai: " + ps.id + " (" + ps.title + ")";
+                        if (std::find(report.open_gaps.begin(), report.open_gaps.end(), gap) == report.open_gaps.end()) {
+                            report.open_gaps.push_back(gap);
+                        }
+                    }
+                }
+                report.plan = plan;
                 report.verified_evidence = filter_verified_public_facts(all_verified_facts);
                 report.evidence_ids.assign(all_evidence_ids.begin(), all_evidence_ids.end());
                 report.parent_voluntas_id = parent.id;
                 report.child_voluntas_ids = child_ids;
 
                 const int64_t t_done = deps_.now_ms ? deps_.now_ms() : 0;
+                if (!plan.empty()) cp["plan"] = plan_to_json(plan);
                 cp["steps"].push_back({{"step", step + 1}, {"name", "report_to_speaker"}, {"status", "ok"}});
                 cp["report"] = report.to_json();
                 parent.status = v::IntentionStatus::Completed;

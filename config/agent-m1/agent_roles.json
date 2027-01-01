@@ -25,8 +25,10 @@
         "token_budget": 2048,
         "max_tokens": 384,
         "max_iterations": 4,
+        "max_plan_iterations": 10,
         "max_parallel_workers": 1,
         "allowed_tools": [
+          "manage_plan",
           "dispatch_worker",
           "report_to_speaker",
           "finish_background"
@@ -114,7 +116,7 @@
         },
         "notes": {
           "token_budget": 2048,
-          "max_tokens": 384,
+          "max_tokens": 640,
           "max_iterations": 4,
           "max_excerpt_chars": 1200,
           "read_only": false,
@@ -156,8 +158,10 @@
         "token_budget": 4096,
         "max_tokens": 512,
         "max_iterations": 6,
+        "max_plan_iterations": 14,
         "max_parallel_workers": 3,
         "allowed_tools": [
+          "manage_plan",
           "dispatch_worker",
           "report_to_speaker",
           "finish_background"
