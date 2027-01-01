@@ -119,7 +119,8 @@ static void test_3layer_routing_and_request_orchestrator(const Temp& tmp) {
         check(r == "Baik, sudah saya catat.", "explicit_note reply mismatch");
         check(loop.snapshot().last_route == "explicit-note", "expected explicit-note route");
         conv.acknowledge(t.event, r, true);
-        check(conv.cognitive_snapshot().facts == 1, "explicit note fact not saved");
+        check(conv.cognitive_snapshot().notes == 1 && conv.cognitive_snapshot().facts == 0,
+              "explicit Catat: must save to NoteStore instead of MemoriaStore");
     }
 
     // 2. Imperative command without '?' must NOT be misclassified as chat.natural_statement
@@ -133,6 +134,11 @@ static void test_3layer_routing_and_request_orchestrator(const Temp& tmp) {
 
     // 3. Speaker exposes request_orchestrator(goal, reason, ref_ids?) and honors max_tokens per profile
     {
+        auto seeded = conv.memory_mut().add("atomic.fact", memoria::Json{
+            {"metadata", {{"scope", "global"}, {"domain", "consolidated-memory"}, {"tags", {"helios-9"}}}},
+            {"llm_content", {{"text", "Proyek Helios-9 memiliki Sensor-A 12W dan batas baterai 45W."}}}
+        });
+        check(seeded.ok(), "failed to seed proactive memory fact");
         auto t = conv.begin("Hitung apakah Sensor-A 12W pada Proyek Helios-9 aman terhadap batas baterai 45W?", 4096);
         check(!t.evidence_ids.empty(), "expected Layer-1 evidence_ids populated on grounded turn");
         int speaker_passes = 0;

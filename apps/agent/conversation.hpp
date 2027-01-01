@@ -3,6 +3,7 @@
 #include "history.hpp"
 #include "memory_pipeline.hpp"
 #include "memory_retriever.hpp"
+#include "note_store.hpp"
 #include "utterance.hpp"
 #include "consilium/behavior.hpp"
 #include "consilium/consilium.hpp"
@@ -44,7 +45,7 @@ struct CognitiveSnapshot {
     size_t object_total = 0, object_blocked = 0, object_dormant = 0;
     std::vector<ObjectSummary> ranked_objects;
     std::string last_intent, last_expression, last_delivery;
-    size_t episodes = 0, facts = 0, behaviors = 0;
+    size_t episodes = 0, facts = 0, notes = 0, behaviors = 0;
 };
 
 class Conversation {
@@ -55,6 +56,10 @@ public:
     void acknowledge(const std::string& event, const std::string& text, bool complete);
     void clear();
     const memoria::MemoriaStore& memory() const { return store_; }
+    memoria::MemoriaStore& memory_mut() { return store_; }
+    NoteStore& notes() { return *notes_; }
+    const NoteStore& notes() const { return *notes_; }
+    bool has_any_notes() const { return notes_ && notes_->count() > 0; }
     const std::string& runtime() const { return runtime_; }
     std::optional<behavior::Phase> delivered() const { return delivered_; }
     struct RetentionPruneResult {
@@ -134,6 +139,7 @@ private:
     size_t context_length_ = 0;
     bool parallel_workers_ = false;
     std::unique_ptr<MemoryLedger> ledger_;
+    std::unique_ptr<NoteStore> notes_;
     mutable std::mutex wake_mutex_;
     std::function<void()> memory_wake_;
     History history_;

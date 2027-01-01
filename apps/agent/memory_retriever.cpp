@@ -227,7 +227,8 @@ std::string MemoryRetriever::extract_focused_excerpt(const std::string& text,
                 size_t left = 0;
                 for (size_t right = 0; right < occs.size(); ++right) {
                     ++in_win[occs[right].q_idx];
-                    while (left < right && occs[right].end_pos - occs[left].pos > window) {
+                    while (left < right &&
+                           (occs[right].end_pos - occs[left].pos > window || in_win[occs[left].q_idx] > 1)) {
                         --in_win[occs[left].q_idx];
                         ++left;
                     }
@@ -242,7 +243,8 @@ std::string MemoryRetriever::extract_focused_excerpt(const std::string& text,
                             score += qtokens[occs[k].q_idx].is_target ? 0.6 : 0.25;
                         }
                     }
-                    if (score > best_score) {
+                    if (score > best_score ||
+                        (score == best_score && (occs[right].end_pos - occs[left].pos) < (best_end - best_start))) {
                         best_score = score;
                         best_start = occs[left].pos;
                         best_end = occs[right].end_pos;

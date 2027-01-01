@@ -172,6 +172,9 @@ AgentRolesConfig AgentRolesConfig::defaults() {
             {"report_result"}}},
         {"web", {2048, 384, 4, 700, true,
             {"web_search", "web_fetch", "finish_worker"},
+            {"finish_worker"}}},
+        {"notes", {2048, 384, 4, 1200, false,
+            {"note_list", "note_search", "note_read", "note_create", "note_update", "note_delete", "finish_worker"},
             {"finish_worker"}}}
     };
 
@@ -201,6 +204,9 @@ AgentRolesConfig AgentRolesConfig::defaults() {
             {"report_result"}}},
         {"web", {3072, 512, 6, 1400, true,
             {"web_search", "web_fetch", "finish_worker"},
+            {"finish_worker"}}},
+        {"notes", {3072, 640, 6, 2400, false,
+            {"note_list", "note_search", "note_read", "note_create", "note_update", "note_delete", "finish_worker"},
             {"finish_worker"}}}
     };
     return cfg;

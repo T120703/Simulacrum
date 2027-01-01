@@ -268,17 +268,20 @@ static void test_episode_compact_dedupe_and_graceful_budget(const Temp& tmp) {
         conv.acknowledge(q.event, "", false);
     }
 
-    // 5. Graceful budget fitting (no all-or-nothing drop) with UTF-8 multi-byte notes
+    // 5. Graceful budget fitting (no all-or-nothing drop) with UTF-8 multi-byte proactive memory entries
     {
         conv.clear();
-        const std::string long_note_1 = "Catat: proyek anggrek pertama — sangat panjang dengan emoji 🌱 dan uraian teknis lengkap tentang kalibrasi sensor suhu kelembapan tanah otomatis setiap pagi dan malam hari.";
-        const std::string long_note_2 = "Catat: proyek anggrek kedua — uraian tambahan panjang dengan emoji 🌱 dan dokumentasi pengairan tetes otomatis untuk rumah kaca utara serta catatan pemupukan berkala.";
-        const std::string long_note_3 = "Catat: proyek anggrek ketiga — uraian cadangan panjang dengan emoji 🌱 dan rincian pemantauan cahaya LED spektrum penuh pada setiap rak pembibitan anggrek bulan.";
+        const std::string long_note_1 = "proyek anggrek pertama — sangat panjang dengan emoji 🌱 dan uraian teknis lengkap tentang kalibrasi sensor suhu kelembapan tanah otomatis setiap pagi dan malam hari.";
+        const std::string long_note_2 = "proyek anggrek kedua — uraian tambahan panjang dengan emoji 🌱 dan dokumentasi pengairan tetes otomatis untuk rumah kaca utara serta catatan pemupukan berkala.";
+        const std::string long_note_3 = "proyek anggrek ketiga — uraian cadangan panjang dengan emoji 🌱 dan rincian pemantauan cahaya LED spektrum penuh pada setiap rak pembibitan anggrek bulan.";
         for (const auto& n : {long_note_1, long_note_2, long_note_3}) {
-            auto t = conv.begin(n, 4096);
-            conv.acknowledge(t.event, "Baik, dicatat.", true);
+            check(conv.memory_mut().add("atomic.fact", Json{
+                {"metadata", {{"scope", "global"}, {"domain", "consolidated-memory"}, {"tags", {"anggrek"}}}},
+                {"llm_content", {{"text", n}}}
+            }).ok(), "seed long UTF-8 proactive memory");
         }
-        const std::string tight_query = "Apa isi catatan proyek anggrek?";
+        check(conv.memory_mut().flush().ok(), "flush UTF-8 proactive memories");
+        const std::string tight_query = "Bagaimana kalibrasi proyek anggrek pertama?";
         constexpr size_t tight_budget = 300;
         auto q = conv.begin(tight_query, tight_budget);
         check(q.intents.at(0) != "chat.tidak_tahu",

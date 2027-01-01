@@ -52,21 +52,28 @@ int main() try {
     const auto storage = (tmp.path / "agent").string();
     agent::Conversation conv(storage);
 
-    // Seed long explicit note (> 400 chars) with verbatim token at the very end (past compact max_entry_chars=220).
+    // Seed long atomic memory (> 400 chars) with verbatim token at the very end (past compact max_entry_chars=220).
     const std::string long_note =
-        "Catat: Dokumen teknis Proyek Helios-9 bagian prosedur darurat lapangan menyatakan bahwa setiap operator "
+        "Dokumen teknis Proyek Helios-9 bagian prosedur darurat lapangan menyatakan bahwa setiap operator "
         "wajib memeriksa tegangan baterai utama, membersihkan filter masuk, mencatat suhu ruangan, memverifikasi "
         "koneksi kabel serial, memeriksa status lampu indikator hijau, memastikan katup cadangan tertutup rapat, "
         "dan apabila terjadi lonjakan arus di atas 45W segera masukkan token pemutus darurat XRAY-9921-OMEGA pada panel kontrol.";
+    check(conv.memory_mut().add("atomic.fact", Json{
+        {"metadata", {{"scope", "global"}, {"domain", "consolidated-memory"}, {"tags", {"helios-9"}}}},
+        {"llm_content", {{"text", long_note}}}
+    }).ok(), "seed long atomic fact");
+    check(conv.memory_mut().add("atomic.fact", Json{
+        {"metadata", {{"scope", "global"}, {"domain", "consolidated-memory"}, {"tags", {"helios-9"}}}},
+        {"llm_content", {{"text", "Pada revisi terbaru Proyek Helios-9 batas daya Pompa-B adalah 28W dan kode otorisasi HELIOS-SAFE-774."}}}
+    }).ok(), "seed concise atomic fact");
+    check(conv.memory_mut().flush().ok(), "flush seeded atomic facts");
     {
-        auto t = conv.begin(long_note, 4096);
-        conv.acknowledge(t.event, "Baik, dicatat.", true);
+        auto t = conv.begin("Saya sedang mempelajari dokumen teknis Proyek Helios-9.", 4096);
+        conv.acknowledge(t.event, "Baik, silakan lanjutkan.", true);
     }
-
-    // Also seed a separate concise note for multi-note recovery test.
     {
-        auto t = conv.begin("Catat: Pada revisi terbaru Proyek Helios-9 batas daya Pompa-B adalah 28W dan kode otorisasi HELIOS-SAFE-774.", 4096);
-        conv.acknowledge(t.event, "Baik, dicatat.", true);
+        auto t = conv.begin("Kita juga perlu memperhatikan revisi daya Pompa-B pada Proyek Helios-9.", 4096);
+        conv.acknowledge(t.event, "Dimengerti.", true);
     }
 
     // 1. Level 2 read_excerpt verbatim on long Atomic note + anti-leak on private & hypothesis records

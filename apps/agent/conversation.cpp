@@ -307,6 +307,7 @@ Conversation::Conversation(std::string storage)
         std::filesystem::create_directories(hdir);
         ledger_ = std::make_unique<MemoryLedger>((hdir / "memory_ledger.sqlite").string());
     }
+    notes_ = std::make_unique<NoteStore>((std::filesystem::path(storage_) / "notes.sqlite").string());
     const auto boot_now = now_ms();
     if (ledger_ && retention_cfg_.history.prune_on_startup) {
         ledger_->prune_expired(boot_now, retention_cfg_.history.ttl_ms(), retention_cfg_.history.purge_links);
@@ -867,26 +868,40 @@ void Conversation::save(const Pending& p, const std::string& text) {
         entry.session_id = session_;
         entry.seq_no = 0; // auto-assign monotonic per-session Consilium sequence
         entry.event_id = p.event;
+        std::string saved_note_id;
+        std::string saved_note_title;
+        if (!p.note.empty() && !p.learned && !p.learned_identity && notes_) {
+            auto nrec = notes_->create("", p.note, {"user", session_}, {p.event}, now_ms());
+            saved_note_id = nrec.note_id;
+            saved_note_title = nrec.title;
+            events.push_back({Signal::Note, nrec.note_id, true});
+        }
         entry.timestamp_ms = now_ms();
         entry.voluntas_id = p.task;
         entry.kind = cv::intention_kind_name(cv::IntentionKind::Reply);
         entry.status = cv::intention_status_name(cv::IntentionStatus::Completed);
-        entry.visibility = "public";
+        entry.visibility = saved_note_id.empty() ? "public" : "private";
         entry.route = p.route;
         entry.summary = p.goal_summary;
         entry.expression = p.plan.primary.empty() ? "fallback" : p.plan.primary;
         entry.intents = p.intents;
         entry.context = p.consilium_context;
+        if (!saved_note_id.empty()) {
+            entry.context["input"] = "Menyimpan catatan " + saved_note_id + ": " + saved_note_title;
+            entry.context["note_id"] = saved_note_id;
+            entry.search_text = "catatan " + saved_note_id + " " + saved_note_title;
+        } else {
+            entry.search_text = p.input;
+        }
         entry.context["outcome"] = text;
         entry.context["steps"] = Json::array();
-        entry.search_text = p.input;
         if ((p.learned || p.learned_identity) && !p.answering_event.empty()) {
             entry.links.push_back({"answers", p.answering_event});
         }
         ledger_->append_consilium(entry);
         events.push_back({Signal::Conversation, p.event, true});
         if (asked) events.push_back({Signal::KnowledgeGap, p.event, true});
-        if (!p.note.empty()) {
+        if (!p.note.empty() && (p.learned || p.learned_identity)) {
             Json tags = {"user", session_, p.event};
             if (p.learned) tags.push_back("gap-answer");
             if (p.learned_identity) tags.push_back("interlocutor");
@@ -900,7 +915,7 @@ void Conversation::save(const Pending& p, const std::string& text) {
             checked(store_.flush());
         }
         motivation_->evaluate(events);
-        if (!p.note.empty()) refresh_objects();
+        if (!p.note.empty() && (p.learned || p.learned_identity)) refresh_objects();
         if (ledger_->mark_segment_pending(session_, memory_cfg_.segment_turns)) {
             notify_memory_work();
         }
@@ -1028,6 +1043,7 @@ CognitiveSnapshot Conversation::cognitive_snapshot() const {
     if (auto it = stats.count_by_sector.find("episode"); it != stats.count_by_sector.end()) out.episodes = it->second;
     if (auto it = stats.count_by_sector.find("fact"); it != stats.count_by_sector.end()) out.facts = it->second;
     if (auto it = stats.count_by_sector.find("behavior"); it != stats.count_by_sector.end()) out.behaviors = it->second;
+    out.notes = notes_ ? notes_->count() : 0;
     return out;
 }
 }

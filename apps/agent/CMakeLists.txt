@@ -17,7 +17,7 @@ if(TARGET Simulacrum::ContextusRuntime AND TARGET Simulacrum::Consilium)
         Simulacrum::ContextusRuntime Simulacrum::Consilium)
 endif()
 
-add_library(agent-conversation STATIC agent_roles.cpp utterance.cpp memory_retriever.cpp web_browser.cpp orchestrator.cpp conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
+add_library(agent-conversation STATIC agent_roles.cpp utterance.cpp memory_retriever.cpp note_store.cpp web_browser.cpp orchestrator.cpp conversation.cpp thinking.cpp routing.cpp memory_pipeline.cpp)
 target_include_directories(agent-conversation PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/orchestration/consilium-coordinator/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")
@@ -159,3 +159,8 @@ add_executable(agent-web-browser-tests test_web_browser.cpp)
 target_link_libraries(agent-web-browser-tests PRIVATE agent-conversation)
 add_test(NAME agent-web-browser COMMAND agent-web-browser-tests)
 set_tests_properties(agent-web-browser PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)
+
+add_executable(agent-note-store-tests test_note_store.cpp)
+target_link_libraries(agent-note-store-tests PRIVATE agent-conversation)
+add_test(NAME agent-note-store COMMAND agent-note-store-tests)
+set_tests_properties(agent-note-store PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 25)

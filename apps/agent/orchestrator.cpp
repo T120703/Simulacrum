@@ -221,6 +221,105 @@ void add_worker_tools(machina::ChatInput& chat, const std::vector<std::string>& 
             schema.dump()
         });
     }
+    if (has("note_list")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 50}}},
+                {"tag", {{"type", "string"}}}
+            }},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "note_list",
+            "Daftar ringkas semua catatan tahan lama yang tersimpan (note_id, title, tags, total_chars)",
+            schema.dump()
+        });
+    }
+    if (has("note_search")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"query", {{"type", "string"}}},
+                {"tag", {{"type", "string"}}}
+            }},
+            {"required", Json::array({"query"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "note_search",
+            "Cari catatan tahan lama berdasarkan kata kunci atau tag",
+            schema.dump()
+        });
+    }
+    if (has("note_read")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"note_id", {{"type", "string"}}},
+                {"focus", {{"type", "string"}, {"description", "Opsional: kata kunci fokus untuk catatan sangat panjang"}}},
+                {"offset", {{"type", "integer"}, {"minimum", 0}, {"description", "Opsional: offset karakter untuk membaca bagian lanjutan"}}}
+            }},
+            {"required", Json::array({"note_id"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "note_read",
+            "Baca isi detail catatan tahan lama secara utuh atau per bagian berdasarkan note_id",
+            schema.dump()
+        });
+    }
+    if (has("note_create")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"title", {{"type", "string"}}},
+                {"content", {{"type", "string"}, {"description", "Isi catatan detail dan lengkap"}}},
+                {"tags", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+                {"source_refs", {{"type", "array"}, {"items", {{"type", "string"}}}}}
+            }},
+            {"required", Json::array({"title", "content"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "note_create",
+            "Buat catatan tahan lama baru dengan isi detail, tag, dan referensi sumber",
+            schema.dump()
+        });
+    }
+    if (has("note_update")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {
+                {"note_id", {{"type", "string"}}},
+                {"content", {{"type", "string"}}},
+                {"mode", {{"type", "string"}, {"enum", Json::array({"append", "replace"})}}},
+                {"title", {{"type", "string"}}},
+                {"tags", {{"type", "array"}, {"items", {{"type", "string"}}}}},
+                {"source_refs", {{"type", "array"}, {"items", {{"type", "string"}}}}}
+            }},
+            {"required", Json::array({"note_id", "content"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "note_update",
+            "Perbarui atau tambahkan isi ke catatan tahan lama yang sudah ada",
+            schema.dump()
+        });
+    }
+    if (has("note_delete")) {
+        Json schema = {
+            {"type", "object"},
+            {"properties", {{"note_id", {{"type", "string"}}}}},
+            {"required", Json::array({"note_id"})},
+            {"additionalProperties", false}
+        };
+        chat.tools.push_back({
+            "note_delete",
+            "Hapus catatan tahan lama berdasarkan note_id",
+            schema.dump()
+        });
+    }
     if (has("finish_worker")) {
         Json schema = {
             {"type", "object"},
@@ -420,6 +519,10 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
             worker_sys += " Kamu punya akses browser read-only (web_search, web_fetch). "
                           "Cari sumber relevan lalu buka URL penting dengan web_fetch(url, focus) untuk membaca fakta secara akurat. "
                           "Sertakan URL sumber pada evidence_ids saat memanggil finish_worker.";
+        } else if (task.worker_type == "notes") {
+            worker_sys += " Kamu mengelola Catatan Tahan Lama (terpisah dari memori proaktif) lewat note_list, note_search, "
+                          "note_read, note_create, note_update, dan note_delete. Gunakan note_read(note_id) untuk membaca isi detail "
+                          "secara utuh jika snippet note_search terpotong (truncated=true). Sertakan note_id pada evidence_ids saat finish_worker.";
         }
         chat.messages.push_back({"system", std::move(worker_sys)});
         Json user_payload = {
@@ -606,6 +709,158 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
             continue;
         }
 
+        if (call.name == "note_list") {
+            size_t limit = 20;
+            if (call.args.contains("limit") && call.args.at("limit").is_number_integer()) {
+                limit = static_cast<size_t>(std::clamp<int64_t>(call.args.at("limit").get<int64_t>(), 1, 50));
+            }
+            const auto tag = call.args.value("tag", std::string());
+            Json items = Json::array();
+            for (const auto& s : deps_.conversation.notes().list(limit, tag)) {
+                items.push_back({
+                    {"note_id", s.note_id},
+                    {"title", s.title},
+                    {"tags", s.tags},
+                    {"total_chars", s.total_chars},
+                    {"updated_at_ms", s.updated_at_ms}
+                });
+                gathered_ids.insert(s.note_id);
+                gathered_facts.push_back({s.note_id + " — " + s.title, "notes", s.note_id, "user_note", "public"});
+            }
+            collected_notes.push_back({{"tool", "note_list"}, {"count", items.size()}, {"notes", std::move(items)}});
+            continue;
+        }
+
+        if (call.name == "note_search") {
+            require_orch(call.args.contains("query") && call.args.at("query").is_string(),
+                         "note_search memerlukan query string.");
+            const auto query = call.args.at("query").get<std::string>();
+            const auto tag = call.args.value("tag", std::string());
+            require_clean_field(query);
+            Json hits = Json::array();
+            for (const auto& h : deps_.conversation.notes().search(query, tag, 8, 260)) {
+                hits.push_back({
+                    {"note_id", h.note_id},
+                    {"title", h.title},
+                    {"tags", h.tags},
+                    {"score", h.score},
+                    {"snippet", h.snippet},
+                    {"truncated", h.truncated},
+                    {"total_chars", h.total_chars},
+                    {"updated_at_ms", h.updated_at_ms}
+                });
+                gathered_ids.insert(h.note_id);
+                gathered_facts.push_back({h.title + ": " + h.snippet, "notes", h.note_id, "user_note", "public"});
+            }
+            collected_notes.push_back({{"tool", "note_search"}, {"query", query}, {"hits", std::move(hits)}});
+            continue;
+        }
+
+        if (call.name == "note_read") {
+            require_orch(call.args.contains("note_id") && call.args.at("note_id").is_string(),
+                         "note_read memerlukan note_id string.");
+            const auto note_id = call.args.at("note_id").get<std::string>();
+            const auto focus = call.args.value("focus", std::string());
+            size_t offset = 0;
+            if (call.args.contains("offset") && call.args.at("offset").is_number_integer()) {
+                offset = static_cast<size_t>(std::max<int64_t>(0, call.args.at("offset").get<int64_t>()));
+            }
+            require_clean_field(note_id);
+            if (!focus.empty()) require_clean_field(focus);
+            const auto res = deps_.conversation.notes().read_detail(note_id, focus, offset, cfg.max_excerpt_chars);
+            if (res) {
+                gathered_ids.insert(res->note_id);
+                gathered_facts.push_back({res->title + " — " + res->content, "notes", res->note_id, "user_note", "public"});
+                collected_notes.push_back({
+                    {"tool", "note_read"},
+                    {"found", true},
+                    {"note_id", res->note_id},
+                    {"title", res->title},
+                    {"tags", res->tags},
+                    {"source_refs", res->source_refs},
+                    {"content", res->content},
+                    {"offset", res->offset},
+                    {"next_offset", res->next_offset},
+                    {"total_chars", res->total_chars},
+                    {"has_more", res->has_more}
+                });
+            } else {
+                collected_notes.push_back({{"tool", "note_read"}, {"found", false}, {"note_id", note_id}});
+            }
+            continue;
+        }
+
+        if (call.name == "note_create") {
+            require_orch(call.args.contains("title") && call.args.at("title").is_string() &&
+                         call.args.contains("content") && call.args.at("content").is_string(),
+                         "note_create memerlukan title dan content string.");
+            const auto title = call.args.at("title").get<std::string>();
+            const auto content = call.args.at("content").get<std::string>();
+            require_clean_field(title);
+            require_clean_field(content);
+            const auto tags = read_str_list(call.args, "tags");
+            const auto refs = read_str_list(call.args, "source_refs");
+            const int64_t ts = deps_.now_ms ? deps_.now_ms() : 0;
+            const auto rec = deps_.conversation.notes().create(title, content, tags, refs, ts);
+            gathered_ids.insert(rec.note_id);
+            gathered_facts.push_back({"Catatan dibuat [" + rec.note_id + "] " + rec.title, "notes", rec.note_id, "user_note", "public"});
+            collected_notes.push_back({
+                {"tool", "note_create"},
+                {"ok", true},
+                {"note_id", rec.note_id},
+                {"title", rec.title},
+                {"total_chars", rec.content.size()}
+            });
+            continue;
+        }
+
+        if (call.name == "note_update") {
+            require_orch(call.args.contains("note_id") && call.args.at("note_id").is_string() &&
+                         call.args.contains("content") && call.args.at("content").is_string(),
+                         "note_update memerlukan note_id dan content string.");
+            const auto note_id = call.args.at("note_id").get<std::string>();
+            const auto content = call.args.at("content").get<std::string>();
+            const auto mode = call.args.value("mode", std::string("append"));
+            require_clean_field(note_id);
+            require_clean_field(content);
+            require_orch(mode == "append" || mode == "replace", "mode note_update harus append atau replace.");
+            std::optional<std::string> title_opt;
+            if (call.args.contains("title") && call.args.at("title").is_string()) {
+                title_opt = call.args.at("title").get<std::string>();
+                require_clean_field(*title_opt);
+            }
+            std::optional<std::vector<std::string>> tags_opt;
+            if (call.args.contains("tags")) tags_opt = read_str_list(call.args, "tags");
+            std::optional<std::vector<std::string>> refs_opt;
+            if (call.args.contains("source_refs")) refs_opt = read_str_list(call.args, "source_refs");
+            const int64_t ts = deps_.now_ms ? deps_.now_ms() : 0;
+            const auto rec = deps_.conversation.notes().update(note_id, content, mode, title_opt, tags_opt, refs_opt, ts);
+            if (rec) {
+                gathered_ids.insert(rec->note_id);
+                gathered_facts.push_back({"Catatan diperbarui [" + rec->note_id + "] " + rec->title, "notes", rec->note_id, "user_note", "public"});
+                collected_notes.push_back({
+                    {"tool", "note_update"},
+                    {"ok", true},
+                    {"note_id", rec->note_id},
+                    {"title", rec->title},
+                    {"total_chars", rec->content.size()}
+                });
+            } else {
+                collected_notes.push_back({{"tool", "note_update"}, {"ok", false}, {"note_id", note_id}});
+            }
+            continue;
+        }
+
+        if (call.name == "note_delete") {
+            require_orch(call.args.contains("note_id") && call.args.at("note_id").is_string(),
+                         "note_delete memerlukan note_id string.");
+            const auto note_id = call.args.at("note_id").get<std::string>();
+            require_clean_field(note_id);
+            const bool removed = deps_.conversation.notes().remove(note_id);
+            collected_notes.push_back({{"tool", "note_delete"}, {"ok", removed}, {"note_id", note_id}});
+            continue;
+        }
+
         if (call.name == "finish_worker") {
             require_orch(call.args.contains("status") && call.args.at("status").is_string() &&
                          call.args.contains("summary") && call.args.at("summary").is_string(),
@@ -728,6 +983,7 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                 "tetap gunakan grounding_status='grounded', isi conclusion hanya dengan bagian terverifikasi, dan cantumkan bagian yang belum ditemukan pada open_gaps. "
                 "(2) Jika ada angka, penjumlahan, batas, atau revisi terbaru, rincikan setiap komponen perhitungan secara eksplisit (mis. A + B + C = total vs batas) agar tidak tertukar. "
                 "(3) Jika pengguna meminta mencari/mengumpulkan informasi dari internet, Wikipedia, atau membuka URL, delegasikan ke worker bertipe 'web' (boleh beberapa subtugas independen lewat tasks[]). "
+                "(4) Catatan tahan lama terpisah dari memori proaktif dan bersifat reaktif: delegasikan ke worker bertipe 'notes' (note_list, note_search, note_read, note_create, note_update, note_delete) saat pengguna meminta melihat/membaca/membuat/memperbarui catatan atau saat memori tidak memiliki jawaban. Jika tugas menggabungkan riset web dan catatan, gunakan worker 'web' lalu 'notes' (atau paralel via tasks[]). "
                 "Panggil tepat satu fungsi."});
             chat.messages.push_back({"user", user_payload.dump()});
             add_orchestrator_tools(chat, step_tools, request.background);

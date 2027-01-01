@@ -329,46 +329,93 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
     const bool social_unknown = pending.grounding_mode == "social_unknown";
     const bool social_known = pending.grounding_mode == "social_known";
     const bool explicit_note_mode = pending.grounding_mode == "explicit_note";
-    const bool natural_statement = pending.grounding_mode == "natural_statement";
+    bool natural_statement = pending.grounding_mode == "natural_statement";
     bool verify_evidence = pending.grounding_mode == "verify_evidence";
     const std::string unknown = !pending.plan.response.empty()
         ? pending.plan.response
         : (social_unknown ? "Halo, siapa kamu?" : "Saya tidak tahu karena belum menemukan ingatan yang sesuai.");
+    const bool web_task = !explicit_note_mode && needs_web_research(pending.input) &&
+                          role_profile.worker("web") != nullptr;
+    const bool notes_task = !explicit_note_mode && needs_notes_access(pending.input) &&
+                            role_profile.worker("notes") != nullptr;
     if (missing) {
         route="memory-miss";
-        const bool web_task = needs_web_research(pending.input) && role_profile.worker("web") != nullptr;
-        // Option B (M11 Stage 4 + M12 Web Worker): 1x Orchestrator escalation before giving up,
-        // when local memory is non-empty (deep retrieval) OR when the user explicitly requests web/browser research.
-        if ((web_task || (conversation_.memory_cfg_.enabled && conversation_.has_any_memory())) &&
-            (web_task || turn.utterance.is_question || turn.utterance.is_command)) {
+        // Option B (M11 Stage 4 + M12 Web/Notes Workers): 1x Orchestrator escalation before giving up,
+        // when local memory/notes exist OR when the user explicitly requests web/notes tool access.
+        const bool can_escalate =
+            web_task || notes_task ||
+            (conversation_.memory_cfg_.enabled &&
+             (conversation_.has_any_memory() || conversation_.has_any_notes()));
+        if (can_escalate && (web_task || notes_task || turn.utterance.is_question || turn.utterance.is_command)) {
             if (on_status) {
-                on_status(web_task ? "Menelusuri web lewat Orchestrator & Web Worker..."
-                                   : "Menelusuri memori lebih dalam lewat Orchestrator...");
+                if (web_task && notes_task) on_status("Menjalankan riset web & catatan lewat Orchestrator...");
+                else if (web_task) on_status("Menelusuri web lewat Orchestrator & Web Worker...");
+                else if (notes_task) on_status("Mengakses catatan tahan lama lewat Orchestrator & Notes Worker...");
+                else on_status("Menelusuri memori & catatan lewat Orchestrator...");
             }
             OrchestrationRequest oreq;
             oreq.session_id = conversation_.session_;
             oreq.turn_event = turn.event;
             oreq.turn_revision = turn.revision;
-            oreq.correlation_id = turn.event + (web_task ? "/orch-web" : "/orch-miss");
+            oreq.correlation_id = turn.event + (web_task ? "/orch-web" : (notes_task ? "/orch-notes" : "/orch-miss"));
             oreq.input = pending.input;
-            oreq.goal = web_task
-                ? ("Kumpulkan dan verifikasi informasi web melalui worker 'web' untuk: " + pending.input)
-                : ("Cari dan verifikasi bukti memori untuk menjawab: " + pending.input);
-            oreq.reason = web_task ? "web_research" : "memory_miss_deep_retrieval";
+            if (web_task && notes_task) {
+                oreq.goal = "Kumpulkan informasi melalui worker 'web' dan simpan/baca catatan detail melalui worker 'notes' untuk: " + pending.input;
+                oreq.reason = "web_and_notes_task";
+            } else if (web_task) {
+                oreq.goal = "Kumpulkan dan verifikasi informasi web melalui worker 'web' untuk: " + pending.input;
+                oreq.reason = "web_research";
+            } else if (notes_task) {
+                oreq.goal = "Akses, baca, atau kelola catatan tahan lama melalui worker 'notes' untuk: " + pending.input;
+                oreq.reason = "notes_access";
+            } else {
+                oreq.goal = "Cari dan verifikasi bukti di memori ('retrieval') dan catatan ('notes') untuk menjawab: " + pending.input;
+                oreq.reason = "memory_miss_deep_retrieval";
+            }
             try {
                 auto orep = orchestrate(turn, oreq, cancel);
                 if (cancel->load() || orep.status == "cancelled") return {};
                 if (orep.status == "ok" && orep.grounding_status == "grounded" &&
                     (!orep.conclusion.empty() || !orep.verified_evidence.empty())) {
                     missing = false;
+                    natural_statement = false;
                     verify_evidence = true;
-                    route = web_task ? "orchestrator-web" : "orchestrator-recovery";
+                    route = web_task ? "orchestrator-web"
+                                     : (notes_task ? "orchestrator-notes" : "orchestrator-recovery");
                     report = orep.to_json().dump();
                 }
             } catch (const std::exception&) {
                 if (cancel->load()) return {};
                 // Safe fallback: preserve strict Layer-1 memory-miss grounding on any orchestrator failure.
             }
+        }
+    } else if (notes_task || web_task) {
+        if (on_status) {
+            on_status(web_task ? "Menjalankan Orchestrator (web & catatan)..."
+                               : "Mengakses catatan tahan lama lewat Orchestrator & Notes Worker...");
+        }
+        OrchestrationRequest oreq;
+        oreq.session_id = conversation_.session_;
+        oreq.turn_event = turn.event;
+        oreq.turn_revision = turn.revision;
+        oreq.correlation_id = turn.event + (web_task ? "/orch-web" : "/orch-notes");
+        oreq.input = pending.input;
+        oreq.goal = (web_task && notes_task)
+            ? ("Kumpulkan informasi web ('web') dan kelola catatan ('notes') untuk: " + pending.input)
+            : (web_task ? ("Kumpulkan informasi web ('web') untuk: " + pending.input)
+                        : ("Akses atau kelola catatan tahan lama ('notes') untuk: " + pending.input));
+        oreq.reason = (web_task && notes_task) ? "web_and_notes_task" : (web_task ? "web_research" : "notes_access");
+        try {
+            auto orep = orchestrate(turn, oreq, cancel);
+            if (cancel->load() || orep.status == "cancelled") return {};
+            if (orep.status == "ok" && (!orep.conclusion.empty() || !orep.verified_evidence.empty())) {
+                natural_statement = false;
+                verify_evidence = true;
+                route = web_task ? "orchestrator-web" : "orchestrator-notes";
+                report = orep.to_json().dump();
+            }
+        } catch (const std::exception&) {
+            if (cancel->load()) return {};
         }
     }
     else if (social_unknown || social_known) route="social-greeting";
