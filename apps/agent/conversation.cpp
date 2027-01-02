@@ -376,13 +376,18 @@ Conversation::RetentionPruneResult Conversation::enforce_retention(int64_t now_m
 }
 
 std::string Conversation::active_role_profile_name(size_t budget) const {
+    if (const char* env = std::getenv("SIMULACRUM_AGENT_ROLE_PROFILE"); env && *env) {
+        const std::string p(env);
+        if (p == "tiny" || p == "compact" || p == "standard") return p;
+    }
     const size_t effective_ctx = context_length_ > 0 ? context_length_ : budget;
     return roles_cfg_.select_profile_name(effective_ctx);
 }
 
 const RoleProfileConfig& Conversation::active_role_profile(size_t budget) const {
-    const size_t effective_ctx = context_length_ > 0 ? context_length_ : budget;
-    return roles_cfg_.select_profile(effective_ctx);
+    const auto name = active_role_profile_name(budget);
+    if (name == "tiny") return roles_cfg_.tiny;
+    return name == "standard" ? roles_cfg_.standard : roles_cfg_.compact;
 }
 
 void Conversation::refresh_objects() {

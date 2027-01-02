@@ -306,11 +306,112 @@ static void test_episode_compact_dedupe_and_graceful_budget(const Temp& tmp) {
     }
 }
 
+static void test_tiny_profile_and_small_llm_simplifications(const Temp& tmp) {
+    // 1. Verify tiny profile flags from agent_roles.json
+    std::ifstream in("config/agent-m1/agent_roles.json");
+    check(static_cast<bool>(in), "open config/agent-m1/agent_roles.json");
+    const auto cfg = agent::AgentRolesConfig::from_json(Json::parse(in));
+    check(cfg.tiny.name == "tiny", "tiny profile name");
+    check(cfg.tiny.speaker.plain_text_fallback && cfg.tiny.speaker.concise_prompts,
+          "tiny speaker must enable plain_text_fallback and concise_prompts");
+    check(cfg.tiny.orchestrator.flat_plan_mode, "tiny orchestrator must enable flat_plan_mode");
+    const auto* tiny_notes = cfg.tiny.worker("notes");
+    check(tiny_notes != nullptr && tiny_notes->narrow_tools, "tiny notes worker must enable narrow_tools");
+
+    // 2. Activate tiny profile via SIMULACRUM_AGENT_ROLE_PROFILE=tiny
+    struct EnvGuard {
+        EnvGuard() { setenv("SIMULACRUM_AGENT_ROLE_PROFILE", "tiny", 1); }
+        ~EnvGuard() { unsetenv("SIMULACRUM_AGENT_ROLE_PROFILE"); }
+    } env_guard;
+
+    agent::Conversation conv((tmp.path / "tiny-store").string());
+    conv.set_context_length(4096);
+    check(conv.active_role_profile_name(4096) == "tiny", "env override selects tiny profile");
+
+    // 2a. Speaker plain-text fallback on direct persona refusal (no JSON wrapper!)
+    int orch_calls = 0;
+    bool saw_flat_plan_schema = false;
+    bool saw_narrowed_notes_tools = false;
+    agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest& req) -> std::string {
+        const auto& chat = std::get<machina::ChatInput>(req.input);
+        if (req.session_id == "lam-orchestrator") {
+            ++orch_calls;
+            if (orch_calls == 1) {
+                for (const auto& tool : chat.tools) {
+                    if (tool.name == "manage_plan" &&
+                        tool.parameters.find("steps_text") != std::string::npos &&
+                        tool.parameters.find("\"steps\"") == std::string::npos) {
+                        saw_flat_plan_schema = true;
+                    }
+                }
+                return "<tool_call>" + Json{
+                    {"name", "manage_plan"},
+                    {"arguments", {{"action", "create"}, {"steps_text", "1. [notes] Tulis bab 1\n2. [notes] Tulis bab 2"}}}
+                }.dump() + "</tool_call>";
+            }
+            if (orch_calls == 2) {
+                // Intentionally omit plan_step_id to verify C++ auto-step progression!
+                return "<tool_call>" + Json{
+                    {"name", "dispatch_worker"},
+                    {"arguments", {{"worker_type", "notes"}, {"brief", "Tulis bab 1 cerita singkat dan simpan ke catatan"}}}
+                }.dump() + "</tool_call>";
+            }
+            return "<tool_call>" + Json{
+                {"name", "report_to_speaker"},
+                {"arguments", {{"conclusion", "Bab 1 selesai ditulis."}, {"grounding_status", "grounded"}, {"evidence_ids", Json::array()}}}
+            }.dump() + "</tool_call>";
+        }
+        // Notes Worker call: check tool narrowing (write phase -> <= 4 tools, no note_search/note_list)
+        if (req.session_id == "lam-worker-notes") {
+            bool has_search = false;
+            bool has_create = false;
+            for (const auto& tool : chat.tools) {
+                if (tool.name == "note_search" || tool.name == "note_list") has_search = true;
+                if (tool.name == "note_create") has_create = true;
+            }
+            if (has_create && !has_search && chat.tools.size() <= 4) {
+                saw_narrowed_notes_tools = true;
+            }
+            return "<tool_call>" + Json{
+                {"name", "finish_worker"},
+                {"arguments", {{"status", "ok"}, {"summary", "Bab 1 tersimpan."}, {"evidence_ids", Json::array()}}}
+            }.dump() + "</tool_call>";
+        }
+        return R"({"type":"public","text":"ok"})";
+    });
+
+    // Test Speaker plain-text refusal on system-direction turn in tiny profile
+    auto t_sd = conv.begin("Batalkan tugas #1 sekarang", 4096);
+    check(t_sd.role_profile == "tiny", "turn uses tiny profile");
+    auto r_sd = loop.respond(t_sd, [&](const machina::GenerateRequest&) -> std::string {
+        return "Tidak mau, aku masih ingin melanjutkan tugas ini.";
+    });
+    check(r_sd == "Tidak mau, aku masih ingin melanjutkan tugas ini.",
+          "tiny speaker plain_text_fallback failed: " + r_sd);
+    conv.acknowledge(t_sd.event, r_sd, true);
+
+    // Test Orchestrator flat plan + C++ auto-step progression + Notes Worker tool narrowing
+    auto t_orch = conv.begin("Buatkan cerita 2 bab di catatan", 4096);
+    agent::OrchestrationRequest oreq;
+    oreq.input = "Buatkan cerita 2 bab di catatan";
+    oreq.goal = "Tulis cerita 2 bab ke catatan";
+    oreq.reason = "notes_access";
+    auto orep = loop.orchestrate(t_orch, oreq);
+    check(orep.status == "ok", "tiny orchestrator failed: " + orep.status);
+    check(saw_flat_plan_schema, "tiny orchestrator must expose flat steps_text schema");
+    check(saw_narrowed_notes_tools, "tiny notes worker must narrow tools on write brief");
+    check(orep.plan.size() == 2 && orep.plan[0].id == "S1" && orep.plan[0].status == "done" &&
+          orep.plan[1].id == "S2" && orep.plan[1].status == "pending",
+          "expected C++ auto-step progression to mark S1 done even without plan_step_id");
+    conv.acknowledge(t_orch.event, "", false);
+}
+
 int main() try {
     Temp tmp;
     test_config_and_tool_matrix(tmp);
     test_utf8_truncation();
     test_episode_compact_dedupe_and_graceful_budget(tmp);
+    test_tiny_profile_and_small_llm_simplifications(tmp);
     std::cout << "PASS agent-roles\n";
     return 0;
 } catch (const std::exception& e) {

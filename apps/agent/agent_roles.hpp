@@ -19,6 +19,8 @@ struct SpeakerRoleConfig {
     std::vector<std::string> disallowed_grounding_modes = {
         "memory_miss", "social_unknown", "natural_statement", "explicit_note"
     };
+    bool plain_text_fallback = false;
+    bool concise_prompts = false;
 
     bool tool_allowed(const std::string& tool_name, const std::string& grounding_mode) const;
 };
@@ -35,6 +37,7 @@ struct OrchestratorRoleConfig {
     std::vector<std::string> closing_tools = {
         "report_to_speaker", "finish_background"
     };
+    bool flat_plan_mode = false;
 
     std::vector<std::string> tools_for_step(size_t step_index, size_t max_steps = 0) const;
 };
@@ -47,6 +50,7 @@ struct WorkerRoleConfig {
     bool read_only = true;
     std::vector<std::string> allowed_tools;
     std::vector<std::string> closing_tools;
+    bool narrow_tools = false;
 
     std::vector<std::string> tools_for_step(size_t step_index, size_t max_steps = 0) const;
 };
@@ -62,7 +66,9 @@ struct RoleProfileConfig {
 
 struct AgentRolesConfig {
     std::string default_profile = "auto";
+    size_t tiny_threshold_context = 0;
     size_t compact_threshold_context = 8192;
+    RoleProfileConfig tiny;
     RoleProfileConfig compact;
     RoleProfileConfig standard;
 

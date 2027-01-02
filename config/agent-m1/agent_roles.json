@@ -1,7 +1,150 @@
 {
   "default_profile": "auto",
+  "tiny_threshold_context": 0,
   "compact_threshold_context": 8192,
   "profiles": {
+    "tiny": {
+      "speaker": {
+        "token_budget": 768,
+        "max_tokens": 200,
+        "history_window_turns": 2,
+        "max_evidence_hits": 2,
+        "max_entry_chars": 160,
+        "dedupe_active_chat": true,
+        "episode_render_mode": "compact",
+        "plain_text_fallback": true,
+        "concise_prompts": true,
+        "allowed_tools": [
+          "request_orchestrator",
+          "manage_tasks"
+        ],
+        "disallowed_grounding_modes": [
+          "memory_miss",
+          "social_unknown",
+          "natural_statement",
+          "explicit_note"
+        ]
+      },
+      "orchestrator": {
+        "token_budget": 1536,
+        "max_tokens": 256,
+        "max_iterations": 3,
+        "max_plan_iterations": 6,
+        "max_parallel_workers": 1,
+        "flat_plan_mode": true,
+        "allowed_tools": [
+          "manage_plan",
+          "dispatch_worker",
+          "report_to_speaker",
+          "finish_background"
+        ],
+        "closing_tools": [
+          "report_to_speaker",
+          "finish_background"
+        ]
+      },
+      "workers": {
+        "retrieval": {
+          "token_budget": 1024,
+          "max_tokens": 192,
+          "max_iterations": 3,
+          "max_excerpt_chars": 240,
+          "read_only": true,
+          "narrow_tools": true,
+          "allowed_tools": [
+            "search_memory",
+            "read_excerpt",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "analysis": {
+          "token_budget": 1024,
+          "max_tokens": 192,
+          "max_iterations": 2,
+          "max_excerpt_chars": 240,
+          "read_only": true,
+          "narrow_tools": true,
+          "allowed_tools": [
+            "recall",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "consolidation": {
+          "token_budget": 1536,
+          "max_tokens": 256,
+          "max_iterations": 2,
+          "max_excerpt_chars": 360,
+          "read_only": false,
+          "narrow_tools": true,
+          "allowed_tools": [
+            "compress_episode",
+            "recall",
+            "commit_atomic"
+          ],
+          "closing_tools": [
+            "compress_episode",
+            "commit_atomic"
+          ]
+        },
+        "exploration": {
+          "token_budget": 1024,
+          "max_tokens": 192,
+          "max_iterations": 2,
+          "max_excerpt_chars": 240,
+          "read_only": true,
+          "narrow_tools": true,
+          "allowed_tools": [
+            "choose_focus",
+            "report_result"
+          ],
+          "closing_tools": [
+            "report_result"
+          ]
+        },
+        "web": {
+          "token_budget": 1536,
+          "max_tokens": 256,
+          "max_iterations": 3,
+          "max_excerpt_chars": 450,
+          "read_only": true,
+          "narrow_tools": true,
+          "allowed_tools": [
+            "web_search",
+            "web_fetch",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "notes": {
+          "token_budget": 1536,
+          "max_tokens": 384,
+          "max_iterations": 3,
+          "max_excerpt_chars": 640,
+          "read_only": false,
+          "narrow_tools": true,
+          "allowed_tools": [
+            "note_list",
+            "note_search",
+            "note_read",
+            "note_create",
+            "note_update",
+            "note_delete",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        }
+      }
+    },
     "compact": {
       "speaker": {
         "token_budget": 1024,
