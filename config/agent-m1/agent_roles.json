@@ -27,7 +27,7 @@
       },
       "orchestrator": {
         "token_budget": 1536,
-        "max_tokens": 256,
+        "max_tokens": 384,
         "max_iterations": 3,
         "max_plan_iterations": 6,
         "max_parallel_workers": 1,
@@ -62,13 +62,41 @@
         },
         "analysis": {
           "token_budget": 1024,
-          "max_tokens": 192,
+          "max_tokens": 384,
           "max_iterations": 2,
           "max_excerpt_chars": 240,
           "read_only": true,
           "narrow_tools": true,
           "allowed_tools": [
             "recall",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "compute": {
+          "token_budget": 512,
+          "max_tokens": 64,
+          "max_iterations": 1,
+          "max_excerpt_chars": 240,
+          "read_only": true,
+          "narrow_tools": true,
+          "allowed_tools": [
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "verify": {
+          "token_budget": 512,
+          "max_tokens": 64,
+          "max_iterations": 1,
+          "max_excerpt_chars": 240,
+          "read_only": true,
+          "narrow_tools": true,
+          "allowed_tools": [
             "finish_worker"
           ],
           "closing_tools": [
@@ -167,7 +195,7 @@
       },
       "orchestrator": {
         "token_budget": 2048,
-        "max_tokens": 384,
+        "max_tokens": 512,
         "max_iterations": 4,
         "max_plan_iterations": 10,
         "max_parallel_workers": 1,
@@ -201,12 +229,38 @@
         },
         "analysis": {
           "token_budget": 1536,
-          "max_tokens": 256,
+          "max_tokens": 512,
           "max_iterations": 3,
           "max_excerpt_chars": 360,
           "read_only": true,
           "allowed_tools": [
             "recall",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "compute": {
+          "token_budget": 512,
+          "max_tokens": 64,
+          "max_iterations": 1,
+          "max_excerpt_chars": 360,
+          "read_only": true,
+          "allowed_tools": [
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "verify": {
+          "token_budget": 512,
+          "max_tokens": 64,
+          "max_iterations": 1,
+          "max_excerpt_chars": 360,
+          "read_only": true,
+          "allowed_tools": [
             "finish_worker"
           ],
           "closing_tools": [
@@ -335,12 +389,38 @@
         },
         "analysis": {
           "token_budget": 3072,
-          "max_tokens": 512,
+          "max_tokens": 1024,
           "max_iterations": 4,
           "max_excerpt_chars": 720,
           "read_only": true,
           "allowed_tools": [
             "recall",
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "compute": {
+          "token_budget": 1024,
+          "max_tokens": 64,
+          "max_iterations": 1,
+          "max_excerpt_chars": 720,
+          "read_only": true,
+          "allowed_tools": [
+            "finish_worker"
+          ],
+          "closing_tools": [
+            "finish_worker"
+          ]
+        },
+        "verify": {
+          "token_budget": 1024,
+          "max_tokens": 64,
+          "max_iterations": 1,
+          "max_excerpt_chars": 720,
+          "read_only": true,
+          "allowed_tools": [
             "finish_worker"
           ],
           "closing_tools": [

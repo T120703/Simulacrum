@@ -964,7 +964,7 @@ ThinkingLoop::Id ThinkingLoop::schedule_background_task(const std::string& input
         [this] { return active_ms(); },
         {},
         {},
-        consilium::detail::AssistancePolicy::timeout_ms,
+        Orchestrator::default_timeout_ms,
         conversation_.parallel_workers_supported()
     };
     Id id = 0;
@@ -1164,7 +1164,7 @@ bool ThinkingLoop::step_background_multitask(std::unique_lock<std::mutex>& lock)
             [this] { return active_ms(); },
             {},
             std::move(custom_worker),
-            consilium::detail::AssistancePolicy::timeout_ms,
+            Orchestrator::default_timeout_ms,
             conversation_.parallel_workers_supported()
         };
         Orchestrator orch(std::move(deps));

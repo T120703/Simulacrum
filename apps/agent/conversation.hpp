@@ -80,6 +80,21 @@ public:
     const UtteranceConfig& utterance_config() const { return utterance_cfg_; }
     std::string active_role_profile_name(size_t budget = 0) const;
     const RoleProfileConfig& active_role_profile(size_t budget = 0) const;
+    struct WorkerRouteDetail {
+        std::string worker;
+        float score = 0.0f;
+        float step_score = 0.0f;
+        float goal_score = 0.0f;
+        std::string source; // "structural" | "intentio_step" | "intentio_goal_attention" | "fallback"
+    };
+    WorkerRouteDetail route_worker_with_attention(const std::string& text,
+                                                  const std::string& task_goal,
+                                                  const std::vector<std::string>& allowed_workers = {},
+                                                  const std::string& fallback = "analysis");
+    std::string route_worker_by_intentio(const std::string& text,
+                                         const std::vector<std::string>& allowed_workers = {},
+                                         const std::string& fallback = "analysis",
+                                         const std::string& task_goal = "");
 
 private:
     friend class ThinkingLoop;

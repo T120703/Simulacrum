@@ -64,7 +64,8 @@ int main(int argc, char** argv) try {
         const auto* text = result.value.as_text();
         if (!text || (result.value.finish_reason != machina::FinishReason::EOG &&
                       result.value.finish_reason != machina::FinishReason::StopString))
-            throw std::runtime_error("Thinking tidak menghasilkan keluaran lengkap.");
+            throw std::runtime_error(std::string("Thinking tidak menghasilkan keluaran lengkap (") +
+                                     machina::finish_reason_name(result.value.finish_reason) + ").");
         return text->text;
     };
     auto thinking = std::make_unique<agent::ThinkingLoop>(conversation,budget,think);

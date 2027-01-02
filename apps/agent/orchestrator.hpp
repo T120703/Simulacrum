@@ -105,6 +105,8 @@ public:
         const WorkerRoleConfig&,
         const std::shared_ptr<std::atomic<bool>>& cancel)>;
 
+    static constexpr int64_t default_timeout_ms = 600000;
+
     struct Dependencies {
         Conversation& conversation;
         consilium::voluntas::IVoluntasEngine& agenda;
@@ -114,7 +116,7 @@ public:
         ClockMs active_ms;
         TurnValidator check_turn;
         WorkerExecutor custom_worker; // Optional override (defaults to built-in scoped worker loop)
-        int64_t timeout_ms = 60000;
+        int64_t timeout_ms = default_timeout_ms;
         bool parallel_workers_supported = false;
     };
 

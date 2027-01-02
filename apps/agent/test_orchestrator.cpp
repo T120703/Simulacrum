@@ -1,4 +1,7 @@
 #include "thinking.hpp"
+#include "compute_worker.hpp"
+#include "verify_worker.hpp"
+#include "template_tool_call.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -24,7 +27,32 @@ struct Temp {
     ~Temp() { std::error_code ec; fs::remove_all(path, ec); }
 };
 
+static void check_native_calls() {
+    machina::ChatInput chat;
+    chat.tools.push_back({"manage_plan", "", R"({"properties":{"action":{"type":"string","enum":["create"]},"steps_text":{"type":"string"},"steps":{"type":"array"}},"required":["action"]})"});
+    machina::GenerateRequest req;
+    req.input = chat;
+    const std::string start = "<tool_call>\n<function=manage_plan>\n";
+    const std::string action = "<parameter=action>\ncreate\n</parameter>\n";
+    const std::string end = "</function>\n</tool_call>";
+    auto valid = start+action+"<parameter=steps_text>\nA <= 10\nB >= 2\n</parameter>"+end;
+    auto decoded = agent::normalize_tool_call(valid, req);
+    check(decoded.find("A <= 10\\nB >= 2")!=std::string::npos,"multiline steps");
+    check(agent::normalize_tool_call(decoded, req)==decoded, "JSON compatibility");
+    for (const auto& bad : {valid+valid, valid+"extra", start+action, start+action+action+end,
+             start+end, start+action+"<parameter=steps>not-json</parameter>"+end,
+             start+action+"<parameter=steps>[{\"a\":1,\"a\":2}]</parameter>"+end,
+             start+action+"<parameter=unknown>x</parameter>"+end,
+             "<tool_call><function=note_delete>"+action+end}) {
+        bool rejected = false;
+        try { (void)agent::normalize_tool_call(bad, req); }
+        catch (const std::runtime_error&) { rejected=true; }
+        check(rejected, "malformed or unauthorized native call");
+    }
+}
+
 int main() try {
+    check_native_calls();
     Temp tmp;
     const auto gcfg = tmp.path / "grounding.json";
     const auto mcfg = tmp.path / "memory.json";
@@ -375,6 +403,292 @@ int main() try {
             return g.find("S4") != std::string::npos;
         }), "unfinished pending plan step S4 must be surfaced in open_gaps");
         conv.acknowledge(t.event, "", false);
+    }
+
+    // 7. Grounding gate: if all dispatched workers fail on input_plan, report_to_speaker cannot claim "grounded".
+    {
+        int step_num = 0;
+        size_t observed_max_tokens = 0;
+        agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest&) -> std::string {
+            ++step_num;
+            if (step_num == 1) {
+                return R"(<tool_call>{"name":"manage_plan","arguments":{"action":"create","steps_text":"[analysis] Evaluasi penempatan"}}</tool_call>)";
+            }
+            if (step_num == 2) {
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"analysis","plan_step_id":"S1","brief":"Evaluasi penempatan"}}</tool_call>)";
+            }
+            return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"Kesimpulan karangan tanpa worker","evidence_ids":["S1"],"grounding_status":"grounded"}}</tool_call>)";
+        });
+
+        auto t = conv.begin("Analisis data berikut: S1=100, S2=100, A=40, B=60.", 4096);
+        agent::OrchestrationRequest oreq;
+        oreq.input = "Analisis data berikut: S1=100, S2=100, A=40, B=60.";
+        oreq.goal = "Selesaikan dari data input saja.";
+        oreq.reason = "input_plan";
+        auto rep = loop.orchestrate(t, oreq, {}, [&](const agent::WorkerTask&,
+                                                     const agent::WorkerRoleConfig& cfg,
+                                                     const std::shared_ptr<std::atomic<bool>>&) -> agent::WorkerResult {
+            observed_max_tokens = cfg.max_tokens;
+            throw std::runtime_error("Thinking tidak menghasilkan keluaran lengkap (length).");
+        });
+        check(observed_max_tokens >= 512, "input_plan analysis worker must have max_tokens >= 512");
+        check(rep.grounding_status == "empty", "grounding gate must downgrade grounded to empty when all workers fail");
+        check(std::any_of(rep.open_gaps.begin(), rep.open_gaps.end(), [](const std::string& g) {
+            return g.find("S1") != std::string::npos;
+        }), "failed plan step S1 must be surfaced in open_gaps");
+        conv.acknowledge(t.event, "", false);
+    }
+
+    // 8. input_plan plan_step_id synchronization: re-dispatching an already-done step advances to pending S1
+    //    and never overwrites a completed step's status with failed.
+    {
+        int step_num = 0;
+        bool saw_next_pending_hint = false;
+        agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest& req) -> std::string {
+            const auto& chat = std::get<machina::ChatInput>(req.input);
+            const auto payload = Json::parse(chat.messages.back().content);
+            ++step_num;
+            if (step_num == 1) {
+                return R"(<tool_call>{"name":"manage_plan","arguments":{"action":"create","steps_text":"[analysis] Langkah satu\n[analysis] Langkah dua"}}</tool_call>)";
+            }
+            if (step_num == 2) {
+                // Model intentionally skips S1 and dispatches S2 first.
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"analysis","plan_step_id":"S2","brief":"Kerjakan S2"}}</tool_call>)";
+            }
+            if (step_num == 3) {
+                if (payload.value("next_plan_step_id", "") == "S1") saw_next_pending_hint = true;
+                // Model erroneously repeats S2 even though S2 is already done and S1 is still pending.
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"analysis","plan_step_id":"S2","brief":"Kerjakan sisa"}}</tool_call>)";
+            }
+            return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"S1 dan S2 terverifikasi.","evidence_ids":[],"grounding_status":"grounded"}}</tool_call>)";
+        });
+
+        auto t = conv.begin("Analisis data berikut: X=10, Y=20.", 4096);
+        agent::OrchestrationRequest oreq;
+        oreq.input = "Analisis data berikut: X=10, Y=20.";
+        oreq.goal = "Selesaikan dari data input saja.";
+        oreq.reason = "input_plan";
+        auto rep = loop.orchestrate(t, oreq, {}, [](const agent::WorkerTask&,
+                                                    const agent::WorkerRoleConfig&,
+                                                    const std::shared_ptr<std::atomic<bool>>&) {
+            agent::WorkerResult r;
+            r.status = "ok";
+            r.summary = "Terverifikasi";
+            return r;
+        });
+        check(saw_next_pending_hint, "expected next_plan_step_id=S1 hint in user_payload");
+        check(rep.status == "ok" && rep.grounding_status == "grounded", "expected grounded report after S1 and S2 done");
+        check(rep.plan.size() == 2 && rep.plan[0].status == "done" && rep.plan[1].status == "done",
+              "both S1 and S2 must be done without looping on S2");
+        conv.acknowledge(t.event, "", false);
+    }
+
+    // 9. Deterministic scientific-calculator compute worker (direct evaluator + Orchestrator dispatch with 0 worker LLM calls).
+    {
+        // Direct scientific calculator checks
+        const auto r1 = agent::evaluate_compute_brief(
+            "a = -2^2\n"
+            "b = 2^3^2\n"
+            "c = 2^-3\n"
+            "d = sqrt(144) + cbrt(27) + ln(e^3) + log10(1000) + log(2, 32)\n"
+            "trig = round(sin(rad(30)) * 100) + round(deg(pi))\n"
+            "comb = fact(5) + ncr(10, 3) + npr(5, 2)\n"
+            "agg = sum(10, 20, 30) + avg(4, 6) + min(9, 3, 7) + max(9, 3, 7)"
+        );
+        check(r1.ok, "compute valid scientific expressions failed: " + r1.error);
+        check(r1.entries.size() == 7, "expected 7 computed entries");
+        check(r1.entries[0].second == "-4", "expected -2^2 == -4, got " + r1.entries[0].second);
+        check(r1.entries[1].second == "512", "expected 2^3^2 == 512, got " + r1.entries[1].second);
+        check(r1.entries[2].second == "0.125", "expected 2^-3 == 0.125, got " + r1.entries[2].second);
+        check(r1.entries[3].second == "26", "expected d == 26, got " + r1.entries[3].second);
+        check(r1.entries[4].second == "230", "expected trig == 230, got " + r1.entries[4].second);
+        check(r1.entries[5].second == "260", "expected comb == 260, got " + r1.entries[5].second);
+        check(r1.entries[6].second == "77", "expected agg == 77, got " + r1.entries[6].second);
+
+        // Chained long formula
+        const auto r2 = agent::evaluate_compute_brief(
+            "# bunga majemuk\n"
+            "r = 0.12 / 12\n"
+            "faktor = (1 + r) ^ 12\n"
+            "akhir = round(1000000 * faktor)"
+        );
+        check(r2.ok && r2.entries.back().second == "1126825",
+              "chained compound interest failed: " + r2.summary + " / " + r2.error);
+
+        // Error & domain guardrails
+        for (const auto& bad : {"10 / 0", "sqrt(-4)", "ln(0)", "asin(1.5)", "pi = 3", "x = (1 + 2", "y = z + 1"}) {
+            const auto err = agent::evaluate_compute_brief(bad);
+            check(!err.ok && !err.error.empty(), std::string("expected compute error for: ") + bad);
+        }
+
+        // End-to-end Orchestrator dispatch to built-in deterministic compute worker (no custom_worker override).
+        int step_num = 0;
+        agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest& req) -> std::string {
+            const auto& chat = std::get<machina::ChatInput>(req.input);
+            ++step_num;
+            if (step_num == 1) {
+                return R"(<tool_call>{"name":"manage_plan","arguments":{"action":"create","steps_text":"[compute] Hitung total dan sisa anggaran"}}</tool_call>)";
+            }
+            if (step_num == 2) {
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"compute","plan_step_id":"S1","brief":"anggaran = 50\ndev = 2 * 15\nserver_baru = 6 * 1.25\ntotal = 12 + dev + server_baru\nsisa = anggaran - total"}}</tool_call>)";
+            }
+            // Verify compute result was returned to Orchestrator on step 3 without any worker LLM call.
+            check(chat.messages.back().content.find("total = 49.5") != std::string::npos &&
+                  chat.messages.back().content.find("sisa = 0.5") != std::string::npos,
+                  "Orchestrator did not receive exact compute results");
+            return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"Total baru 49.5 juta, sisa 0.5 juta (masih cukup).","evidence_ids":[],"grounding_status":"grounded"}}</tool_call>)";
+        });
+
+        auto t = conv.begin("Hitung 50 - (12 + 2*15 + 6*1.25)", 4096);
+        agent::OrchestrationRequest oreq;
+        oreq.input = "Hitung 50 - (12 + 2*15 + 6*1.25)";
+        oreq.goal = "Hitung sisa anggaran.";
+        oreq.reason = "input_plan";
+        auto rep = loop.orchestrate(t, oreq);
+        check(step_num == 3, "expected exactly 3 Orchestrator LLM calls (0 worker LLM calls)");
+        check(rep.status == "ok" && rep.grounding_status == "grounded", "compute orchestrator report must be grounded");
+        check(!rep.verified_evidence.empty() && rep.verified_evidence.front().epistemic == "verified_computation",
+              "compute results must populate verified_evidence with epistemic=verified_computation");
+        conv.acknowledge(t.event, "", false);
+    }
+
+    // 10. Deterministic verify worker (3-server / 5-service placement PASS & FAIL + Orchestrator dispatch with 0 worker LLM calls).
+    {
+        const std::string valid_placement =
+            "item A: cpu=40, ram=20\n"
+            "item B: cpu=35, ram=24\n"
+            "item C: cpu=50, ram=30\n"
+            "item D: cpu=30, ram=16\n"
+            "item E: cpu=45, ram=28\n"
+            "assign A=S1, B=S3, C=S2, D=S2, E=S3\n"
+            "check loc(A) != loc(B)\n"
+            "check loc(C) == loc(D)\n"
+            "check loc(E) == S3\n"
+            "check count(S1) >= 1\n"
+            "check each_group(cpu <= 100)\n"
+            "check each_group(ram <= 64)";
+        const auto v_ok = agent::evaluate_verify_brief(valid_placement);
+        check(v_ok.ok && v_ok.passed && v_ok.passed_checks == 6 && v_ok.total_checks == 6,
+              "valid placement should pass all 6 checks: " + v_ok.summary + " / " + v_ok.error);
+        check(v_ok.summary.find("PASS (6/6)") != std::string::npos, "verify summary missing PASS");
+
+        // Invalid placement (C, D, E all on S3 -> CPU 125 > 100; A and B together on S1 -> loc(A)==loc(B))
+        const std::string invalid_placement =
+            "item A: cpu=40, ram=20\n"
+            "item B: cpu=35, ram=24\n"
+            "item C: cpu=50, ram=30\n"
+            "item D: cpu=30, ram=16\n"
+            "item E: cpu=45, ram=28\n"
+            "assign A=S1, B=S1, C=S3, D=S3, E=S3\n"
+            "check loc(A) != loc(B)\n"
+            "check loc(C) == loc(D)\n"
+            "check loc(E) == S3\n"
+            "check count(S1) >= 1\n"
+            "check each_group(cpu <= 100)\n"
+            "check each_group(ram <= 64)";
+        const auto v_fail = agent::evaluate_verify_brief(invalid_placement);
+        check(v_fail.ok && !v_fail.passed && v_fail.violations.size() == 3,
+              "invalid placement should report 3 violations (loc(A)!=loc(B), S3 cpu=125>100, S3 ram=74>64): " + v_fail.summary);
+
+        // End-to-end Orchestrator dispatch: step 2 fails verify (blocked), step 3 passes verify (ok), 0 worker LLM calls.
+        int step_num = 0;
+        bool saw_fail_feedback = false;
+        agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest& req) -> std::string {
+            const auto& chat = std::get<machina::ChatInput>(req.input);
+            ++step_num;
+            if (step_num == 1) {
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"verify","brief":"anggaran = 50\ntotal = 55\ncheck total <= anggaran"}}</tool_call>)";
+            }
+            if (step_num == 2) {
+                if (chat.messages.back().content.find("FAIL") != std::string::npos) saw_fail_feedback = true;
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"verify","brief":"anggaran = 50\ntotal = 49.5\ncheck total <= anggaran"}}</tool_call>)";
+            }
+            return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"Total 49.5 memenuhi anggaran 50.","evidence_ids":[],"grounding_status":"grounded"}}</tool_call>)";
+        });
+
+        auto t = conv.begin("Analisis data berikut: anggaran 50, total 49.5.", 4096);
+        agent::OrchestrationRequest oreq;
+        oreq.input = "Analisis data berikut: anggaran 50, total 49.5.";
+        oreq.goal = "Verifikasi syarat anggaran.";
+        oreq.reason = "input_analysis";
+        auto rep = loop.orchestrate(t, oreq);
+        check(step_num == 3 && saw_fail_feedback, "expected Orchestrator to see verify FAIL feedback and retry");
+        check(rep.status == "ok" && rep.grounding_status == "grounded", "verify orchestrator report must be grounded");
+        check(!rep.verified_evidence.empty() && rep.verified_evidence.front().epistemic == "verified_constraint",
+              "verify results must populate verified_evidence with epistemic=verified_constraint");
+        conv.acknowledge(t.event, "", false);
+    }
+
+    // 11. Intentio execution router: LLM omits worker_type and [worker] tags; Intentio routes to compute & verify automatically.
+    {
+        const std::vector<std::string> all_w = {"compute", "verify", "web", "notes", "retrieval", "analysis"};
+        check(conv.route_worker_by_intentio("Hitung saldo bunga majemuk dan potong pajak", all_w) == "compute",
+              "Intentio should route math step to compute");
+        check(conv.route_worker_by_intentio("Verifikasi syarat penempatan dan cek alokasi", all_w) == "verify",
+              "Intentio should route constraint step to verify");
+        check(conv.route_worker_by_intentio("Cari berita terbaru di internet", all_w) == "web",
+              "Intentio should route web step to web");
+        check(conv.route_worker_by_intentio("Baca catatan proyek dari daftar catatan", all_w) == "notes",
+              "Intentio should route notes step to notes");
+        check(conv.route_worker_by_intentio("nama = 10000000 * (1 + 0.12 / 12) ^ 24", {"compute", "verify", "analysis"}) == "compute",
+              "Structural expression brief should route to compute");
+
+        int step_num = 0;
+        agent::ThinkingLoop loop(conv, 4096, [&](const machina::GenerateRequest&) -> std::string {
+            ++step_num;
+            if (step_num == 1) {
+                // No [compute]/[verify] tags in steps_text!
+                return R"(<tool_call>{"name":"manage_plan","arguments":{"action":"create","steps_text":"Hitung saldo akhir dan pajak\nVerifikasi syarat sisa akhir"}}</tool_call>)";
+            }
+            if (step_num == 2) {
+                // No worker_type at all!
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"plan_step_id":"S1","brief":"kotor = 1000 * (1 + 0.1)\nsisa = kotor - 100"}}</tool_call>)";
+            }
+            if (step_num == 3) {
+                // No worker_type at all!
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"plan_step_id":"S2","brief":"sisa = 1000\ncheck sisa >= 900"}}</tool_call>)";
+            }
+            return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"Sisa 1000 memenuhi syarat >= 900.","evidence_ids":[],"grounding_status":"grounded"}}</tool_call>)";
+        });
+
+        auto t = conv.begin("Hitung 1000 * 1.1 lalu cek sisa >= 900", 4096);
+        agent::OrchestrationRequest oreq;
+        oreq.input = "Hitung 1000 * 1.1 lalu cek sisa >= 900";
+        oreq.goal = "Hitung dan verifikasi tanpa menyebut nama worker.";
+        oreq.reason = "input_plan";
+        auto rep = loop.orchestrate(t, oreq);
+        check(step_num == 4, "expected 4 Orchestrator LLM steps (0 worker LLM calls)");
+        check(rep.status == "ok" && rep.grounding_status == "grounded", "Intentio-routed report must be grounded");
+        check(rep.plan.size() == 2 && rep.plan[0].worker_type == "compute" && rep.plan[1].worker_type == "verify",
+              "Intentio must auto-assign S1=compute and S2=verify");
+        check(rep.plan[0].status == "done" && rep.plan[1].status == "done", "both Intentio-routed steps must be done");
+        conv.acknowledge(t.event, "", false);
+
+        // Goal/task attention: an ambiguous step inherits worker routing from the active task/goal,
+        // while an explicit step signal still overrides the goal bias.
+        const auto no_goal = conv.route_worker_with_attention(
+            "Lanjutkan langkah berikutnya dari hasil sebelumnya", "", {"compute", "verify", "analysis"}, "analysis");
+        check(no_goal.worker == "analysis" && no_goal.source == "fallback",
+              "ambiguous step without goal attention should fall back to analysis");
+
+        const auto with_math_goal = conv.route_worker_with_attention(
+            "Lanjutkan langkah berikutnya dari hasil sebelumnya",
+            "Hitung saldo bunga majemuk 12% selama 24 bulan lalu potong pajak",
+            {"compute", "verify", "analysis"}, "analysis");
+        check(with_math_goal.worker == "compute" && with_math_goal.source == "intentio_goal_attention",
+              "ambiguous step with math goal attention must route to compute");
+
+        const auto explicit_override = conv.route_worker_with_attention(
+            "Verifikasi syarat dan batasan kapasitas server",
+            "Hitung saldo bunga majemuk 12% selama 24 bulan",
+            {"compute", "verify", "analysis"}, "analysis");
+        check(explicit_override.worker == "verify" && explicit_override.source == "intentio_step",
+              "explicit verify step must override compute goal attention");
+
+        // Verify Voluntas parent payload records intentio_attention metadata.
+        const auto parent_item = agenda_db.get(rep.parent_voluntas_id);
+        check(parent_item && parent_item->payload.find("intentio_attention") != std::string::npos,
+              "Voluntas parent payload must record intentio_attention");
     }
 
     std::cout << "PASS agent-orchestrator\n";

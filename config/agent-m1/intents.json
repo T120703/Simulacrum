@@ -56,6 +56,19 @@
     },
     {
       "schema_version": 1,
+      "depth": 0,
+      "lane": 4,
+      "mode": "lexical",
+      "packs": [
+        "exec_router"
+      ],
+      "scoring": {
+        "threshold": 0.35,
+        "top_k": 4
+      }
+    },
+    {
+      "schema_version": 1,
       "depth": 1,
       "lane": 0,
       "mode": "trigger_only",
@@ -74,14 +87,16 @@
             "match": "any",
             "conditions": [
               {"source": "state", "key": "memory_miss", "op": "not_exists"},
-              {"source": "state", "key": "memory_miss", "op": "ne", "value": "true"}
+              {"source": "state", "key": "memory_miss", "op": "ne", "value": "true"},
+              {"source": "state", "key": "input.self_contained", "op": "eq", "value": "true"}
             ]
           },
           "task.plan": {
             "match": "any",
             "conditions": [
               {"source": "state", "key": "memory_miss", "op": "not_exists"},
-              {"source": "state", "key": "memory_miss", "op": "ne", "value": "true"}
+              {"source": "state", "key": "memory_miss", "op": "ne", "value": "true"},
+              {"source": "state", "key": "input.self_contained", "op": "eq", "value": "true"}
             ]
           }
         }
@@ -347,6 +362,41 @@
     },
     {
       "schema_version": 1,
+      "pack_id": "exec_router",
+      "defaults": {
+        "threshold": 0.35
+      },
+      "triggers": {
+        "guards": {
+          "exec.compute": {
+            "match": "all",
+            "conditions": [{"source": "state", "key": "turn.stage", "op": "eq", "value": "route_worker"}]
+          },
+          "exec.verify": {
+            "match": "all",
+            "conditions": [{"source": "state", "key": "turn.stage", "op": "eq", "value": "route_worker"}]
+          },
+          "exec.web": {
+            "match": "all",
+            "conditions": [{"source": "state", "key": "turn.stage", "op": "eq", "value": "route_worker"}]
+          },
+          "exec.notes": {
+            "match": "all",
+            "conditions": [{"source": "state", "key": "turn.stage", "op": "eq", "value": "route_worker"}]
+          },
+          "exec.retrieval": {
+            "match": "all",
+            "conditions": [{"source": "state", "key": "turn.stage", "op": "eq", "value": "route_worker"}]
+          },
+          "exec.analysis": {
+            "match": "all",
+            "conditions": [{"source": "state", "key": "turn.stage", "op": "eq", "value": "route_worker"}]
+          }
+        }
+      }
+    },
+    {
+      "schema_version": 1,
       "pack_id": "grounding_policy",
       "triggers": {
         "derived": [
@@ -476,6 +526,36 @@
                 {"source": "intent", "key": "chat.greeting_known", "op": "not_active"},
                 {"source": "intent", "key": "chat.explicit_note", "op": "not_active"},
                 {"source": "intent", "key": "chat.natural_statement", "op": "not_active"}
+              ]
+            }
+          },
+          {
+            "key": "input.reason",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "state", "key": "input.self_contained", "op": "eq", "value": "true"}
+              ]
+            }
+          },
+          {
+            "key": "input.plan",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "state", "key": "input.complex_task", "op": "eq", "value": "true"}
+              ]
+            }
+          },
+          {
+            "key": "input.delegate",
+            "when": {
+              "match": "all",
+              "conditions": [
+                {"source": "state", "key": "turn.stage", "op": "eq", "value": "final"},
+                {"source": "state", "key": "input.complex_task", "op": "eq", "value": "true"}
               ]
             }
           },
@@ -1095,6 +1175,114 @@
         "lewati saja",
         "terima kasih",
         "makasih banyak"
+      ]
+    },
+    {
+      "key": "exec.verify",
+      "pack_id": "exec_router",
+      "patterns": [
+        "verifikasi",
+        "verifikasi syarat",
+        "cek syarat",
+        "periksa syarat",
+        "validasi syarat",
+        "validasi penempatan",
+        "cek alokasi",
+        "periksa alokasi",
+        "memenuhi syarat",
+        "memenuhi batasan",
+        "kapasitas masih cukup",
+        "apakah masih cukup",
+        "tidak boleh di server yang sama",
+        "harus di server yang sama",
+        "check ",
+        "assign ",
+        "each_group(",
+        "loc("
+      ]
+    },
+    {
+      "key": "exec.compute",
+      "pack_id": "exec_router",
+      "patterns": [
+        "hitung",
+        "kalkulasi",
+        "calculate",
+        "komputasi",
+        "saldo",
+        "bunga majemuk",
+        "pajak",
+        "potong pajak",
+        "sisa kapasitas",
+        "sisa cpu",
+        "sisa ram",
+        "total biaya",
+        "jumlahkan",
+        "selisih",
+        "persentase",
+        "rata-rata",
+        "kombinasi",
+        "permutasi",
+        "faktorial",
+        "pangkat",
+        "akar kuadrat",
+        "logaritma",
+        "trigonometri",
+        "rumus",
+        "ncr(",
+        "npr(",
+        "sqrt(",
+        "pow("
+      ]
+    },
+    {
+      "key": "exec.web",
+      "pack_id": "exec_router",
+      "patterns": [
+        "cari di internet",
+        "buka url",
+        "wikipedia",
+        "berita terbaru",
+        "cari online",
+        "web search",
+        "http://",
+        "https://"
+      ]
+    },
+    {
+      "key": "exec.notes",
+      "pack_id": "exec_router",
+      "patterns": [
+        "catatan",
+        "note_read",
+        "note_create",
+        "note_update",
+        "note_delete",
+        "simpan catatan",
+        "daftar catatan",
+        "baca catatan"
+      ]
+    },
+    {
+      "key": "exec.retrieval",
+      "pack_id": "exec_router",
+      "patterns": [
+        "cari di memori",
+        "cari di ingatan",
+        "riwayat percakapan",
+        "ingatan sebelumnya",
+        "search_memory"
+      ]
+    },
+    {
+      "key": "exec.analysis",
+      "pack_id": "exec_router",
+      "patterns": [
+        "ringkas teks",
+        "jelaskan alasan",
+        "analisis kualitatif",
+        "bandingkan argumen",
+        "susun kesimpulan"
       ]
     }
   ],

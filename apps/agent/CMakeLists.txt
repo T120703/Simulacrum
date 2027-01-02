@@ -116,6 +116,7 @@ endforeach()
 
 add_executable(agent-grounding-tests test_grounding.cpp)
 target_include_directories(agent-grounding-tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/orchestration/consilium-coordinator/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../modules/consilium/submodules/behavior")
 target_link_libraries(agent-grounding-tests PRIVATE agent-conversation Simulacrum::ChatInterface)
 add_test(NAME agent-grounding COMMAND agent-grounding-tests)

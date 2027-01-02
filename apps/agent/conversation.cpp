@@ -1,5 +1,9 @@
 #include "conversation.hpp"
+#include "compute_worker.hpp"
+#include "verify_worker.hpp"
 #include "objects.hpp"
+#include "intent_selection.hpp"
+#include "web_browser.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -630,6 +634,22 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
                    !open_question_.empty() && input.size() + open_question_.size() <= 640);
     base_state.set("input.within_identity_limit", open_identity_gap_ && input.size() <= 256);
 
+    // Evidence from the current message is distinct from a successful memory lookup.
+    // Require supplied operands or an explicit passage, never a command alone.
+    static const std::regex operands(R"([0-9]\s*([+*/=-]|×|÷|[xX]|dan|kali|plus|minus|dibagi)\s*[0-9]|[0-9]\s*,\s*[0-9]+\s*,\s*[0-9]|[0-9][a-zA-Z]\s*[+-]\s*[0-9])");
+    static const std::regex passage(R"((teks|data|kode|paragraf|text|code)( berikut| ini)?\s*:\s*\S+\s+\S+)", std::regex::icase);
+    const auto& action = utterance.action;
+    const bool compute = action=="hitung" || action=="calculate";
+    const bool analyze = action=="analisis" || action=="analisa" || action=="analyze" ||
+                         action=="bandingkan" || action=="compare" || action=="evaluasi";
+    const bool input_task = missing && note.empty() && utterance.is_command &&
+        ((compute && std::regex_search(input, operands)) ||
+         (analyze && std::regex_search(input, passage))) &&
+        !needs_web_research(input) && !needs_notes_access(input);
+    const bool complex_task = input_task && (utterance.is_multi_clause || analyze);
+    base_state.set("input.self_contained", input_task);
+    base_state.set("input.complex_task", complex_task);
+
     // Stage 1: Perception via Intentio pipeline (read-only, no Voluntas dispatch).
     ci::IntentQuery perception_query;
     perception_query.text = input;
@@ -714,13 +734,33 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
             }
             std::rotate(result.intents.begin(), it, it + 1);
         };
-        if (grounding_mode == "memory_miss") prioritize("chat.tidak_tahu", true);
+        consilium::detail::IntentSelection selection;
+        if (input_task && grounding_mode == "memory_miss") {
+            // Intentio uses distinct keys for derived and lexical triggers.
+            // Collapse matching actions before ranking, keeping one Reply in Voluntas.
+            for (const auto& [trigger, candidate] : {std::pair{"input.reason", "chat.reason"},
+                                                     std::pair{"input.plan", "task.plan"},
+                                                     std::pair{"input.delegate", "task.delegate"}}) {
+                auto& names = result.intents;
+                const auto found = std::find(names.begin(), names.end(), trigger);
+                if (found == names.end()) continue;
+                if (std::find(names.begin(), names.end(), candidate) == names.end()) *found = candidate;
+                else names.erase(found);
+            }
+            selection = consilium::detail::select_input_intent(result.intents,
+                persona_snapshot.personality.traits, complex_task,
+                emotion_intensity(persona_snapshot, "curiosity"),
+                emotion_intensity(persona_snapshot, "confusion"), persona_snapshot.emotion.vigilance,
+                drives_snapshot.curiosity, drives_snapshot.rest);
+            prioritize(selection.winner, true);
+        }
+        else if (grounding_mode == "memory_miss") prioritize("chat.tidak_tahu", true);
         else if (grounding_mode == "social_unknown") prioritize("chat.greeting_unknown", true);
         else if (grounding_mode == "social_known") prioritize("chat.greeting_known", true);
         else if (grounding_mode == "explicit_note") prioritize("chat.explicit_note", true);
         else if (grounding_mode == "natural_statement") prioritize("chat.natural_statement", true);
         const auto intent = result.intents.empty() ? "unknown" : result.intents.front();
-        std::string answering = classify_gap_answer ? open_question_ : "";
+        std::string answering = classify_gap_answer && !input_task ? open_question_ : "";
 
         // Stage 4: Final Behavior selection using Persona snapshot + Final Consilium tags.
         behavior::Context ctx;
@@ -825,6 +865,12 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
             }},
             {"contextus", std::move(contextus_items)}
         };
+        if (!selection.winner.empty()) {
+            consilium_ctx["selection"] = {{"winner", selection.winner}, {"scores", selection.scores}};
+            consilium_ctx["persona"]["traits"] = persona_snapshot.personality.traits;
+            consilium_ctx["persona"]["curiosity"] = emotion_intensity(persona_snapshot, "curiosity");
+            consilium_ctx["persona"]["confusion"] = emotion_intensity(persona_snapshot, "confusion");
+        }
         Pending pend;
         pend.event = result.event;
         pend.input = input;
@@ -833,7 +879,7 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
         pend.plan = std::move(plan);
         pend.grounding_mode = grounding_mode;
         pend.allow_tools = allow_tools;
-        pend.ask_gap = ask_gap;
+        pend.ask_gap = ask_gap && (selection.winner.empty() || selection.winner=="chat.tidak_tahu");
         pend.ask_identity = ask_identity;
         pend.classify_identity_answer = classify_identity_answer;
         pend.answering = std::move(answering);
@@ -842,6 +888,8 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
         pend.goal_summary = selected.item.summary;
         pend.intents = result.intents;
         pend.route = grounding_mode.empty() ? "direct" : grounding_mode;
+        if (!selection.winner.empty() && selection.winner != "chat.tidak_tahu")
+            pend.route = selection.winner == "chat.reason" ? "input-reason" : "orchestrator-input";
         pend.consilium_context = std::move(consilium_ctx);
         pending_ = std::move(pend);
         previous_intent_ = intent;
@@ -1050,5 +1098,98 @@ CognitiveSnapshot Conversation::cognitive_snapshot() const {
     if (auto it = stats.count_by_sector.find("behavior"); it != stats.count_by_sector.end()) out.behaviors = it->second;
     out.notes = notes_ ? notes_->count() : 0;
     return out;
+}
+
+Conversation::WorkerRouteDetail Conversation::route_worker_with_attention(
+    const std::string& text,
+    const std::string& task_goal,
+    const std::vector<std::string>& allowed_workers,
+    const std::string& fallback) {
+    auto is_allowed = [&](const std::string& w) {
+        if (allowed_workers.empty()) return true;
+        return std::find(allowed_workers.begin(), allowed_workers.end(), w) != allowed_workers.end();
+    };
+    if (is_allowed("verify") && evaluate_verify_brief(text).ok) {
+        return {"verify", 1.0f, 1.0f, 0.0f, "structural"};
+    }
+    if (is_allowed("compute") && evaluate_compute_brief(text).ok) {
+        return {"compute", 1.0f, 1.0f, 0.0f, "structural"};
+    }
+
+    auto collect_scores = [&](const std::string& query_text, const std::string& active_goal) {
+        std::map<std::string, float> scores;
+        if (query_text.find_first_not_of(" \t\r\n") == std::string::npos) return scores;
+        ci::IntentQuery q;
+        q.text = query_text;
+        q.state.set("turn.stage", "route_worker");
+        if (!active_goal.empty()) q.state.set("task.active_goal", active_goal);
+        const auto res = coordinator_.pipeline().process(q);
+        if (!res.ok()) return scores;
+        for (const auto& m : res.intent.matches) {
+            if (!m.accepted || m.key.rfind("exec.", 0) != 0) continue;
+            const std::string candidate = m.key.substr(5);
+            if (!is_allowed(candidate)) continue;
+            auto it = scores.find(candidate);
+            if (it == scores.end() || m.score > it->second) scores[candidate] = m.score;
+        }
+        // Fallback to active_names if a matcher did not populate individual match scores.
+        float rank_bonus = 0.01f;
+        for (auto it = res.intent.active_names.rbegin(); it != res.intent.active_names.rend(); ++it) {
+            if (it->rfind("exec.", 0) != 0) continue;
+            const std::string candidate = it->substr(5);
+            if (!is_allowed(candidate)) continue;
+            if (scores.find(candidate) == scores.end()) scores[candidate] = 0.35f + rank_bonus;
+            rank_bonus += 0.01f;
+        }
+        return scores;
+    };
+
+    const auto step_scores = collect_scores(text, task_goal);
+    const auto goal_scores = collect_scores(task_goal, task_goal);
+
+    // Combine step-level intentio score with task/goal attention weight (0.45).
+    // Explicit step signals dominate, while ambiguous steps inherit attention from the active goal.
+    constexpr float kGoalAttentionWeight = 0.45f;
+    static const std::vector<std::string> kTieOrder = {
+        "verify", "compute", "web", "notes", "retrieval", "analysis"
+    };
+    std::vector<std::string> candidates = allowed_workers.empty() ? kTieOrder : allowed_workers;
+
+    WorkerRouteDetail best;
+    best.worker = is_allowed(fallback) ? fallback : (candidates.empty() ? fallback : candidates.front());
+    best.source = "fallback";
+    float best_combined = 0.0f;
+
+    auto tie_priority = [&](const std::string& w) -> size_t {
+        const auto it = std::find(kTieOrder.begin(), kTieOrder.end(), w);
+        return it == kTieOrder.end() ? kTieOrder.size() : static_cast<size_t>(it - kTieOrder.begin());
+    };
+
+    for (const auto& w : candidates) {
+        const float ss = step_scores.count(w) ? step_scores.at(w) : 0.0f;
+        const float gs = goal_scores.count(w) ? goal_scores.at(w) : 0.0f;
+        if (ss <= 0.0f && gs <= 0.0f) continue;
+        const float combined = ss + kGoalAttentionWeight * gs;
+        const bool better = (combined > best_combined + 1e-5f) ||
+            (std::abs(combined - best_combined) <= 1e-5f && best.source != "fallback" &&
+             tie_priority(w) < tie_priority(best.worker));
+        if (better) {
+            best_combined = combined;
+            best.worker = w;
+            best.score = combined;
+            best.step_score = ss;
+            best.goal_score = gs;
+            best.source = (ss > 0.0f) ? "intentio_step" : "intentio_goal_attention";
+        }
+    }
+    return best;
+}
+
+std::string Conversation::route_worker_by_intentio(
+    const std::string& text,
+    const std::vector<std::string>& allowed_workers,
+    const std::string& fallback,
+    const std::string& task_goal) {
+    return route_worker_with_attention(text, task_goal, allowed_workers, fallback).worker;
 }
 }

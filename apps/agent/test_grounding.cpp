@@ -1,5 +1,6 @@
 #include "ui_bridge.hpp"
 #include "drives.hpp"
+#include "intent_selection.hpp"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -21,7 +22,22 @@ struct Temp {
     ~Temp() { std::error_code ec; fs::remove_all(path,ec); }
 };
 
+static void check_persona_selection() {
+    using consilium::detail::select_input_intent;
+    const std::vector<std::string> candidates{"chat.tidak_tahu","chat.reason","task.plan","task.delegate"};
+    for (double x : {0.0, 1.0}) {
+        const std::map<std::string,double> traits{
+            {"curiosity",x}, {"independence",x}, {"persistence",x},
+            {"pride",x}, {"optimism",x}, {"humility",1-x}};
+        auto choice = select_input_intent(candidates, traits, true, 0, 0.2, 0.35, 0.5, 0);
+        check(choice.winner == (x==0 ? "chat.tidak_tahu" : "task.plan"), "persona sensitivity");
+        auto guarded = select_input_intent({"chat.tidak_tahu"}, traits, true, 1, 0, 0, 1, 0);
+        check(guarded.winner=="chat.tidak_tahu", "traits cannot create missing candidates");
+    }
+}
+
 int main() try {
+    check_persona_selection();
     Temp tmp;
     const auto config = tmp.path/"grounding.json";
     check(setenv("SIMULACRUM_GROUNDING_CONFIG",config.c_str(),1)==0,"config path");
@@ -34,6 +50,64 @@ int main() try {
         baseline.acknowledge(hello.event,"Halo!",true);
     }
     std::ofstream(config) << R"({"enabled":true,"ask_on_gap":false})";
+    for (const std::string mode : {"complex", "native", "simple", "personal", "failure", "timeout"}) {
+        agent::Conversation fresh((tmp.path/mode).string());
+        const bool complex = mode!="simple" && mode!="personal";
+        const auto turn = fresh.begin(complex ? "Hitung 2 + 2. Periksa dua skenario. Jelaskan hasilnya."
+                                             : mode=="simple" ? "Hitung 2 + 2" : "Siapa nama saya?",4096);
+        auto active = [&](const std::string& key) {
+            return std::find(turn.intents.begin(), turn.intents.end(), key) != turn.intents.end();
+        };
+        check(active("chat.tidak_tahu"), "memory miss must remain active");
+        if (complex) check(active("task.plan") && active("task.delegate") && active("chat.reason"),
+                           "missing input task candidates");
+        int calls = 0;
+        std::atomic<int64_t> active_ms{0};
+        agent::ThinkingLoop handler(fresh,4096,[&](const auto& req) -> std::string {
+            ++calls;
+            const auto& chat = std::get<machina::ChatInput>(req.input);
+            if (mode=="failure") throw std::runtime_error("analysis failed");
+            check(chat.tools.size()==1, "input task tools");
+            const auto& tool = chat.tools.front().name;
+            if (calls==1 && mode=="timeout") active_ms = agent::Orchestrator::default_timeout_ms;
+            if (calls==1 && mode=="native" && tool=="manage_plan") {
+                active_ms = 61000; // One generation may exceed the old one-minute limit.
+                return R"(<tool_call>
+<function=manage_plan>
+<parameter=action>
+create
+</parameter>
+<parameter=steps_text>
+[analysis] Periksa jumlah
+</parameter>
+</function>
+</tool_call>)";
+            }
+            if (calls==1 && tool=="manage_plan")
+                return R"(<tool_call>{"name":"manage_plan","arguments":{"action":"create","steps_text":"[analysis] Periksa jumlah"}}</tool_call>)";
+            if (calls==2 && tool=="dispatch_worker")
+                return R"(<tool_call>{"name":"dispatch_worker","arguments":{"worker_type":"analysis","brief":"Jumlahkan"}}</tool_call>)";
+            if (calls==3 && tool=="finish_worker") {
+                check(chat.messages.back().content.find("2 + 2")!=std::string::npos,"missing input");
+                return R"(<tool_call>{"name":"finish_worker","arguments":{"status":"ok","summary":"Empat"}}</tool_call>)";
+            }
+            check(calls==4 && tool=="report_to_speaker","wrong delegation");
+            if (mode=="native")
+                return R"(<tool_call><function=report_to_speaker><parameter=conclusion>Empat</parameter><parameter=evidence_ids>[]</parameter><parameter=grounding_status>grounded</parameter></function></tool_call>)";
+            return R"(<tool_call>{"name":"report_to_speaker","arguments":{"conclusion":"Empat","grounding_status":"grounded","evidence_ids":[]}}</tool_call>)";
+        }, {{},[&]{ return active_ms.load(); },{}});
+        auto reply = handler.respond(turn,[&](const auto& req) {
+            const auto& sys = std::get<machina::ChatInput>(req.input).messages.front().content;
+            if (complex) check(sys.find("Empat")!=std::string::npos,"missing report");
+            return std::string(R"({"type":"public","text":"Empat"})");
+        });
+        const bool failed = mode=="failure" || mode=="timeout";
+        check(calls == (failed ? 1 : complex ? 4 : 0), "wrong Orchestrator count");
+        if (failed) check(reply.find("belum berhasil")!=std::string::npos,"analysis failure");
+        else if (mode=="personal") check(reply!="Empat" && handler.snapshot().last_route=="memory-miss","personal fact");
+        else check(reply=="Empat" && handler.snapshot().last_route==(complex?"orchestrator-input":"input-reason"),mode.c_str());
+        fresh.acknowledge(turn.event,reply,true);
+    }
     {
         agent::Conversation quiet((tmp.path/"quiet").string());
         agent::ThinkingLoop loop(quiet,4096,[](const auto&) -> std::string {
@@ -351,6 +425,32 @@ int main() try {
         check(rloop.snapshot().last_route=="social-greeting","known greeting route");
         check(r5=="Halo Budi! Senang bertemu lagi.","known greeting reply");
         reopened.acknowledge(known.event,r5,true);
+    }
+
+    // Input-only Speaker 1x format-repair retry when small model emits non-schema JSON like {"hasil":"..."}.
+    {
+        auto calc = c.begin("Hitung 12 + 30", 4096);
+        int speaker_calls = 0;
+        auto calc_reply = loop.respond(calc, [&](const auto&) {
+            ++speaker_calls;
+            if (speaker_calls == 1) return R"({"hasil":"42"})";
+            return R"({"type":"public","text":"Hasilnya 42."})";
+        });
+        check(loop.snapshot().last_route == "input-reason", "expected input-reason route for self-contained calculation");
+        check(speaker_calls == 2 && calc_reply == "Hasilnya 42.",
+              "input_task Speaker format-repair retry failed");
+        c.acknowledge(calc.event, calc_reply, true);
+
+        // Plain text on input_task should succeed directly without needing a JSON wrapper or retry.
+        auto calc2 = c.begin("Hitung 15 + 25", 4096);
+        int plain_calls = 0;
+        auto plain_reply = loop.respond(calc2, [&](const auto&) {
+            ++plain_calls;
+            return "Hasilnya 40.";
+        });
+        check(plain_calls == 1 && plain_reply == "Hasilnya 40.",
+              "input_task Speaker plain_text_fallback failed");
+        c.acknowledge(calc2.event, plain_reply, true);
     }
     return 0;
 } catch (const std::exception& e) {

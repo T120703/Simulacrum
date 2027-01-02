@@ -1,6 +1,7 @@
 #include "thinking.hpp"
 #include "assistance_policy.hpp"
 #include "envelope.hpp"
+#include "template_tool_call.hpp"
 #include "web_browser.hpp"
 
 namespace simulacrum::agent {
@@ -346,7 +347,7 @@ std::string ThinkingLoop::assist(const Turn& turn, const std::string& topic,
             catch (const std::exception&) {
                 throw std::runtime_error("Inferensi bantuan Thinking terhenti.");
             }
-            auto call=decode(raw);
+            auto call=decode(normalize_tool_call(raw, req));
             authorize(call.name);
             Json result;
             if (call.name=="recall") {
@@ -497,6 +498,8 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
     const bool notes_task = !explicit_note_mode && !system_direction_turn &&
                             needs_notes_access(pending.input) &&
                             role_profile.worker("notes") != nullptr;
+    const bool input_task = !system_direction_turn && !web_task && !notes_task &&
+        (pending.route=="input-reason" || pending.route=="orchestrator-input");
     if (system_direction_turn) {
         // Let Speaker LLM evaluate System-Direction commands according to Persona:
         // it may comply via manage_tasks OR resist/refuse/negotiate directly.
@@ -504,6 +507,39 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         natural_statement = false;
         verify_evidence = false;
         route = "system-direction-persona";
+    } else if (input_task) {
+        missing = false;
+        route = pending.route;
+        if (route=="orchestrator-input") {
+            if (on_status) on_status("Menganalisis data masukan lewat Orchestrator...");
+            OrchestrationRequest req;
+            req.input = pending.input;
+            req.reason = pending.intents.front()=="task.plan" ? "input_plan" : "input_analysis";
+            req.goal = "Selesaikan dari data input saja. Periksa tiap syarat dan jelaskan hasil.";
+            req.correlation_id = turn.event + "/orch-input";
+            try {
+                const auto result = orchestrate(turn, req, cancel);
+                if (cancel->load() || result.status=="cancelled") return {};
+                check_turn(turn);
+                if (result.status=="ok" && result.grounding_status=="grounded" && !result.conclusion.empty())
+                    report = result.to_json().dump();
+                else
+                    pending.consilium_context["selection"]["failure"] = "incomplete_report";
+            } catch (const std::exception& ex) {
+                if (cancel->load()) return {};
+                check_turn(turn);
+                pending.consilium_context["selection"]["failure"] = ex.what();
+            }
+            if (report.empty()) {
+                pending.route = "orchestrator-input-incomplete";
+                {
+                    std::lock_guard lock(mutex_);
+                    last_route_ = pending.route;
+                }
+                ui_revision_.fetch_add(1,std::memory_order_release);
+                return "Saya belum berhasil menyelesaikan dan memverifikasi analisis ini.";
+            }
+        }
     } else if (missing) {
         route="memory-miss";
         // Option B (M11 Stage 4 + M12 Web/Notes Workers): 1x Orchestrator escalation before giving up,
@@ -642,7 +678,13 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
                 add_manage_tasks_tool(chat);
             }
         };
-        if (handled_manage_tasks) {
+        if (input_task) {
+            // Keep memory-miss style guidance and unrelated history out of input-only reasoning.
+            // input_task has no Speaker tools, so allow plain text directly to avoid JSON overhead on local LLMs.
+            chat.messages = {{"user", pending.input}};
+            rules = "Gunakan hanya data soal. Jawab ringkas, periksa hasil dan akui jika belum terbukti. Jangan gunakan tanda kurung kurawal.";
+            if (!report.empty()) rules += "\n" + format_report_flat(report, 900);
+        } else if (handled_manage_tasks) {
             const size_t max_rep = budget_ > 700 ? std::min<size_t>(900, budget_ / 3) : 220;
             const std::string flat_rep = format_report_flat(report, max_rep);
             const bool has_alias = flat_rep.find("[[") != std::string::npos;
@@ -730,7 +772,28 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         auto raw=speaker(req);
         if (cancel->load()) return {};
         check_turn(turn);
-        auto call=decode(raw, plain_ok);
+        const bool speaker_plain_ok = plain_ok || input_task;
+        Output call;
+        try {
+            call=decode(normalize_tool_call(raw, req), speaker_plain_ok);
+        } catch (const std::runtime_error&) {
+            if (!input_task) throw;
+            machina::ChatInput repair;
+            repair.messages = {
+                {"system", "Tulis ulang jawaban berikut sebagai teks biasa yang ringkas tanpa JSON dan tanpa tanda kurung kurawal."},
+                {"user", truncate_utf8_safe(raw, 900)}
+            };
+            machina::GenerateRequest repair_req;
+            repair_req.input = std::move(repair);
+            repair_req.options.max_tokens = static_cast<int>(role_profile.speaker.max_tokens);
+            repair_req.options.collect_metrics = true;
+            repair_req.abort_signal = cancel;
+            auto repaired = speaker(repair_req);
+            if (cancel->load()) return {};
+            check_turn(turn);
+            call = decode(normalize_tool_call(repaired, repair_req), true);
+        }
+        if (input_task) require(call.name=="public" || call.name=="uncertain");
         if (missing || social_unknown) {
             pending.route=route;
             {
@@ -758,7 +821,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
                 last_route_=route;
             }
             ui_revision_.fetch_add(1,std::memory_order_release);
-            if (call.text.find("[[") != std::string::npos) {
+            if (!input_task && call.text.find("[[") != std::string::npos) {
                 return conversation_.notes().expand_aliases(call.text);
             }
             return call.text;
@@ -860,7 +923,7 @@ OrchestratorReport ThinkingLoop::orchestrate(const Turn& turn,
         [this] { return active_ms(); },
         request.background ? Orchestrator::TurnValidator{} : Orchestrator::TurnValidator{[this, &turn] { check_turn(turn); }},
         std::move(custom_worker),
-        Policy::timeout_ms,
+        Orchestrator::default_timeout_ms,
         conversation_.parallel_workers_supported()
     };
     Orchestrator orch(std::move(deps));
