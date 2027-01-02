@@ -2,6 +2,12 @@
 #include "compute_worker.hpp"
 #include "verify_worker.hpp"
 #include "objects.hpp"
+#ifdef SIMULACRUM_HAS_MEMORIA_EMBEDDING
+#include "memoria/machina_embedding_adapter.hpp"
+#endif
+#ifdef SIMULACRUM_HAS_CONSILIUM_EMBEDDING
+#include "consilium/runtime/machina_embedding_adapter.hpp"
+#endif
 #include "intent_selection.hpp"
 #include "web_browser.hpp"
 #include <algorithm>
@@ -246,6 +252,33 @@ std::string fit_notes_prefix(const std::vector<contextus::Entry>& entries,
     if (body.empty()) return {};
     return header + body + footer;
 }
+std::shared_ptr<memoria::EmbeddingAdapter> maybe_load_memory_embedder() {
+#ifdef SIMULACRUM_HAS_MEMORIA_EMBEDDING
+    const char* path = std::getenv("SIMULACRUM_EMBEDDING_MODEL");
+    if (!path || !*path) return nullptr;
+    auto adapter = std::make_shared<memoria::MachinaEmbeddingAdapter>();
+    if (!adapter->initialize(path)) {
+        throw std::runtime_error(std::string("Gagal memuat model embedding Memoria: ") + path);
+    }
+    return adapter;
+#else
+    return nullptr;
+#endif
+}
+
+std::shared_ptr<ci::EmbeddingAdapter> maybe_load_intent_embedder() {
+#ifdef SIMULACRUM_HAS_CONSILIUM_EMBEDDING
+    const char* path = std::getenv("SIMULACRUM_EMBEDDING_MODEL");
+    if (!path || !*path) return nullptr;
+    auto adapter = std::make_shared<consilium::runtime::MachinaEmbeddingAdapter>();
+    if (!adapter->initialize(path)) {
+        throw std::runtime_error(std::string("Gagal memuat model embedding Intentio: ") + path);
+    }
+    return adapter;
+#else
+    return nullptr;
+#endif
+}
 }
 
 Conversation::Conversation(std::string storage)
@@ -254,9 +287,12 @@ Conversation::Conversation(std::string storage)
       traits_(read("config/persona/traits.json")),
       storage_(storage.empty() ? settings_.at("storage_dir").get<std::string>() : storage),
       runtime_(settings_.at("runtime")), storage_lock_(std::make_shared<StorageLock>(storage_)),
+      memory_embedder_(maybe_load_memory_embedder()),
+      intent_embedder_(maybe_load_intent_embedder()),
       persona_(profile(settings_)),
       coordinator_(consilium::ConsiliumCoordinator::persistent(std::make_shared<ci::IntentPipeline>(
-          ci::parse_pipeline_definitions(read("config/agent-m1/intents.json").dump())),
+          ci::parse_pipeline_definitions(read("config/agent-m1/intents.json").dump()),
+          intent_embedder_),
           storage_)) {
     const char* path = std::getenv("SIMULACRUM_GROUNDING_CONFIG");
     const auto grounding = read(path && *path ? path : "config/agent-m1/first-memory-grounding.json");
@@ -298,7 +334,14 @@ Conversation::Conversation(std::string storage)
     utterance_ = UtteranceAnalyzer(utterance_cfg_);
     auto cfg = memoria::load_memoria_config("config/memory.json");
     cfg.storage_dir = storage_;
-    checked(store_.open(cfg));
+    if (memory_embedder_) {
+        const char* emb_path = std::getenv("SIMULACRUM_EMBEDDING_MODEL");
+        const std::string ep = emb_path ? std::string(emb_path) : std::string();
+        if (ep.find("gemma") != std::string::npos || ep.find("embedding.machina.json") != std::string::npos) {
+            cfg.embedding_prompt = memoria::EmbeddingPromptProfile::embedding_gemma2();
+        }
+    }
+    checked(store_.open(cfg, memory_embedder_));
     if (retrieval_cfg_.recall_config.is_object() && !retrieval_cfg_.recall_config.empty()) {
         store_.set_recall_config(memoria::RecallConfig::from_json(retrieval_cfg_.recall_config));
     }
@@ -642,10 +685,13 @@ Turn Conversation::begin(const std::string& input, size_t budget) {
     const bool compute = action=="hitung" || action=="calculate";
     const bool analyze = action=="analisis" || action=="analisa" || action=="analyze" ||
                          action=="bandingkan" || action=="compare" || action=="evaluasi";
+    const auto exec_web_or_notes = route_worker_with_attention(input, "", {"web", "notes"}, "");
+    const bool wants_web_or_notes = exec_web_or_notes.source != "fallback" &&
+        (exec_web_or_notes.worker == "web" || exec_web_or_notes.worker == "notes");
     const bool input_task = missing && note.empty() && utterance.is_command &&
         ((compute && std::regex_search(input, operands)) ||
          (analyze && std::regex_search(input, passage))) &&
-        !needs_web_research(input) && !needs_notes_access(input);
+        !wants_web_or_notes;
     const bool complex_task = input_task && (utterance.is_multi_clause || analyze);
     base_state.set("input.self_contained", input_task);
     base_state.set("input.complex_task", complex_task);
@@ -1151,7 +1197,7 @@ Conversation::WorkerRouteDetail Conversation::route_worker_with_attention(
     // Explicit step signals dominate, while ambiguous steps inherit attention from the active goal.
     constexpr float kGoalAttentionWeight = 0.45f;
     static const std::vector<std::string> kTieOrder = {
-        "verify", "compute", "web", "notes", "retrieval", "analysis"
+        "verify", "analysis", "compute", "web", "notes", "retrieval"
     };
     std::vector<std::string> candidates = allowed_workers.empty() ? kTieOrder : allowed_workers;
 
@@ -1191,5 +1237,43 @@ std::string Conversation::route_worker_by_intentio(
     const std::string& fallback,
     const std::string& task_goal) {
     return route_worker_with_attention(text, task_goal, allowed_workers, fallback).worker;
+}
+
+std::vector<std::string> Conversation::narrow_worker_tools_by_intentio(
+    const std::string& worker_type,
+    const std::string& brief,
+    const std::vector<std::string>& step_tools) {
+    if (worker_type != "notes" || step_tools.size() <= 3) return step_tools;
+    ci::IntentQuery q;
+    q.text = brief;
+    q.state.set("turn.stage", "narrow_worker_tool");
+    q.state.set("worker.type", worker_type);
+    const auto res = coordinator_.pipeline().process(q);
+    bool wants_delete = false;
+    bool wants_write = false;
+    if (res.ok()) {
+        for (const auto& name : res.intent.active_names) {
+            if (name == "worker.notes.delete") wants_delete = true;
+            if (name == "worker.notes.write") wants_write = true;
+        }
+    }
+    if (wants_delete) wants_write = true;
+    std::set<std::string> allow;
+    allow.insert("finish_worker");
+    if (wants_write) {
+        allow.insert("note_create");
+        allow.insert("note_update");
+        allow.insert("note_read");
+        if (wants_delete) allow.insert("note_delete");
+    } else {
+        allow.insert("note_search");
+        allow.insert("note_read");
+        allow.insert("note_list");
+    }
+    std::vector<std::string> filtered;
+    for (const auto& t : step_tools) {
+        if (allow.count(t)) filtered.push_back(t);
+    }
+    return filtered.empty() ? step_tools : filtered;
 }
 }

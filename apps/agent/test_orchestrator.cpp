@@ -689,6 +689,35 @@ int main() try {
         const auto parent_item = agenda_db.get(rep.parent_voluntas_id);
         check(parent_item && parent_item->payload.find("intentio_attention") != std::string::npos,
               "Voluntas parent payload must record intentio_attention");
+
+        // Verify unified web/notes Intentio routing (no false positive on plain memory-miss).
+        check(conv.route_worker_with_attention("Buka https://example.com dan ringkas isinya", "", {"web"}, "").source != "fallback",
+              "URL should trigger Intentio web route");
+        check(conv.route_worker_with_attention("Siapa presiden Mars?", "", {"web"}, "").source == "fallback",
+              "plain question must NOT trigger Intentio web route");
+        check(conv.route_worker_with_attention("Simpan catatan proyek Helios", "", {"notes"}, "").source != "fallback",
+              "notes command should trigger Intentio notes route");
+        check(conv.route_worker_by_intentio(
+                  "Analisis kode berikut: int sum_even(std::vector<int>& a) { return 0; } Temukan 2 bug untuk menjumlahkan elemen genap.",
+                  {"compute", "verify", "analysis"}) == "analysis",
+              "coding debugging task must route to analysis, not compute");
+
+        // Verify declarative Intentio worker tool narrowing for notes (read vs write vs delete).
+        const std::vector<std::string> all_note_tools = {
+            "note_list", "note_search", "note_read", "note_create", "note_update", "note_delete", "finish_worker"
+        };
+        const auto read_tools = conv.narrow_worker_tools_by_intentio("notes", "Cari isi catatan proyek", all_note_tools);
+        check(std::find(read_tools.begin(), read_tools.end(), "note_search") != read_tools.end() &&
+              std::find(read_tools.begin(), read_tools.end(), "note_delete") == read_tools.end() &&
+              std::find(read_tools.begin(), read_tools.end(), "note_create") == read_tools.end(),
+              "read brief should narrow notes tools to read-only");
+        const auto write_tools = conv.narrow_worker_tools_by_intentio("notes", "Tulis bab 1 cerita", all_note_tools);
+        check(std::find(write_tools.begin(), write_tools.end(), "note_create") != write_tools.end() &&
+              std::find(write_tools.begin(), write_tools.end(), "note_delete") == write_tools.end(),
+              "write brief should narrow notes tools to write without delete");
+        const auto del_tools = conv.narrow_worker_tools_by_intentio("notes", "Hapus catatan lama", all_note_tools);
+        check(std::find(del_tools.begin(), del_tools.end(), "note_delete") != del_tools.end(),
+              "delete brief should include note_delete");
     }
 
     std::cout << "PASS agent-orchestrator\n";

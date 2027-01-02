@@ -95,6 +95,10 @@ public:
                                          const std::vector<std::string>& allowed_workers = {},
                                          const std::string& fallback = "analysis",
                                          const std::string& task_goal = "");
+    std::vector<std::string> narrow_worker_tools_by_intentio(const std::string& worker_type,
+                                                             const std::string& brief,
+                                                             const std::vector<std::string>& step_tools);
+    bool embedding_enabled() const { return memory_embedder_ != nullptr; }
 
 private:
     friend class ThinkingLoop;
@@ -140,6 +144,8 @@ private:
     memoria::Json settings_, dimensions_, traits_;
     std::string storage_, runtime_, session_;
     std::shared_ptr<void> storage_lock_;
+    std::shared_ptr<memoria::EmbeddingAdapter> memory_embedder_;
+    std::shared_ptr<consilium::intentio::EmbeddingAdapter> intent_embedder_;
     memoria::MemoriaStore store_;
     persona::Persona persona_;
     consilium::ConsiliumCoordinator coordinator_;

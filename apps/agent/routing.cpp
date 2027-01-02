@@ -90,9 +90,11 @@ Output decode(const std::string& raw, bool allow_plain_text = false) {
         if (l != std::string::npos) {
             const auto r = raw.find_last_not_of(" \t\r\n");
             const std::string trimmed = raw.substr(l, r - l + 1);
-            if (trimmed.find('\0') == std::string::npos &&
+            const bool looks_like_json_envelope = !trimmed.empty() && trimmed.front() == '{';
+            if (!looks_like_json_envelope &&
+                trimmed.find('\0') == std::string::npos &&
                 trimmed.find("tool_call") == std::string::npos &&
-                trimmed.find_first_of("{}") == std::string::npos) {
+                trimmed.find("\"type\"") == std::string::npos) {
                 return {"public", trimmed, "", {}, {}, 0, 0};
             }
         }
@@ -493,11 +495,11 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
         ? pending.plan.response
         : (social_unknown ? "Halo, siapa kamu?" : "Saya tidak tahu karena belum menemukan ingatan yang sesuai.");
     const bool web_task = !explicit_note_mode && !system_direction_turn &&
-                          needs_web_research(pending.input) &&
-                          role_profile.worker("web") != nullptr;
+                          role_profile.worker("web") != nullptr &&
+                          conversation_.route_worker_with_attention(pending.input, "", {"web"}, "").source != "fallback";
     const bool notes_task = !explicit_note_mode && !system_direction_turn &&
-                            needs_notes_access(pending.input) &&
-                            role_profile.worker("notes") != nullptr;
+                            role_profile.worker("notes") != nullptr &&
+                            conversation_.route_worker_with_attention(pending.input, "", {"notes"}, "").source != "fallback";
     const bool input_task = !system_direction_turn && !web_task && !notes_task &&
         (pending.route=="input-reason" || pending.route=="orchestrator-input");
     if (system_direction_turn) {
@@ -682,7 +684,7 @@ std::string ThinkingLoop::respond(const Turn& turn, const Generate& speaker,
             // Keep memory-miss style guidance and unrelated history out of input-only reasoning.
             // input_task has no Speaker tools, so allow plain text directly to avoid JSON overhead on local LLMs.
             chat.messages = {{"user", pending.input}};
-            rules = "Gunakan hanya data soal. Jawab ringkas, periksa hasil dan akui jika belum terbukti. Jangan gunakan tanda kurung kurawal.";
+            rules = "Gunakan hanya data soal. Jawab ringkas, periksa hasil dan akui jika belum terbukti.";
             if (!report.empty()) rules += "\n" + format_report_flat(report, 900);
         } else if (handled_manage_tasks) {
             const size_t max_rep = budget_ > 700 ? std::min<size_t>(900, budget_ / 3) : 220;

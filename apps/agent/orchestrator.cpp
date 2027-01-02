@@ -120,41 +120,6 @@ std::vector<PlanStep> parse_flat_plan_steps(const std::string& steps_text,
     return out;
 }
 
-std::vector<std::string> narrow_worker_tools(const std::string& worker_type,
-                                             const std::string& brief,
-                                             const std::vector<std::string>& step_tools) {
-    if (worker_type != "notes" || step_tools.size() <= 3) return step_tools;
-    const std::string low = lower_ascii(brief);
-    const bool wants_delete =
-        low.find("hapus") != std::string::npos || low.find("delete") != std::string::npos;
-    const bool wants_write =
-        wants_delete ||
-        low.find("tulis") != std::string::npos || low.find("buat") != std::string::npos ||
-        low.find("simpan") != std::string::npos || low.find("catat") != std::string::npos ||
-        low.find("tambah") != std::string::npos || low.find("perbarui") != std::string::npos ||
-        low.find("ubah") != std::string::npos || low.find("edit") != std::string::npos ||
-        low.find("update") != std::string::npos || low.find("bab") != std::string::npos ||
-        low.find("cerita") != std::string::npos || low.find("outline") != std::string::npos ||
-        low.find("draft") != std::string::npos;
-    std::set<std::string> allow;
-    allow.insert("finish_worker");
-    if (wants_write) {
-        allow.insert("note_create");
-        allow.insert("note_update");
-        allow.insert("note_read");
-        if (wants_delete) allow.insert("note_delete");
-    } else {
-        allow.insert("note_search");
-        allow.insert("note_read");
-        allow.insert("note_list");
-    }
-    std::vector<std::string> filtered;
-    for (const auto& t : step_tools) {
-        if (allow.count(t)) filtered.push_back(t);
-    }
-    return filtered.empty() ? step_tools : filtered;
-}
-
 void add_orchestrator_tools(machina::ChatInput& chat,
                             const std::vector<std::string>& tool_names,
                             bool background,
@@ -694,7 +659,7 @@ WorkerResult Orchestrator::run_builtin_worker(const WorkerTask& task,
         }
         const auto base_step_tools = cfg.tools_for_step(step, max_iters);
         const auto step_tools = cfg.narrow_tools
-            ? narrow_worker_tools(task.worker_type, task.brief, base_step_tools)
+            ? deps_.conversation.narrow_worker_tools_by_intentio(task.worker_type, task.brief, base_step_tools)
             : base_step_tools;
         machina::ChatInput chat;
         std::string worker_sys;
@@ -1409,13 +1374,19 @@ OrchestratorReport Orchestrator::run(const OrchestrationRequest& request,
                             if (plan.size() >= 8) break;
                             require_orch(s.is_object() &&
                                          s.contains("id") && s.at("id").is_string() &&
-                                         s.contains("title") && s.at("title").is_string() &&
-                                         s.contains("worker_type") && s.at("worker_type").is_string(),
-                                         "Setiap langkah manage_plan memerlukan id, title, dan worker_type.");
+                                         s.contains("title") && s.at("title").is_string(),
+                                         "Setiap langkah manage_plan memerlukan id dan title.");
                             PlanStep ps;
                             ps.id = s.at("id").get<std::string>();
                             ps.title = s.at("title").get<std::string>();
-                            ps.worker_type = s.at("worker_type").get<std::string>();
+                            std::string wt = (s.contains("worker_type") && s.at("worker_type").is_string())
+                                ? trim_ws(s.at("worker_type").get<std::string>()) : std::string();
+                            if (wt.empty() || lower_ascii(wt) == "auto") {
+                                const std::string def_w = input_only ? "analysis" : (request.reason.find("web") != std::string::npos) ? "web" : "notes";
+                                wt = deps_.conversation.route_worker_by_intentio(
+                                    ps.title, base_allowed_workers, def_w, task_attention);
+                            }
+                            ps.worker_type = std::move(wt);
                             require_clean_field(ps.id);
                             require_clean_field(ps.title);
                             require_clean_field(ps.worker_type);
@@ -2165,9 +2136,27 @@ Orchestrator::StepResult Orchestrator::step_background_task(v::IntentionId paren
             }), step_tools.end());
         }
 
+        const std::string bg_task_attention = req_goal.empty()
+            ? req_input
+            : (req_input.empty() ? req_goal : (req_goal + "\n" + req_input));
+        const std::vector<std::string> bg_allowed_workers = {
+            "compute", "verify", "web", "notes", "retrieval", "analysis"
+        };
+        const auto bg_goal_attention = deps_.conversation.route_worker_with_attention(
+            bg_task_attention, bg_task_attention, bg_allowed_workers,
+            (req_reason.find("web") != std::string::npos) ? "web" : "notes");
+        if (!cp.contains("intentio_attention")) {
+            cp["intentio_attention"] = {
+                {"worker", bg_goal_attention.worker},
+                {"score", bg_goal_attention.score},
+                {"source", bg_goal_attention.source}
+            };
+        }
+
         Json user_payload = {
             {"input", req_input},
             {"goal", req_goal},
+            {"goal_attention", bg_goal_attention.worker},
             {"reason", req_reason},
             {"worker_results", compact_worker_results()},
             {"step", cur_step + 1},
@@ -2225,13 +2214,20 @@ Orchestrator::StepResult Orchestrator::step_background_task(v::IntentionId paren
                              "manage_plan memerlukan steps[] atau steps_text.");
                 if (action == "create") plan.clear();
                 if (has_steps_arr) {
+                    const std::string def_w = (req_reason.find("web") != std::string::npos) ? "web" : "notes";
                     for (const auto& s : call.args.at("steps")) {
                         if (plan.size() >= 8) break;
-                        if (!s.is_object() || !s.contains("id") || !s.contains("title") || !s.contains("worker_type")) continue;
+                        if (!s.is_object() || !s.contains("id") || !s.contains("title")) continue;
                         PlanStep ps;
                         ps.id = s.at("id").get<std::string>();
                         ps.title = s.at("title").get<std::string>();
-                        ps.worker_type = s.at("worker_type").get<std::string>();
+                        std::string wt = (s.contains("worker_type") && s.at("worker_type").is_string())
+                            ? trim_ws(s.at("worker_type").get<std::string>()) : std::string();
+                        if (wt.empty() || lower_ascii(wt) == "auto") {
+                            wt = deps_.conversation.route_worker_by_intentio(
+                                ps.title, bg_allowed_workers, def_w, bg_task_attention);
+                        }
+                        ps.worker_type = std::move(wt);
                         require_clean_field(ps.id);
                         require_clean_field(ps.title);
                         require_clean_field(ps.worker_type);
@@ -2242,7 +2238,11 @@ Orchestrator::StepResult Orchestrator::step_background_task(v::IntentionId paren
                     }
                 } else {
                     const std::string def_w = (req_reason.find("web") != std::string::npos) ? "web" : "notes";
-                    for (auto& ps : parse_flat_plan_steps(call.args.at("steps_text").get<std::string>(), def_w, plan.size(), 8 - plan.size())) {
+                    auto bg_step_router = [&](const std::string& step_line) {
+                        return deps_.conversation.route_worker_by_intentio(
+                            step_line, bg_allowed_workers, def_w, bg_task_attention);
+                    };
+                    for (auto& ps : parse_flat_plan_steps(call.args.at("steps_text").get<std::string>(), def_w, plan.size(), 8 - plan.size(), bg_step_router)) {
                         if (find_plan_step(ps.id) != nullptr) continue;
                         plan.push_back(std::move(ps));
                         changed = true;
@@ -2272,14 +2272,24 @@ Orchestrator::StepResult Orchestrator::step_background_task(v::IntentionId paren
             bool any_ok = false;
             const int64_t t_disp = deps_.now_ms ? deps_.now_ms() : t_start;
             for (const auto& item : raw_items) {
-                require_orch(item.contains("worker_type") && item.at("worker_type").is_string() &&
-                             item.contains("brief") && item.at("brief").is_string(),
-                             "dispatch_worker memerlukan worker_type dan brief.");
-                const auto wtype = item.at("worker_type").get<std::string>();
+                require_orch(item.contains("brief") && item.at("brief").is_string(),
+                             "dispatch_worker memerlukan brief.");
                 const auto brief = item.at("brief").get<std::string>();
                 const auto psid = item.value("plan_step_id", std::string());
-                require_clean_field(wtype);
                 require_clean_field(brief);
+                std::string wtype = (item.contains("worker_type") && item.at("worker_type").is_string())
+                    ? trim_ws(item.at("worker_type").get<std::string>()) : std::string();
+                if (wtype.empty() || lower_ascii(wtype) == "auto") {
+                    std::string step_fallback = (req_reason.find("web") != std::string::npos) ? "web" : "notes";
+                    if (!psid.empty()) {
+                        if (const auto* ps = find_plan_step(psid); ps && !ps->worker_type.empty()) {
+                            step_fallback = ps->worker_type;
+                        }
+                    }
+                    wtype = deps_.conversation.route_worker_by_intentio(
+                        brief, bg_allowed_workers, step_fallback, bg_task_attention);
+                }
+                require_clean_field(wtype);
                 const auto* wcfg = profile.worker(wtype);
                 require_orch(wcfg != nullptr, "worker_type tidak terdaftar.");
 
@@ -2311,11 +2321,48 @@ Orchestrator::StepResult Orchestrator::step_background_task(v::IntentionId paren
 
                 WorkerResult wres;
                 try {
-                    wres = deps_.custom_worker
-                        ? deps_.custom_worker(wt, *wcfg, cancel)
-                        : run_builtin_worker(wt, *wcfg, cancel);
-                    wres.voluntas_id = child.id;
-                    wres.worker_type = wtype;
+                    if (!deps_.custom_worker && wtype == "compute") {
+                        const auto cr = evaluate_compute_brief(wt.brief);
+                        wres.voluntas_id = child.id;
+                        wres.worker_type = wtype;
+                        if (cr.ok) {
+                            const std::string ref_id = "compute:" + std::to_string(child.id);
+                            wres.status = "ok";
+                            wres.summary = cr.summary;
+                            wres.evidence_ids.push_back(ref_id);
+                            for (const auto& [k, v] : cr.entries) {
+                                wres.facts.push_back({k + " = " + v, "compute", ref_id, "verified_computation", "public"});
+                            }
+                        } else {
+                            wres.status = "error";
+                            wres.summary = "Compute gagal: " + cr.error;
+                        }
+                    } else if (!deps_.custom_worker && wtype == "verify") {
+                        const auto vr = evaluate_verify_brief(wt.brief);
+                        wres.voluntas_id = child.id;
+                        wres.worker_type = wtype;
+                        if (!vr.ok) {
+                            wres.status = "error";
+                            wres.summary = "Verify gagal: " + vr.error;
+                        } else if (vr.passed) {
+                            const std::string ref_id = "verify:" + std::to_string(child.id);
+                            wres.status = "ok";
+                            wres.summary = vr.summary;
+                            wres.evidence_ids.push_back(ref_id);
+                            for (const auto& [k, v] : vr.entries) {
+                                wres.facts.push_back({k + ": " + v, "verify", ref_id, "verified_constraint", "public"});
+                            }
+                        } else {
+                            wres.status = "blocked";
+                            wres.summary = vr.summary;
+                        }
+                    } else {
+                        wres = deps_.custom_worker
+                            ? deps_.custom_worker(wt, *wcfg, cancel)
+                            : run_builtin_worker(wt, *wcfg, cancel);
+                        wres.voluntas_id = child.id;
+                        wres.worker_type = wtype;
+                    }
                 } catch (const std::exception& ex) {
                     if (cancel->load()) {
                         (void)deps_.agenda.set_status(child.id, v::IntentionStatus::Cancelled, deps_.now_ms ? deps_.now_ms() : t_disp);

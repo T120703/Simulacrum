@@ -451,6 +451,18 @@ create
         check(plain_calls == 1 && plain_reply == "Hasilnya 40.",
               "input_task Speaker plain_text_fallback failed");
         c.acknowledge(calc2.event, plain_reply, true);
+
+        // Plain text containing C++ code braces on input_task should succeed directly without triggering JSON error.
+        auto code_turn = c.begin("Hitung 1 + 1", 4096);
+        int code_calls = 0;
+        const std::string cpp_answer = "Perbaikan:\n```cpp\nint f() { return 2; }\n```";
+        auto code_reply = loop.respond(code_turn, [&](const auto&) {
+            ++code_calls;
+            return cpp_answer;
+        });
+        check(code_calls == 1 && code_reply == cpp_answer,
+              "input_task Speaker must accept C++ code blocks with curly braces");
+        c.acknowledge(code_turn.event, code_reply, true);
     }
     return 0;
 } catch (const std::exception& e) {

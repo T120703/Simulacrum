@@ -176,7 +176,7 @@
     "compact": {
       "speaker": {
         "token_budget": 1024,
-        "max_tokens": 256,
+        "max_tokens": 384,
         "history_window_turns": 4,
         "max_evidence_hits": 4,
         "max_entry_chars": 220,
@@ -195,7 +195,7 @@
       },
       "orchestrator": {
         "token_budget": 2048,
-        "max_tokens": 512,
+        "max_tokens": 768,
         "max_iterations": 4,
         "max_plan_iterations": 10,
         "max_parallel_workers": 1,

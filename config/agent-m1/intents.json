@@ -69,6 +69,19 @@
     },
     {
       "schema_version": 1,
+      "depth": 0,
+      "lane": 5,
+      "mode": "lexical",
+      "packs": [
+        "worker_tool_router"
+      ],
+      "scoring": {
+        "threshold": 0.35,
+        "top_k": 4
+      }
+    },
+    {
+      "schema_version": 1,
       "depth": 1,
       "lane": 0,
       "mode": "trigger_only",
@@ -391,6 +404,31 @@
           "exec.analysis": {
             "match": "all",
             "conditions": [{"source": "state", "key": "turn.stage", "op": "eq", "value": "route_worker"}]
+          }
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "pack_id": "worker_tool_router",
+      "defaults": {
+        "threshold": 0.35
+      },
+      "triggers": {
+        "guards": {
+          "worker.notes.delete": {
+            "match": "all",
+            "conditions": [
+              {"source": "state", "key": "turn.stage", "op": "eq", "value": "narrow_worker_tool"},
+              {"source": "state", "key": "worker.type", "op": "eq", "value": "notes"}
+            ]
+          },
+          "worker.notes.write": {
+            "match": "all",
+            "conditions": [
+              {"source": "state", "key": "turn.stage", "op": "eq", "value": "narrow_worker_tool"},
+              {"source": "state", "key": "worker.type", "op": "eq", "value": "notes"}
+            ]
           }
         }
       }
@@ -1240,11 +1278,27 @@
       "pack_id": "exec_router",
       "patterns": [
         "cari di internet",
-        "buka url",
-        "wikipedia",
-        "berita terbaru",
+        "cari di web",
         "cari online",
+        "telusuri web",
+        "telusuri internet",
+        "buka situs",
+        "buka halaman",
+        "buka url",
+        "buka web",
+        "akses browser",
+        "lewat browser",
+        "gunakan browser",
+        "pakai browser",
+        "wikipedia",
+        "kumpulkan informasi",
+        "riset tentang",
+        "riset mendalam",
+        "berita terbaru",
+        "search the web",
         "web search",
+        "browse ",
+        "fetch url",
         "http://",
         "https://"
       ]
@@ -1253,14 +1307,31 @@
       "key": "exec.notes",
       "pack_id": "exec_router",
       "patterns": [
-        "catatan",
+        "buka catatan",
+        "cek catatan",
+        "lihat catatan",
+        "baca catatan",
+        "daftar catatan",
+        "cari di catatan",
+        "cari catatan",
+        "isi catatan",
+        "dalam catatan",
+        "pada catatan",
+        "simpan ke catatan",
+        "simpan catatan",
+        "buat catatan",
+        "tulis catatan",
+        "perbarui catatan",
+        "update catatan",
+        "ubah catatan",
+        "tambahkan ke catatan",
+        "hapus catatan",
+        "note_id",
+        "n-000",
         "note_read",
         "note_create",
         "note_update",
-        "note_delete",
-        "simpan catatan",
-        "daftar catatan",
-        "baca catatan"
+        "note_delete"
       ]
     },
     {
@@ -1282,7 +1353,51 @@
         "jelaskan alasan",
         "analisis kualitatif",
         "bandingkan argumen",
-        "susun kesimpulan"
+        "susun kesimpulan",
+        "analisis kode",
+        "kode berikut",
+        "temukan bug",
+        "bug pada",
+        "perbaiki kode",
+        "versi perbaikan",
+        "fungsi c++",
+        "fungsi python",
+        "debug",
+        "refactor",
+        "kompilasi",
+        "out-of-bounds",
+        "std::",
+        "return ",
+        "def ",
+        "function "
+      ]
+    },
+    {
+      "key": "worker.notes.delete",
+      "pack_id": "worker_tool_router",
+      "patterns": [
+        "hapus",
+        "delete"
+      ]
+    },
+    {
+      "key": "worker.notes.write",
+      "pack_id": "worker_tool_router",
+      "patterns": [
+        "tulis",
+        "buat",
+        "simpan",
+        "catat ",
+        "mencatat",
+        "tambah",
+        "perbarui",
+        "ubah",
+        "edit",
+        "update",
+        "bab",
+        "cerita",
+        "outline",
+        "draft"
       ]
     }
   ],
